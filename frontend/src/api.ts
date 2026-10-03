@@ -1,3 +1,4 @@
+import type { VideoSettings } from "./presets";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 
 export type AudioInfo = {
@@ -35,6 +36,7 @@ export type Project = {
   timings?: { original: Timing[]; confirmed: Timing[]; candidate?: Timing[] };
   // AI 補正の結果のうち、候補以外。confidence のキーは "フレーズ番号-単語番号"
   ai?: AiInfo;
+  video?: VideoSettings;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
   // 手で付けた単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"。AI 精度の評価用

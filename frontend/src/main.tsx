@@ -3,6 +3,7 @@ import "@mantine/notifications/styles.css";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { createRoot } from "react-dom/client";
+import "./index.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(

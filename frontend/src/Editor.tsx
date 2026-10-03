@@ -8,6 +8,7 @@ import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "./history";
 import { LyricsPanel } from "./LyricsPanel";
 import { Timeline } from "./Timeline";
+import { VideoPanel } from "./VideoPanel";
 import { TransportBar } from "./TransportBar";
 import { useAlignJob } from "./useAlignJob";
 
@@ -129,6 +130,7 @@ export function Editor({
         <Tabs.List px="md">
           <Tabs.Tab value="lyrics">歌詞・整列</Tabs.Tab>
           <Tabs.Tab value="ai">AI 補正</Tabs.Tab>
+          {ready && <Tabs.Tab value="video">映像</Tabs.Tab>}
           <Tabs.Tab value="export">出力</Tabs.Tab>
           {ready && <Tabs.Tab value="annotate">正解付け（評価用）</Tabs.Tab>}
         </Tabs.List>
@@ -145,6 +147,11 @@ export function Editor({
             playFrom={playFrom}
           />
         </Tabs.Panel>
+        {ready && (
+          <Tabs.Panel value="video" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+            <VideoPanel project={project} update={update} audioRef={audioRef} />
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <ExportPanel project={project} />
         </Tabs.Panel>
