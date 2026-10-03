@@ -62,7 +62,7 @@ Apple Silicon 搭載 macOS 向けのローカル Web アプリを新規に作る
 ## データ取り込み
 
 - TextAlive App API はブラウザで動くライブラリなので、URL からの取り込みはフロントエンドで行い、得られたデータをバックエンドへ送って保存する。
-- 取得には公式 API の `exportJsonDataEntry()` を使う。対象曲で歌詞本文と文字・単語・フレーズのタイミングを完全に取得できるかは Phase 0 で確認する。
+- 取得した歌詞データは、ローカルのプロジェクトに保存してよい（ユーザーが確認済み）。取得には公式 API の `exportJsonDataEntry()` を使う。対象曲で歌詞本文と文字・単語・フレーズのタイミングを完全に取得できるかは Phase 0 で確認する。
 - `exportJsonDataEntry()` の出力は `song`、`analysis`（`beats`、`chords`、`segments`）、`lyrics` を持つ。歌詞は `phrases[].words[].characters[]` で、タイミング（`startTime` / `endTime`）と `char` を持つのは文字だけ。フレーズと単語には時刻も本文もないので、子から計算する方針とそのまま合う。
 - 句読点・記号の文字には、`startTime` と `endTime` が同じ（長さ 0）のものがある。長さ 0 は正常な値として扱い、禁止するのは負の長さだけにする。
 - サビ区間は `analysis.segments` の `chorus: true` で、隣り合う区間が約 70ms 重なっていたり、ちょうど接していたりする。`ChorusSection` は重なりを許し、表示のときに連続する区間をまとめる。
@@ -199,7 +199,3 @@ AI 精度の確認:
 - 正式対応は Apple Silicon 搭載 macOS。開発環境は M4 Max / 64GB、macOS 27、Node.js 24、FFmpeg 9、uv あり（conda 系は未導入）。
 - AI は初回にモデルをダウンロードしたあとはローカルで実行する。精度を優先し、処理時間は数分かかってもよい。
 - 動画出力の完成条件はローカル音源入りの MP4。
-
-## 未決事項
-
-- TextAlive App API の利用規約上、取得した歌詞データをローカルに保存してよいか（API は Songle API のライセンス表記として、非商用利用と https://api.songle.jp/ へのリンク表示を求めている。保存の可否は別途確認が必要）
