@@ -1,0 +1,133 @@
+// 時刻はすべてミリ秒の整数。歌詞は「フレーズ ⊃ 単語 ⊃ 文字」で、タイミングは文字にだけ持たせる。
+// 単語・フレーズの範囲は子（最初の文字の開始〜最後の文字の終了）から計算する。
+
+export type Timing = [startMs: number, endMs: number];
+
+export type Lyrics = {
+  phrases: {
+    // 歌でない行（クレジットなど）は AI 補正と書き出しの対象から外す
+    sung: boolean;
+    words: { chars: string[] }[];
+  }[];
+};
+
+// TextAlive 時刻 t を、ローカル音源の時刻 t × scale + offsetMs に写す
+export type Alignment = { offsetMs: number; scale: number };
+
+// TextAlive 時刻のまま保存する。隣り合う区間が重なることがある
+export type ChorusSection = { startMs: number; endMs: number };
+
+// exportJsonDataEntry() の出力のうち、取り込みで読む部分
+export type TextAliveEntry = {
+  analysis?: { segments?: { chorus: boolean; startTime: number; endTime: number }[] };
+  lyrics?: {
+    phrases: {
+      words: { characters: { char: string; startTime: number; endTime: number }[] }[];
+    }[];
+  };
+};
+
+export const IDENTITY: Alignment = { offsetMs: 0, scale: 1 };
+
+export type Imported = {
+  lyrics: Lyrics;
+  original: Timing[];
+  chorusSections: ChorusSection[];
+};
+
+// 文字単位のタイミングは、句読点・空白・括弧も含めて TextAlive の値のまま取り込む
+export function normalize(entry: TextAliveEntry): Imported {
+  if (!entry.lyrics?.phrases?.length) {
+    throw new Error("TextAlive の JSON ではありません（lyrics.phrases がありません）");
+  }
+  const original: Timing[] = [];
+  const phrases = entry.lyrics.phrases.map((p) => ({
+    sung: true,
+    words: p.words.map((w) => ({
+      chars: w.characters.map((c) => {
+        if (!Number.isInteger(c.startTime) || !Number.isInteger(c.endTime)) {
+          throw new Error(`文字「${c.char}」の時刻が整数ではありません`);
+        }
+        original.push([c.startTime, c.endTime]);
+        return c.char;
+      }),
+    })),
+  }));
+  const chorusSections = (entry.analysis?.segments ?? [])
+    .filter((s) => s.chorus)
+    .map((s) => ({ startMs: s.startTime, endMs: s.endTime }));
+  return { lyrics: { phrases }, original, chorusSections };
+}
+
+export type WordSpan = {
+  key: string; // "フレーズ番号-単語番号"
+  phrase: number;
+  text: string;
+  startMs: number;
+  endMs: number;
+};
+
+export type PhraseSpan = {
+  text: string;
+  startMs: number;
+  endMs: number;
+  words: WordSpan[];
+};
+
+export function spans(lyrics: Lyrics, timings: Timing[]): PhraseSpan[] {
+  let index = 0;
+  return lyrics.phrases.map((p, pi) => {
+    const words = p.words.map((w, wi) => {
+      const first = timings[index];
+      const last = timings[index + w.chars.length - 1];
+      index += w.chars.length;
+      return {
+        key: `${pi}-${wi}`,
+        phrase: pi,
+        text: w.chars.join(""),
+        startMs: first[0],
+        endMs: last[1],
+      };
+    });
+    return {
+      text: words.map((w) => w.text).join(""),
+      startMs: words[0].startMs,
+      endMs: words[words.length - 1].endMs,
+      words,
+    };
+  });
+}
+
+export function applyAlignment(a: Alignment, ms: number): number {
+  return Math.round(ms * a.scale + a.offsetMs);
+}
+
+// 整列を from から to に変えたとき、手で直した値も含めて同じだけ動かす
+export function retarget(timings: Timing[], from: Alignment, to: Alignment): Timing[] {
+  const move = (ms: number) => Math.round(((ms - from.offsetMs) / from.scale) * to.scale + to.offsetMs);
+  return timings.map(([s, e]) => [move(s), move(e)]);
+}
+
+// TextAlive の曲ページ URL（textalive.jp/songs/...）も、piapro の URL もそのまま受け付ける
+export function songUrlFrom(input: string): string {
+  const text = input.trim();
+  const m = text.match(/^https?:\/\/textalive\.jp\/songs\/([^/?#]+)/);
+  if (m) {
+    const decoded = decodeURIComponent(m[1]);
+    return /^https?:\/\//.test(decoded) ? decoded : `https://${decoded}`;
+  }
+  if (/^https?:\/\//.test(text)) return text;
+  throw new Error("曲の URL を入力してください");
+}
+
+// 表示用に、重なったり接したりしているサビ区間を 1 つにまとめる
+export function mergeChorus(sections: ChorusSection[]): ChorusSection[] {
+  const sorted = [...sections].sort((a, b) => a.startMs - b.startMs);
+  const merged: ChorusSection[] = [];
+  for (const s of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && s.startMs <= last.endMs) last.endMs = Math.max(last.endMs, s.endMs);
+    else merged.push({ ...s });
+  }
+  return merged;
+}

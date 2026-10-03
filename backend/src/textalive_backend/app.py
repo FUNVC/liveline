@@ -1,3 +1,4 @@
+import os
 import tempfile
 from pathlib import Path
 
@@ -15,6 +16,15 @@ app = FastAPI()
 
 class CreateProject(BaseModel):
     name: str
+
+
+@app.get("/api/textalive-token")
+def textalive_token():
+    # TextAlive App API はブラウザで動くので、フロントエンドにだけ渡す。プロジェクトやログには残さない
+    token = os.environ.get("TEXTALIVE_TOKEN")
+    if not token:
+        raise HTTPException(404, "TEXTALIVE_TOKEN が .env に設定されていません")
+    return {"token": token}
 
 
 @app.get("/api/projects")

@@ -1,0 +1,6 @@
+export function formatTime(ms: number): string {
+  const sign = ms < 0 ? "-" : "";
+  const total = Math.abs(ms) / 1000;
+  const m = Math.floor(total / 60);
+  return `${sign}${m}:${(total - m * 60).toFixed(2).padStart(5, "0")}`;
+}

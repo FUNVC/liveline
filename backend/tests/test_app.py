@@ -52,3 +52,10 @@ def test_保存でクライアントから音源情報を書き換えられな�
 def test_UUID形式でないidはワークスペース外を指せない(client):
     assert client.get("/api/projects/..%2F..%2Fetc").status_code == 404
     assert client.get("/api/projects/not-a-uuid").status_code == 404
+
+
+def test_トークンは環境変数から返し未設定なら404(client, monkeypatch):
+    monkeypatch.delenv("TEXTALIVE_TOKEN", raising=False)
+    assert client.get("/api/textalive-token").status_code == 404
+    monkeypatch.setenv("TEXTALIVE_TOKEN", "abc")
+    assert client.get("/api/textalive-token").json() == {"token": "abc"}

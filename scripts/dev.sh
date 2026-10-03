@@ -4,6 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 trap 'kill 0' EXIT
-(cd backend && uv run uvicorn textalive_backend.app:app --reload --port 8000) &
+(cd backend && uv run uvicorn --env-file ../.env textalive_backend.app:app --reload --port 8000) &
 (cd frontend && nr dev) &
 wait

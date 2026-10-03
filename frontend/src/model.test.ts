@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY } from "./model";
+
+const ch = (char: string, startTime: number, endTime: number) => ({ char, startTime, endTime });
+
+const entry = {
+  analysis: {
+    segments: [
+      { chorus: false, startTime: 0, endTime: 1000 },
+      { chorus: true, startTime: 5000, endTime: 9000 },
+      { chorus: true, startTime: 8930, endTime: 12000 },
+    ],
+  },
+  lyrics: {
+    phrases: [
+      {
+        words: [
+          { characters: [ch("今", 100, 200)] },
+          { characters: [ch("き", 200, 300), ch("み", 300, 400), ch("？", 400, 400)] },
+        ],
+      },
+      { words: [{ characters: [ch("A", 1000, 1100), ch(" ", 1100, 1150)] }] },
+    ],
+  },
+};
+
+describe("normalize", () => {
+  it("句読点・空白を含むすべての文字のタイミングを、原本の値のまま取り込む", () => {
+    const { lyrics, original } = normalize(entry);
+    expect(lyrics.phrases[0].words[1].chars).toEqual(["き", "み", "？"]);
+    expect(original).toEqual([[100, 200], [200, 300], [300, 400], [400, 400], [1000, 1100], [1100, 1150]]);
+  });
+
+  it("サビ区間は重なりも含めてそのまま保存し、歌詞の階層とは独立している", () => {
+    const { chorusSections, lyrics } = normalize(entry);
+    expect(chorusSections).toEqual([
+      { startMs: 5000, endMs: 9000 },
+      { startMs: 8930, endMs: 12000 },
+    ]);
+    expect(lyrics.phrases).toHaveLength(2);
+  });
+
+  it("歌詞がない JSON と、整数でない時刻は取り込めない", () => {
+    expect(() => normalize({})).toThrow();
+    expect(() => normalize({ lyrics: { phrases: [{ words: [{ characters: [ch("あ", 0.5, 1)] }] }] } })).toThrow();
+  });
+});
+
+describe("spans", () => {
+  it("単語とフレーズの範囲を、子の文字から計算する", () => {
+    const { lyrics, original } = normalize(entry);
+    const [p0, p1] = spans(lyrics, original);
+    expect(p0.words[1]).toMatchObject({ key: "0-1", text: "きみ？", startMs: 200, endMs: 400 });
+    expect(p0).toMatchObject({ startMs: 100, endMs: 400 });
+    expect(p1).toMatchObject({ startMs: 1000, endMs: 1150 });
+  });
+});
+
+describe("整列", () => {
+  it("オフセットと伸縮率を適用する", () => {
+    expect(applyAlignment({ offsetMs: 226, scale: 1.0305 }, 7790)).toBe(8254);
+  });
+
+  it("整列を変えると、手で直した値も同じだけ動き、元に戻せる", () => {
+    const edited: [number, number][] = [[1234, 1500]]; // 手で直した値
+    const moved = retarget(edited, IDENTITY, { offsetMs: 500, scale: 1.03 });
+    expect(moved[0][0]).toBe(Math.round(1234 * 1.03 + 500));
+    expect(retarget(moved, { offsetMs: 500, scale: 1.03 }, IDENTITY)).toEqual(edited);
+  });
+});
+
+describe("songUrlFrom", () => {
+  it("textalive.jp の曲ページ URL を piapro の URL に直す", () => {
+    expect(songUrlFrom("https://textalive.jp/songs/piapro.jp%2Ft%2FHxk-%2F20170615183922")).toBe(
+      "https://piapro.jp/t/Hxk-/20170615183922",
+    );
+  });
+
+  it("piapro の URL はそのまま通し、URL でない文字列は拒否する", () => {
+    expect(songUrlFrom(" https://piapro.jp/t/ngJd/20230128200405 ")).toBe("https://piapro.jp/t/ngJd/20230128200405");
+    expect(() => songUrlFrom("hello")).toThrow();
+  });
+});
+
+describe("mergeChorus", () => {
+  it("重なる区間と接する区間をまとめ、離れた区間は分けたままにする", () => {
+    expect(
+      mergeChorus([
+        { startMs: 84130, endMs: 98750 },
+        { startMs: 69580, endMs: 84200 },
+        { startMs: 171400, endMs: 186020 },
+      ]),
+    ).toEqual([
+      { startMs: 69580, endMs: 98750 },
+      { startMs: 171400, endMs: 186020 },
+    ]);
+  });
+});

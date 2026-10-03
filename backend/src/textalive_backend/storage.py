@@ -54,6 +54,7 @@ def create_project(name: str) -> dict:
         "id": project_id,
         "name": name,
         "audio": None,
+        "alignment": {"offsetMs": 0, "scale": 1},
     }
     write_project(project_id, data)
     return data

@@ -1,3 +1,5 @@
+import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
+
 export type AudioInfo = {
   path: string;
   originalName: string;
@@ -5,22 +7,19 @@ export type AudioInfo = {
   sha256: string;
 };
 
-// exportJsonDataEntry() の出力のうち、正解付けで使う歌詞の部分
-export type TextAliveLyrics = {
-  phrases: {
-    words: { characters: { char: string; startTime: number; endTime: number }[] }[];
-  }[];
-};
-
 export type Project = {
   schemaVersion: number;
   id: string;
   name: string;
   audio: AudioInfo | null;
-  textalive?: { lyrics: TextAliveLyrics };
-  // TextAlive 時刻に足すとローカル音源の時刻になるオフセット（ミリ秒）
-  offsetMs?: number;
-  // 手で付けた単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"
+  // TextAlive の原本（exportJsonDataEntry() の出力）
+  textalive?: TextAliveEntry;
+  lyrics?: Lyrics;
+  // 歌詞の文字順（句読点・空白を含む）のタイミング。original は変更しない。confirmed は編集・出力に使う
+  timings?: { original: Timing[]; confirmed: Timing[] };
+  alignment: Alignment;
+  chorusSections?: ChorusSection[];
+  // 手で付けた単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"。AI 精度の評価用
   groundTruth?: Record<string, number>;
 };
 
@@ -41,6 +40,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   listProjects: () => request<ProjectSummary[]>("/api/projects"),
   createProject: (name: string) => request<Project>("/api/projects", json("POST", { name })),
+  textaliveToken: () => request<{ token: string }>("/api/textalive-token").then((r) => r.token),
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
   saveProject: (project: Project) =>
     request<Project>(`/api/projects/${project.id}`, json("PUT", project)),
