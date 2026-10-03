@@ -73,5 +73,12 @@ export const api = {
     request<{ jobId: string }>(`/api/projects/${id}/align`, json("POST", { biasMs })).then((r) => r.jobId),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
   cancelJob: (jobId: string) => request<unknown>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
+  exportStatus: (id: string, signature: string) =>
+    request<{ segments: number[]; done: boolean }>(`/api/projects/${id}/exports/${signature}`),
+  putSegment: (id: string, signature: string, index: number, bytes: ArrayBuffer) =>
+    request<unknown>(`/api/projects/${id}/exports/${signature}/segments/${index}`, { method: "PUT", body: bytes }),
+  finishExport: (id: string, signature: string, count: number, durationMs: number) =>
+    request<{ durationMs: number }>(`/api/projects/${id}/exports/${signature}/finish`, json("POST", { count, durationMs })),
+  exportVideoUrl: (id: string, signature: string) => `/api/projects/${id}/exports/${signature}/video`,
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
 };

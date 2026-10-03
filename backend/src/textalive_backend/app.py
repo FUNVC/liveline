@@ -7,11 +7,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import jobs, storage
+from . import exports, jobs, storage
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
 app = FastAPI()
+app.include_router(exports.router)
 
 
 class CreateProject(BaseModel):

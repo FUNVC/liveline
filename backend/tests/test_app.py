@@ -73,3 +73,50 @@ def test_歌詞を取り込む前のAI補正は失敗として理由を返す(cl
         time.sleep(0.05)
     assert job["status"] == "failed"
     assert "歌詞" in job["error"]
+
+
+def make_segment(path, color):
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=320x180:r=30:d=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path),
+        ],
+        check=True,
+    )
+
+
+SIGNATURE = "a" * 64
+
+
+def test_セグメントを連結して音源つきの動画にし_途中のセグメントは続きから使える(client, wav, tmp_path):
+    project = client.post("/api/projects", json={"name": "曲"}).json()
+    base = f"/api/projects/{project['id']}"
+    client.post(f"{base}/audio", files={"file": ("a.wav", wav.read_bytes())})
+    for i, color in enumerate(["red", "blue"]):
+        seg = tmp_path / f"s{i}.mp4"
+        make_segment(seg, color)
+        if i == 0:
+            client.put(f"{base}/exports/{SIGNATURE}/segments/0", content=seg.read_bytes())
+    # 1 つ送ったところで中断 → 状態を見ると続きがわかる
+    assert client.get(f"{base}/exports/{SIGNATURE}").json() == {"segments": [0], "done": False}
+    # 足りないまま連結しようとすると止まる
+    assert client.post(f"{base}/exports/{SIGNATURE}/finish", json={"count": 2, "durationMs": 1500}).status_code == 409
+
+    client.put(f"{base}/exports/{SIGNATURE}/segments/1", content=(tmp_path / "s1.mp4").read_bytes())
+    res = client.post(f"{base}/exports/{SIGNATURE}/finish", json={"count": 2, "durationMs": 1500})
+    # 尺は音源（1.5 秒）に合わせ、映像（2 秒分）を切る
+    assert abs(res.json()["durationMs"] - 1500) < 100
+    out = tmp_path / "out.mp4"
+    out.write_bytes(client.get(f"{base}/exports/{SIGNATURE}/video").content)
+    streams = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(out)],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()
+    assert sorted(streams) == ["aac", "h264"]
+    assert client.get(f"{base}/exports/{SIGNATURE}").json()["segments"] == []
+
+
+def test_signatureの形式が不正なら404(client):
+    project = client.post("/api/projects", json={"name": "曲"}).json()
+    assert client.get(f"/api/projects/{project['id']}/exports/../x").status_code == 404
+    assert client.get(f"/api/projects/{project['id']}/exports/notahash").status_code == 404

@@ -120,3 +120,10 @@ def register_audio(project_id: str, source: Path, original_name: str) -> dict:
     }
     write_project(project_id, project)
     return project
+
+
+def export_dir(project_id: str, signature: str) -> Path:
+    # 書き出しの作業場所。signature は画面側が描画内容から作る SHA-256 で、同じ内容なら同じ場所を使って続きから再開する
+    if len(signature) != 64 or any(c not in "0123456789abcdef" for c in signature):
+        raise KeyError(signature)
+    return project_dir(project_id) / "exports" / signature

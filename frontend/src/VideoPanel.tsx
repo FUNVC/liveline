@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Project } from "./api";
 import { notifyError } from "./notify";
 import { ASPECTS, DEFAULT_VIDEO, FONTS, PRESETS, type AspectId, type FontId, type PresetId, type VideoSettings } from "./presets";
+import { VideoExport } from "./VideoExport";
 import { LyricRenderer } from "./renderer";
 import { buildScene } from "./scene";
 
@@ -122,6 +123,7 @@ export function VideoPanel({
             onChange={(v) => set({ fps: Number(v) as 30 | 60 })}
           />
         </div>
+        <VideoExport project={project} scene={scene} settings={settings} />
         <Text size="xs" c="dimmed">
           再生すると歌詞が映像として出ます。プレビューと書き出しで同じフォント・描画を使います。
         </Text>
