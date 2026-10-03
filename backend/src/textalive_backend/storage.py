@@ -3,6 +3,7 @@
 プロジェクトは workspace/projects/<id>/ 以下に置く。
   project.json  自動保存の最新版
   assets/       コピーした音源
+workspace/cache/<音源の sha256>/  AI 補正の中間結果
 """
 
 import hashlib
@@ -20,6 +21,11 @@ WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path.cwd() / "workspace")
 
 def projects_dir() -> Path:
     return WORKSPACE / "projects"
+
+
+def cache_dir(audio_sha256: str) -> Path:
+    # 音源のハッシュごとの中間結果（分離したボーカル、文字起こし）。プロジェクトを消しても再利用できる
+    return WORKSPACE / "cache" / audio_sha256
 
 
 def project_dir(project_id: str) -> Path:

@@ -1,15 +1,18 @@
 import { Tabs } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
+import { AiPanel } from "./AiPanel";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "./api";
+import type { CharRange } from "./edit";
 import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "./history";
 import { LyricsPanel } from "./LyricsPanel";
 import { Timeline } from "./Timeline";
 import { TransportBar } from "./TransportBar";
+import { useAlignJob } from "./useAlignJob";
 
 // Undo / Redo の対象。正解付け（groundTruth）や音源情報は含めない
-const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections"] as const;
+const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections", "ai"] as const;
 type Snapshot = Pick<Project, (typeof EDITABLE)[number]>;
 
 const snapshotOf = (p: Project): Snapshot => ({
@@ -18,6 +21,7 @@ const snapshotOf = (p: Project): Snapshot => ({
   timings: p.timings,
   alignment: p.alignment,
   chorusSections: p.chorusSections,
+  ai: p.ai,
 });
 
 export function Editor({
@@ -30,6 +34,7 @@ export function Editor({
   const audioRef = useRef<HTMLAudioElement>(null);
   const [rate, setRate] = useState(1);
   const [tab, setTab] = useState<string | null>("lyrics");
+  const [selection, setSelection] = useState<CharRange | null>(null);
   const [history, setHistory] = useState<History<Snapshot>>(emptyHistory);
 
   const commit = (patch: Partial<Project>) => {
@@ -44,6 +49,10 @@ export function Editor({
     }
     commit(patch);
   };
+
+  const align = useAlignJob(project.id, ({ candidate, ...ai }) => {
+    update({ timings: { ...project.timings!, candidate }, ai });
+  });
 
   const step = (move: typeof undo) => {
     const result = move(history, snapshotOf(project));
@@ -101,7 +110,16 @@ export function Editor({
         onUndo={() => step(undo)}
         onRedo={() => step(redo)}
       />
-      {ready && <Timeline project={project} update={update} playFrom={playFrom} audioRef={audioRef} />}
+      {ready && (
+        <Timeline
+          project={project}
+          update={update}
+          playFrom={playFrom}
+          audioRef={audioRef}
+          selection={selection}
+          onSelect={setSelection}
+        />
+      )}
       <Tabs
         value={tab}
         onChange={setTab}
@@ -110,11 +128,22 @@ export function Editor({
       >
         <Tabs.List px="md">
           <Tabs.Tab value="lyrics">歌詞・整列</Tabs.Tab>
+          <Tabs.Tab value="ai">AI 補正</Tabs.Tab>
           <Tabs.Tab value="export">出力</Tabs.Tab>
           {ready && <Tabs.Tab value="annotate">正解付け（評価用）</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />
+        </Tabs.Panel>
+        <Tabs.Panel value="ai" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <AiPanel
+            project={project}
+            update={update}
+            align={align}
+            selection={selection}
+            onSelect={setSelection}
+            playFrom={playFrom}
+          />
         </Tabs.Panel>
         <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <ExportPanel project={project} />

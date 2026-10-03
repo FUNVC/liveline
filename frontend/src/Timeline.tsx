@@ -18,7 +18,10 @@ const ROWS = [
   { level: "word", top: CANVAS_H + CHORUS_H + ROW_H, color: "#d6f0d0" },
   { level: "char", top: CANVAS_H + CHORUS_H + ROW_H * 2, color: "#fbe6c2" },
 ] as const;
-const TOTAL_H = CANVAS_H + CHORUS_H + ROW_H * 3;
+// AI の候補。確定値と違う単語だけを、確定値の下の段に出す
+const CANDIDATE_TOP = CANVAS_H + CHORUS_H + ROW_H * 3;
+const TOTAL_H = CANDIDATE_TOP + ROW_H;
+export const LOW_CONFIDENCE = 0.5;
 
 // 端をつかんで伸縮できる幅(px)
 const EDGE_PX = 6;
@@ -43,11 +46,15 @@ export function Timeline({
   update,
   playFrom,
   audioRef,
+  selection,
+  onSelect,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
   playFrom: (sec: number) => void;
   audioRef: RefObject<HTMLAudioElement | null>;
+  selection: CharRange | null;
+  onSelect: (range: CharRange) => void;
 }) {
   const lyrics = project.lyrics!;
   const confirmed = project.timings!.confirmed;
@@ -60,7 +67,6 @@ export function Timeline({
   const [zoom, setZoom] = useState(100); // 1 秒あたりの px
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewWidth, setViewWidth] = useState(800);
-  const [selection, setSelection] = useState<CharRange | null>(null);
   const [draft, setDraft] = useState<Timing[] | null>(null);
   const [loop, setLoop] = useState(false);
 
@@ -100,6 +106,21 @@ export function Timeline({
     });
     return list;
   }, [phraseUnits, lyrics]);
+
+  const candidate = project.timings!.candidate;
+  const candidateBlocks = useMemo(() => {
+    if (!candidate) return [];
+    return phraseUnits.flatMap((p, pi) =>
+      p.words.flatMap((range, wi) => {
+        const [cs, ce] = rangeSpan(candidate, range);
+        const [ts, te] = rangeSpan(timings, range);
+        if (cs === ts && ce === te) return [];
+        const key = `${pi}-${wi}`;
+        const text = lyrics.phrases[pi].words[wi].chars.join("");
+        return [{ key, range, text, startMs: cs, endMs: ce, confidence: project.ai?.confidence[key] }];
+      }),
+    );
+  }, [candidate, timings, phraseUnits, lyrics, project.ai]);
 
   const chorus = useMemo(
     () =>
@@ -152,6 +173,16 @@ export function Timeline({
   }, [peaks, zoom, scrollLeft, viewWidth, pxPerMs]);
 
   const selectionSpan = selection ? rangeSpan(timings, selection) : null;
+  // 一覧などから選択が変わったとき、選択範囲が見える位置までスクロールする
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !selectionSpan) return;
+    const x = selectionSpan[0] * pxPerMs;
+    if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 80) {
+      scroller.scrollLeft = Math.max(0, x - 120);
+    }
+  }, [selection]);
+
   const loopStart = loop && selectionSpan ? selectionSpan[0] : null;
   const loopEnd = loop && selectionSpan ? selectionSpan[1] : null;
 
@@ -214,7 +245,7 @@ export function Timeline({
         : selection && drag.kind === "move" && within(block.range, selection)
           ? selection
           : block.range;
-    setSelection(target);
+    onSelect(target);
     if (e.shiftKey) return;
 
     const base = confirmed;
@@ -358,6 +389,36 @@ export function Timeline({
                   />
                 ))}
                 {b.text}
+              </div>
+            );
+          })}
+          {candidateBlocks.map((c) => {
+            if (c.endMs < visibleFrom || c.startMs > visibleTo) return null;
+            const low = c.confidence !== undefined && c.confidence < LOW_CONFIDENCE;
+            return (
+              <div
+                key={c.key}
+                onClick={() => onSelect(c.range)}
+                title={`AI 候補 ${c.text}  ${formatTime(c.startMs)}〜${formatTime(c.endMs)}  信頼度 ${c.confidence ?? "-"}`}
+                style={{
+                  position: "absolute",
+                  top: CANDIDATE_TOP,
+                  height: ROW_H - 2,
+                  left: c.startMs * pxPerMs,
+                  width: Math.max(2, (c.endMs - c.startMs) * pxPerMs),
+                  boxSizing: "border-box",
+                  background: low ? "#ffb3b3" : "#d0bfff",
+                  color: "#1a1b1e",
+                  border: "1px dashed #555",
+                  fontSize: 12,
+                  lineHeight: `${ROW_H - 4}px`,
+                  overflow: "hidden",
+                  whiteSpace: "nowrap",
+                  userSelect: "none",
+                  cursor: "pointer",
+                }}
+              >
+                {c.text}
               </div>
             );
           })}

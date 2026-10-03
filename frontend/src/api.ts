@@ -7,6 +7,21 @@ export type AudioInfo = {
   sha256: string;
 };
 
+export type AiInfo = {
+  confidence: Record<string, number>;
+  estimated: Alignment;
+  biasMs: number;
+  matched: number;
+  words: number;
+};
+
+export type Job = {
+  status: "running" | "done" | "failed" | "cancelled";
+  stage: string;
+  error: string | null;
+  result: (AiInfo & { candidate: Timing[] }) | null;
+};
+
 export type Project = {
   schemaVersion: number;
   id: string;
@@ -16,7 +31,10 @@ export type Project = {
   textalive?: TextAliveEntry;
   lyrics?: Lyrics;
   // 歌詞の文字順（句読点・空白を含む）のタイミング。original は変更しない。confirmed は編集・出力に使う
-  timings?: { original: Timing[]; confirmed: Timing[] };
+  // candidate は AI の提案。確定値と違う単語だけが候補として表示され、採用すると confirmed に入る
+  timings?: { original: Timing[]; confirmed: Timing[]; candidate?: Timing[] };
+  // AI 補正の結果のうち、候補以外。confidence のキーは "フレーズ番号-単語番号"
+  ai?: AiInfo;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
   // 手で付けた単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"。AI 精度の評価用
@@ -49,5 +67,9 @@ export const api = {
     form.append("file", file);
     return request<Project>(`/api/projects/${id}/audio`, { method: "POST", body: form });
   },
+  startAlign: (id: string, biasMs: number) =>
+    request<{ jobId: string }>(`/api/projects/${id}/align`, json("POST", { biasMs })).then((r) => r.jobId),
+  getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
+  cancelJob: (jobId: string) => request<unknown>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
 };

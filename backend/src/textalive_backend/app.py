@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import storage
+from . import jobs, storage
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -16,6 +16,11 @@ app = FastAPI()
 
 class CreateProject(BaseModel):
     name: str
+
+
+class AlignRequest(BaseModel):
+    # Whisper の単語開始が実際より早く出る分（ms）。Phase 0 の 2 曲で 350〜520ms で、2 曲の正解で調整した値
+    biasMs: int = 340
 
 
 @app.get("/api/textalive-token")
@@ -83,6 +88,36 @@ def get_audio(project_id: str):
         raise HTTPException(404)
     # FileResponse が Range リクエストに対応するので、<audio> でシークできる
     return FileResponse(storage.project_dir(project_id) / audio["path"])
+
+
+@app.post("/api/projects/{project_id}/align")
+def start_align(project_id: str, body: AlignRequest):
+    try:
+        storage.read_project(project_id)
+    except KeyError:
+        raise HTTPException(404) from None
+    try:
+        job = jobs.start(project_id, body.biasMs)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from None
+    return {"jobId": job.id}
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str):
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404)
+    return {"status": job.status, "stage": job.stage, "error": job.error, "result": job.result}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str):
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404)
+    jobs.cancel(job)
+    return {}
 
 
 # API ルートより後に登録して、/api を静的ファイルが覆わないようにする

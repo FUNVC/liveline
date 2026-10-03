@@ -45,6 +45,7 @@ export function LyricsPanel({
         textalive: entry,
         lyrics,
         timings: { original, confirmed: original },
+        ai: undefined,
         alignment: IDENTITY,
         chorusSections,
       });

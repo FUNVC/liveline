@@ -1,4 +1,5 @@
 import subprocess
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -59,3 +60,16 @@ def test_トークンは環境変数から返し未設定なら404(client, monke
     assert client.get("/api/textalive-token").status_code == 404
     monkeypatch.setenv("TEXTALIVE_TOKEN", "abc")
     assert client.get("/api/textalive-token").json() == {"token": "abc"}
+
+
+def test_歌詞を取り込む前のAI補正は失敗として理由を返す(client, wav):
+    project = client.post("/api/projects", json={"name": "t"}).json()
+    client.post(f"/api/projects/{project['id']}/audio", files={"file": ("a.wav", wav.read_bytes())})
+    job_id = client.post(f"/api/projects/{project['id']}/align", json={}).json()["jobId"]
+    for _ in range(50):
+        job = client.get(f"/api/jobs/{job_id}").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert job["status"] == "failed"
+    assert "歌詞" in job["error"]
