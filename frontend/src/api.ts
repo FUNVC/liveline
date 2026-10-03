@@ -5,11 +5,23 @@ export type AudioInfo = {
   sha256: string;
 };
 
+// exportJsonDataEntry() の出力のうち、正解付けで使う歌詞の部分
+export type TextAliveLyrics = {
+  phrases: {
+    words: { characters: { char: string; startTime: number; endTime: number }[] }[];
+  }[];
+};
+
 export type Project = {
   schemaVersion: number;
   id: string;
   name: string;
   audio: AudioInfo | null;
+  textalive?: { lyrics: TextAliveLyrics };
+  // TextAlive 時刻に足すとローカル音源の時刻になるオフセット（ミリ秒）
+  offsetMs?: number;
+  // 手で付けた単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"
+  groundTruth?: Record<string, number>;
 };
 
 export type ProjectSummary = { id: string; name: string };

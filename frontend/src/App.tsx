@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Project, type ProjectSummary } from "./api";
-import { Player } from "./Player";
+import { Annotator } from "./Annotator";
 
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -52,7 +52,7 @@ export function App() {
               <p>
                 {project.audio.originalName}（{(project.audio.durationMs / 1000).toFixed(1)}秒）
               </p>
-              <Player src={api.audioUrl(project.id)} key={project.audio.sha256} />
+              <Annotator project={project} onChange={setProject} key={project.id + project.audio.sha256} />
             </>
           )}
         </section>
