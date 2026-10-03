@@ -123,8 +123,8 @@ export function Annotator({
         </label>
       </p>
       <p>
-        TextAlive の JSON:{" "}
-        <input type="file" accept="application/json,.json"
+        TextAlive の JSON（歌詞データ。この下の欄で選ぶ）:{" "}
+        <input type="file"
           onChange={(e) => e.target.files?.[0] && importLyrics(e.target.files[0])} />
       </p>
       {phrases.length > 0 && (

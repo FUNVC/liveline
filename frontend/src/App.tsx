@@ -42,11 +42,14 @@ export function App() {
       {project && (
         <section>
           <h2>{project.name}</h2>
-          <input
-            type="file"
-            accept="audio/*"
-            onChange={(e) => e.target.files?.[0] && pickAudio(e.target.files[0])}
-          />
+          <label>
+            音源（音声ファイルのみ）:{" "}
+            <input
+              type="file"
+              accept="audio/*"
+              onChange={(e) => e.target.files?.[0] && pickAudio(e.target.files[0])}
+            />
+          </label>
           {project.audio && (
             <>
               <p>
