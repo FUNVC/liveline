@@ -1,0 +1,27 @@
+[project]
+name = "textalive-backend"
+version = "0.1.0"
+description = "ローカル歌詞タイミング編集ツールのバックエンド"
+authors = [
+    { name = "famisics", email = "dev@uiro.dev" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.142.2",
+    "python-multipart>=0.0.32",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+    "ruff>=0.16.10",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

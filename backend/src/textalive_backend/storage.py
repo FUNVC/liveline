@@ -1,0 +1,115 @@
+"""プロジェクトの保存先とファイル操作。
+
+プロジェクトは workspace/projects/<id>/ 以下に置く。
+  project.json  自動保存の最新版
+  assets/       コピーした音源
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path.cwd() / "workspace"))
+
+
+def projects_dir() -> Path:
+    return WORKSPACE / "projects"
+
+
+def project_dir(project_id: str) -> Path:
+    # パス区切りを含む id でワークスペース外を触らせないため、uuid の形式だけ通す
+    try:
+        uuid.UUID(project_id)
+    except ValueError:
+        raise KeyError(project_id) from None
+    return projects_dir() / project_id
+
+
+def read_project(project_id: str) -> dict:
+    path = project_dir(project_id) / "project.json"
+    if not path.exists():
+        raise KeyError(project_id)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_project(project_id: str, data: dict) -> None:
+    # 書き込み途中の失敗でプロジェクトファイルが壊れないよう、一時ファイル経由で置き換える
+    directory = project_dir(project_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    tmp = directory / "project.json.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(directory / "project.json")
+
+
+def create_project(name: str) -> dict:
+    project_id = str(uuid.uuid4())
+    data = {
+        "schemaVersion": SCHEMA_VERSION,
+        "id": project_id,
+        "name": name,
+        "audio": None,
+    }
+    write_project(project_id, data)
+    return data
+
+
+def list_projects() -> list[dict]:
+    if not projects_dir().exists():
+        return []
+    projects = []
+    for path in projects_dir().glob("*/project.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        projects.append({"id": data["id"], "name": data["name"]})
+    return sorted(projects, key=lambda p: p["name"])
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def probe_duration_ms(path: Path) -> int:
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return round(float(result.stdout.strip()) * 1000)
+
+
+def register_audio(project_id: str, source: Path, original_name: str) -> dict:
+    """音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する。"""
+    project = read_project(project_id)
+    assets = project_dir(project_id) / "assets"
+    # 差し替え時に古い音源が残らないようにする
+    shutil.rmtree(assets, ignore_errors=True)
+    assets.mkdir(parents=True)
+
+    # 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
+    dest = assets / f"audio{Path(original_name).suffix.lower()}"
+    shutil.copyfile(source, dest)
+
+    project["audio"] = {
+        "path": f"assets/{dest.name}",
+        "originalName": original_name,
+        "durationMs": probe_duration_ms(dest),
+        "sha256": sha256_of(dest),
+    }
+    write_project(project_id, project)
+    return project
