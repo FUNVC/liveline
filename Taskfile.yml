@@ -1,0 +1,29 @@
+version: '3'
+
+tasks:
+  dev:
+    desc: FastAPI と Vite dev server を同時に起動する（Vite は http://localhost:5173）
+    deps: [dev:backend, dev:frontend]
+
+  dev:backend:
+    dir: backend
+    cmds:
+      - uv run uvicorn --env-file ../.env textalive_backend.app:app --reload --port 8000
+
+  dev:frontend:
+    dir: frontend
+    cmds:
+      - nr dev
+
+  build:
+    desc: フロントエンドをビルドする
+    dir: frontend
+    cmds:
+      - nr build
+
+  start:
+    desc: ビルド済みフロントエンドを FastAPI から配信する（http://localhost:8000）
+    deps: [build]
+    dir: backend
+    cmds:
+      - uv run uvicorn --env-file ../.env textalive_backend.app:app --port 8000
