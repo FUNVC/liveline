@@ -197,8 +197,9 @@ export function Timeline({
   const seek = (e: MouseEvent<HTMLElement>) => {
     const audio = audioRef.current;
     if (!audio) return;
+    // canvas は sticky で表示領域の左端に固定されているので、スクロール量を足して時間軸上の位置に直す
     const left = e.currentTarget.getBoundingClientRect().left;
-    audio.currentTime = Math.max(0, (e.clientX - left) / zoom);
+    audio.currentTime = Math.max(0, (e.clientX - left + scrollLeft) / zoom);
   };
 
   const commit = (next: Timing[]) => update({ timings: { ...project.timings!, confirmed: next } });
