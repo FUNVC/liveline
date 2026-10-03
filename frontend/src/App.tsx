@@ -23,7 +23,7 @@ export function App() {
   };
 
   return (
-    <main style={{ fontFamily: "sans-serif", padding: 16, maxWidth: 800 }}>
+    <main style={{ fontFamily: "sans-serif", padding: 16 }}>
       <h1>TextAlive Local Editor</h1>
       <section>
         <button onClick={create}>新規プロジェクト</button>
