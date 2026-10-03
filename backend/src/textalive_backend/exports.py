@@ -14,6 +14,9 @@ from pydantic import BaseModel
 
 from . import storage
 
+# 1 つの動画のセグメント数の上限（10 秒 × 1000 = 約 2.7 時間）。不正な番号で任意のファイル名を作らせないため
+MAX_SEGMENTS = 1000
+
 router = APIRouter(prefix="/api/projects/{project_id}/exports/{signature}")
 
 
@@ -44,10 +47,14 @@ def status(project_id: str, signature: str):
 @router.put("/segments/{index}")
 async def put_segment(project_id: str, signature: str, index: int, request: Request):
     directory = _dir(project_id, signature)
-    directory.mkdir(parents=True, exist_ok=True)
+    if not 0 <= index < MAX_SEGMENTS:
+        raise HTTPException(400, "セグメント番号が範囲外です")
     data = await request.body()
-    if not data:
-        raise HTTPException(400, "セグメントが空です")
+    # FFmpeg は中身を見て形式を判断し、形式によっては別のファイルや URL を読みに行く。
+    # MP4（先頭近くに ftyp ボックスがある）以外は受け付けない
+    if data[4:8] != b"ftyp":
+        raise HTTPException(400, "MP4 ではありません")
+    directory.mkdir(parents=True, exist_ok=True)
     # 受信の途中で止まっても、途中までのファイルをセグメントとして扱わないよう、一時ファイル経由で置く
     tmp = directory / f"segment_{index:05d}.tmp"
     tmp.write_bytes(data)
@@ -61,6 +68,8 @@ def finish(project_id: str, signature: str, body: Finish):
     project = storage.read_project(project_id)
     if not project.get("audio"):
         raise HTTPException(409, "音源がありません")
+    if not 0 < body.count <= MAX_SEGMENTS:
+        raise HTTPException(400, "セグメント数が範囲外です")
     segments = [_segment(directory, i) for i in range(body.count)]
     missing = [i for i, p in enumerate(segments) if not p.exists()]
     if missing:
@@ -72,6 +81,8 @@ def finish(project_id: str, signature: str, body: Finish):
     result = subprocess.run(
         [
             "ffmpeg", "-y", "-v", "error",
+            # 連結する各ファイルの中身から別のファイルや URL を読まないよう、プロトコルを file に限る
+            "-protocol_whitelist", "file",
             "-f", "concat", "-safe", "0", "-i", str(listing),
             "-i", str(storage.project_dir(project_id) / project["audio"]["path"]),
             "-map", "0:v:0", "-map", "1:a:0",

@@ -116,6 +116,15 @@ def test_セグメントを連結して音源つきの動画にし_途中のセ�
     assert client.get(f"{base}/exports/{SIGNATURE}").json()["segments"] == []
 
 
+def test_MP4でないセグメントと範囲外の番号は受け付けない(client):
+    project = client.post("/api/projects", json={"name": "曲"}).json()
+    base = f"/api/projects/{project['id']}/exports/{SIGNATURE}"
+    playlist = b"#EXTM3U\n#EXTINF:1,\nfile:///etc/hosts\n"
+    assert client.put(f"{base}/segments/0", content=playlist).status_code == 400
+    assert client.put(f"{base}/segments/99999", content=b"\x00\x00\x00\x18ftypmp42").status_code == 400
+    assert client.get(base).json()["segments"] == []
+
+
 def test_signatureの形式が不正なら404(client):
     project = client.post("/api/projects", json={"name": "曲"}).json()
     assert client.get(f"/api/projects/{project['id']}/exports/../x").status_code == 404
