@@ -4,6 +4,9 @@
 使い方:
   python -m textalive_backend.ml separate <入力音声> <出力 wav>
   python -m textalive_backend.ml transcribe <ボーカル wav> <出力 json>
+  python -m textalive_backend.ml prefetch    （モデルを先に取得する）
+
+モデルは初回だけ取得し、以降はネットワークなしで動く。
 """
 
 import json
@@ -23,12 +26,28 @@ def separate(source: Path, dest: Path) -> None:
         shutil.copyfile(Path(out) / "htdemucs" / source.stem / "vocals.wav", dest)
 
 
+def prefetch() -> None:
+    from demucs.pretrained import get_model
+    from huggingface_hub import snapshot_download
+
+    get_model("htdemucs")
+    snapshot_download(WHISPER_MODEL)
+
+
 def transcribe(vocals: Path, dest: Path) -> None:
     import mlx_whisper
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    # 取得済みのモデルだけを使い、ネットワークに出ない。未取得なら取得方法を示して止まる
+    try:
+        model = snapshot_download(WHISPER_MODEL, local_files_only=True)
+    except LocalEntryNotFoundError:
+        sys.exit("Whisper のモデルが未取得です。`task models` で取得してください")
 
     result = mlx_whisper.transcribe(
         str(vocals),
-        path_or_hf_repo=WHISPER_MODEL,
+        path_or_hf_repo=model,
         language="ja",
         word_timestamps=True,
         condition_on_previous_text=False,
@@ -42,5 +61,8 @@ def transcribe(vocals: Path, dest: Path) -> None:
 
 
 if __name__ == "__main__":
-    command, first, second = sys.argv[1:4]
-    {"separate": separate, "transcribe": transcribe}[command](Path(first), Path(second))
+    if sys.argv[1] == "prefetch":
+        prefetch()
+    else:
+        command, first, second = sys.argv[1:4]
+        {"separate": separate, "transcribe": transcribe}[command](Path(first), Path(second))

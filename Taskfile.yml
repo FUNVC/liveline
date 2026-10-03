@@ -1,6 +1,35 @@
 version: '3'
 
 tasks:
+  setup:
+    desc: 依存をインストールし、AI 補正のモデルを取得する（初回だけ。モデルは数 GB）
+    cmds:
+      - task: setup:frontend
+      - task: setup:backend
+      - task: models
+
+  setup:frontend:
+    dir: frontend
+    cmds:
+      - ni
+
+  setup:backend:
+    dir: backend
+    cmds:
+      - uv sync
+
+  models:
+    desc: Demucs と Whisper のモデルを取得する。取得後の AI 補正はネットワークなしで動く
+    dir: backend
+    cmds:
+      - uv run python -m textalive_backend.ml prefetch
+
+  check:
+    desc: テスト、型チェック、lint をまとめて実行する
+    cmds:
+      - cd backend && uv run pytest -q && uv run ruff check src tests
+      - cd frontend && nr test && nr typecheck
+
   dev:
     desc: FastAPI と Vite dev server を同時に起動する（Vite は http://localhost:5173）
     deps: [dev:backend, dev:frontend]

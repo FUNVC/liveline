@@ -4,9 +4,12 @@ TextAlive の歌詞タイミングをローカル音源に合わせて編集し�
 
 ## セットアップ
 
-- Node.js、uv、FFmpeg（`ffprobe` を含む）、[Task](https://taskfile.dev) が必要
-- `cd frontend && ni`
-- `cd backend && uv sync`
+Apple Silicon の macOS で動かす。次のものが必要。
+
+- Node.js 24、pnpm（`ni` / `nr` 経由）、uv、FFmpeg（`ffprobe` を含む）、[Task](https://taskfile.dev)
+- 動画の書き出しは Chrome で行う（WebCodecs を使うため）
+
+`task setup` で、フロントエンドとバックエンドの依存のインストールと、AI 補正のモデルの取得（Demucs と Whisper、数 GB）を行う。モデルは初回だけ取得し、以降の AI 補正・編集・書き出しはネットワークなしで動く（TextAlive の URL から歌詞を取り込むときだけ通信する）。モデルだけ取り直すなら `task models`。
 
 ## 起動
 
@@ -17,8 +20,7 @@ TextAlive の歌詞タイミングをローカル音源に合わせて編集し�
 
 ## テスト
 
-- `cd backend && uv run pytest`
-- `cd frontend && nr test && nr typecheck`
+`task check`（バックエンドの pytest と ruff、フロントエンドの vitest と型チェック）
 
 ## 歌詞の取り込みと整列
 
