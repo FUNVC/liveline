@@ -1,8 +1,11 @@
+import { ActionIcon, Button, Checkbox, Group, Text } from "@mantine/core";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "./api";
+import { CommitNumber } from "./CommitNumber";
 import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type CharRange } from "./edit";
 import { formatTime } from "./format";
 import { applyAlignment, mergeChorus, type Timing } from "./model";
+import { notifyError } from "./notify";
 import { loadPeaks, PEAK_BUCKET_MS } from "./peaks";
 
 const RULER_H = 18;
@@ -68,7 +71,7 @@ export function Timeline({
     let cancelled = false;
     loadPeaks(api.audioUrl(project.id))
       .then((p) => !cancelled && setPeaks(p))
-      .catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+      .catch(notifyError);
     return () => {
       cancelled = true;
     };
@@ -116,11 +119,11 @@ export function Timeline({
     canvas.width = viewWidth * dpr;
     canvas.height = CANVAS_H * dpr;
     ctx.scale(dpr, dpr);
-    ctx.fillStyle = "#fafafa";
+    ctx.fillStyle = "#1a1b1e";
     ctx.fillRect(0, 0, viewWidth, CANVAS_H);
 
     if (peaks) {
-      ctx.fillStyle = "#6b8cae";
+      ctx.fillStyle = "#748ffc";
       const mid = RULER_H + WAVE_H / 2;
       for (let x = 0; x < viewWidth; x++) {
         const from = Math.floor((scrollLeft + x) / pxPerMs / PEAK_BUCKET_MS);
@@ -132,8 +135,8 @@ export function Timeline({
       }
     }
 
-    ctx.fillStyle = "#333";
-    ctx.strokeStyle = "#bbb";
+    ctx.fillStyle = "#c1c2c5";
+    ctx.strokeStyle = "#5c5f66";
     ctx.font = "10px sans-serif";
     // 目盛りの文字が詰まらない間隔（秒）を選ぶ
     const stepSec = [1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 60) ?? 60;
@@ -249,24 +252,44 @@ export function Timeline({
   const visibleTo = (scrollLeft + viewWidth) / pxPerMs + 1000;
 
   return (
-    <section>
-      <h3>タイムライン</h3>
-      <p>
-        ズーム{" "}
-        <button onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Math.round(z / 1.5)))}>−</button>{" "}
-        <button onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>＋</button>{" "}
-        <label>
-          <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
-          選択範囲をリピート
-        </label>{" "}
-        <span style={{ color: "#666" }}>
-          ブロックのドラッグで移動、両端で伸縮、Shift+クリックで範囲選択、←/→ で移動（Shift でコマ送り）
-        </span>
-      </p>
+    <section style={{ padding: "0 16px" }}>
+      <Group gap="sm" py={6}>
+        <ActionIcon variant="light" onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Math.round(z / 1.5)))}>
+          −
+        </ActionIcon>
+        <ActionIcon variant="light" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>
+          ＋
+        </ActionIcon>
+        <Checkbox size="xs" label="選択範囲をリピート" checked={loop} onChange={(e) => setLoop(e.currentTarget.checked)} />
+        {selection && selectionSpan && (
+          <>
+            <CommitNumber
+              label="開始"
+              suffix=" ms"
+              width={120}
+              value={selectionSpan[0]}
+              onCommit={(ms) => commit(resizeRange(confirmed, selection, "start", ms))}
+            />
+            <CommitNumber
+              label="終了"
+              suffix=" ms"
+              width={120}
+              value={selectionSpan[1]}
+              onCommit={(ms) => commit(resizeRange(confirmed, selection, "end", ms))}
+            />
+            <Button size="xs" variant="light" onClick={() => playFrom(selectionSpan[0] / 1000 - 1)}>
+              ▶ 選択の手前から再生
+            </Button>
+          </>
+        )}
+        <Text size="xs" c="dimmed" ml="auto">
+          ドラッグで移動 / 両端で伸縮 / Shift+クリックで範囲選択 / ←→ で移動（Shift でコマ送り）
+        </Text>
+      </Group>
       <div
         ref={scrollRef}
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
-        style={{ overflowX: "auto", border: "1px solid #ccc", position: "relative" }}
+        style={{ overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
       >
         <div style={{ width: durationMs * pxPerMs, height: TOTAL_H, position: "relative" }}>
           <canvas
@@ -284,7 +307,7 @@ export function Timeline({
                 height: CHORUS_H,
                 left: c.startMs * pxPerMs,
                 width: (c.endMs - c.startMs) * pxPerMs,
-                background: "#ffb3d1",
+                background: "#e64980",
               }}
             />
           ))}
@@ -308,8 +331,9 @@ export function Timeline({
                   width,
                   boxSizing: "border-box",
                   background: row.color,
+                  color: "#1a1b1e",
                   opacity: b.sung ? 1 : 0.4,
-                  border: selected ? "2px solid #d33" : inSelection ? "1px solid #d33" : "1px solid #999",
+                  border: selected ? "2px solid #d33" : inSelection ? "1px solid #d33" : "1px solid #555",
                   fontSize: 12,
                   lineHeight: `${ROW_H - 4}px`,
                   overflow: "hidden",
@@ -342,34 +366,6 @@ export function Timeline({
           />
         </div>
       </div>
-      {selection && selectionSpan && (
-        <p>
-          選択: 開始 <MsInput value={selectionSpan[0]} onCommit={(ms) => commit(resizeRange(confirmed, selection, "start", ms))} /> ms / 終了{" "}
-          <MsInput value={selectionSpan[1]} onCommit={(ms) => commit(resizeRange(confirmed, selection, "end", ms))} /> ms{" "}
-          <button onClick={() => playFrom(selectionSpan[0] / 1000 - 1)}>▶ 選択の手前から再生</button>
-        </p>
-      )}
     </section>
-  );
-}
-
-// 入力途中の値で編集が走らないよう、Enter かフォーカスを外したときに確定する
-function MsInput({ value, onCommit }: { value: number; onCommit: (ms: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const finish = () => {
-    const ms = Number(text);
-    if (Number.isFinite(ms) && ms !== value) onCommit(ms);
-    else setText(String(value));
-  };
-  return (
-    <input
-      type="number"
-      style={{ width: 80 }}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={finish}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-    />
   );
 }

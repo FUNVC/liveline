@@ -1,3 +1,4 @@
+import { ActionIcon, Button, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Project } from "./api";
 import { formatTime } from "./format";
@@ -59,89 +60,90 @@ export function Annotator({
   const expectedMs = (originalMs: number) => applyAlignment(alignment, originalMs);
   const label = (i: number) => `${i}: ${phrases[i].text}（${formatTime(phrases[i].startMs)}）`;
 
+  const options = phrases.map((_, i) => ({ value: String(i), label: label(i) }));
+
   return (
-    <section>
-      <h3>正解付け（AI 精度の評価用）</h3>
-      <p>
-        <label>
-          タップの遅れ補正(ms){" "}
-          <input
-            type="number"
-            step={10}
-            value={latencyMs}
-            style={{ width: 80 }}
-            onChange={(e) => setLatencyMs(Number(e.target.value))}
-          />
-        </label>
-      </p>
-      <p>
-        起点（開始フレーズ）{" "}
-        <select
-          value={from}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setFrom(v);
-            if (to < v) setTo(v);
-          }}
-        >
-          {phrases.map((_, i) => (
-            <option key={i} value={i}>
-              {label(i)}
-            </option>
-          ))}
-        </select>
-        <br />
-        終了フレーズ{" "}
-        <select value={to} onChange={(e) => setTo(Number(e.target.value))}>
-          {phrases.map((_, i) => i >= from && (
-            <option key={i} value={i}>
-              {label(i)}
-            </option>
-          ))}
-        </select>{" "}
-        <button onClick={() => range[0] && playFrom(expectedMs(range[0].startMs) / 1000 - LEAD_IN_SEC)}>
-          起点から再生
-        </button>
-      </p>
-      <p>
-        Space: 次の単語の開始に印 / Backspace: 直前の印を取り消す / P: 再生・一時停止。付けた数:{" "}
+    <Stack gap="sm">
+      <Text size="sm" c="dimmed">
+        AI 補正の精度を測るための、手による正解付けです。<Kbd>Space</Kbd> 次の単語の開始に印 / <Kbd>Backspace</Kbd>{" "}
+        直前の印を取り消す / <Kbd>P</Kbd> 再生・一時停止。付けた数:{" "}
         {range.filter((w) => marks[w.key] !== undefined).length} / {range.length}
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>単語</th>
-            <th>原本</th>
-            <th>正解(ms)</th>
-            <th>整列後との差(ms)</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
+      </Text>
+      <Group align="flex-end">
+        <Select
+          size="xs"
+          w={320}
+          label="起点（開始フレーズ）"
+          data={options}
+          value={String(from)}
+          allowDeselect={false}
+          searchable
+          onChange={(v) => {
+            const n = Number(v);
+            setFrom(n);
+            if (to < n) setTo(n);
+          }}
+        />
+        <Select
+          size="xs"
+          w={320}
+          label="終了フレーズ"
+          data={options.filter((_, i) => i >= from)}
+          value={String(to)}
+          allowDeselect={false}
+          searchable
+          onChange={(v) => setTo(Number(v))}
+        />
+        <NumberInput
+          size="xs"
+          w={140}
+          label="タップの遅れ補正"
+          suffix=" ms"
+          step={10}
+          value={latencyMs}
+          onChange={(v) => setLatencyMs(Number(v) || 0)}
+        />
+        <Button size="xs" onClick={() => range[0] && playFrom(expectedMs(range[0].startMs) / 1000 - LEAD_IN_SEC)}>
+          起点から再生
+        </Button>
+      </Group>
+      <Table stickyHeader verticalSpacing={4}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>単語</Table.Th>
+            <Table.Th>原本</Table.Th>
+            <Table.Th>正解(ms)</Table.Th>
+            <Table.Th>整列後との差(ms)</Table.Th>
+            <Table.Th />
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
           {range.map((w) => {
             const mark = marks[w.key];
             return (
-              <tr key={w.key} style={w === next ? { background: "#ffe9a8" } : undefined}>
-                <td>{w.text}</td>
-                <td>{formatTime(w.startMs)}</td>
-                <td>
-                  <input
-                    type="number"
+              <Table.Tr key={w.key} bg={w === next ? "var(--mantine-color-yellow-light)" : undefined}>
+                <Table.Td>{w.text}</Table.Td>
+                <Table.Td ff="monospace">{formatTime(w.startMs)}</Table.Td>
+                <Table.Td>
+                  <NumberInput
+                    size="xs"
+                    w={110}
                     step={10}
-                    style={{ width: 90 }}
                     value={mark ?? ""}
-                    onChange={(e) => setMark(w.key, e.target.value === "" ? null : Number(e.target.value))}
+                    onChange={(v) => setMark(w.key, v === "" ? null : Number(v))}
                   />
-                </td>
-                <td>{mark === undefined ? "" : mark - expectedMs(w.startMs)}</td>
-                <td>
-                  <button onClick={() => playFrom((mark ?? expectedMs(w.startMs)) / 1000 - 0.5)}>▶</button>
-                </td>
-              </tr>
+                </Table.Td>
+                <Table.Td>{mark === undefined ? "" : mark - expectedMs(w.startMs)}</Table.Td>
+                <Table.Td>
+                  <ActionIcon size="sm" variant="subtle" onClick={() => playFrom((mark ?? expectedMs(w.startMs)) / 1000 - 0.5)}>
+                    ▶
+                  </ActionIcon>
+                </Table.Td>
+              </Table.Tr>
             );
           })}
-        </tbody>
-      </table>
-    </section>
+        </Table.Tbody>
+      </Table>
+    </Stack>
   );
 }

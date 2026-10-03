@@ -1,7 +1,10 @@
+import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, Text, TextInput } from "@mantine/core";
 import { useMemo, useState } from "react";
 import type { Project } from "./api";
 import { fetchTextAlive } from "./fetchTextAlive";
+import { CommitNumber } from "./CommitNumber";
 import { formatTime } from "./format";
+import { notifyError } from "./notify";
 import { applyAlignment, IDENTITY, mergeChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "./model";
 
 // 再生を始めるとき、起点より手前から流す秒数
@@ -46,7 +49,7 @@ export function LyricsPanel({
         chorusSections,
       });
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e));
+      notifyError(e);
     } finally {
       setBusy(false);
     }
@@ -66,99 +69,101 @@ export function LyricsPanel({
   };
 
   return (
-    <section>
-      <h3>歌詞（TextAlive）</h3>
-      <p>
-        <input
-          type="text"
-          placeholder="曲の URL（textalive.jp/songs/… または piapro.jp/t/…）"
+    <Stack gap="md">
+      <Group align="flex-end">
+        <TextInput
+          size="xs"
+          w={440}
+          label="曲の URL"
+          placeholder="textalive.jp/songs/… または piapro.jp/t/…"
           value={url}
-          style={{ width: 420 }}
-          onChange={(e) => setUrl(e.target.value)}
-        />{" "}
-        <button disabled={busy || !url} onClick={() => run(() => fetchTextAlive(url))}>
-          URL から取り込む
-        </button>
-      </p>
-      <p>
-        保存済みの JSON:{" "}
-        <input
-          type="file"
-          disabled={busy}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) run(async () => JSON.parse(await file.text()));
-          }}
+          onChange={(e) => setUrl(e.currentTarget.value)}
         />
-      </p>
+        <Button size="xs" disabled={busy || !url} loading={busy} onClick={() => run(() => fetchTextAlive(url))}>
+          URL から取り込む
+        </Button>
+        <FileButton
+          accept="application/json,.json"
+          onChange={(file) => file && run(async () => JSON.parse(await file.text()))}
+        >
+          {(props) => (
+            <Button size="xs" variant="light" disabled={busy} {...props}>
+              保存済みの JSON から取り込む
+            </Button>
+          )}
+        </FileButton>
+      </Group>
       {lyrics && timings && (
         <>
-          <p>
-            <label>
-              オフセット(ms){" "}
-              <input
-                type="number"
-                step={10}
-                style={{ width: 90 }}
-                value={alignment.offsetMs}
-                onChange={(e) => setAlignment({ ...alignment, offsetMs: Number(e.target.value) })}
-              />
-            </label>{" "}
-            <label>
-              伸縮率(%){" "}
-              <input
-                type="number"
-                step={0.01}
-                style={{ width: 90 }}
-                value={Number((alignment.scale * 100).toFixed(4))}
-                onChange={(e) => {
-                  const scale = Number(e.target.value) / 100;
-                  if (scale > 0) setAlignment({ ...alignment, scale });
-                }}
-              />
-            </label>{" "}
-            <button onClick={() => setAlignment(IDENTITY)}>リセット</button>
-          </p>
-          {chorus.length > 0 && (
-            <p>サビ: {chorus.map((c) => `${formatTime(c.startMs)}〜${formatTime(c.endMs)}`).join(" / ")}</p>
-          )}
-          <table>
-            <thead>
-              <tr>
-                <th>歌</th>
-                <th>開始</th>
-                <th>歌詞</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
+          <Group align="flex-end">
+            <CommitNumber
+              label="オフセット"
+              suffix=" ms"
+              step={10}
+              value={alignment.offsetMs}
+              onCommit={(offsetMs) => setAlignment({ ...alignment, offsetMs })}
+            />
+            <CommitNumber
+              label="伸縮率"
+              suffix=" %"
+              step={0.01}
+              decimalScale={4}
+              value={Number((alignment.scale * 100).toFixed(4))}
+              onCommit={(percent) => percent > 0 && setAlignment({ ...alignment, scale: percent / 100 })}
+            />
+            <Button size="xs" variant="default" onClick={() => setAlignment(IDENTITY)}>
+              リセット
+            </Button>
+            {chorus.length > 0 && (
+              <Text size="sm" c="dimmed">
+                サビ: {chorus.map((c) => `${formatTime(c.startMs)}〜${formatTime(c.endMs)}`).join(" / ")}
+              </Text>
+            )}
+          </Group>
+          <Table stickyHeader highlightOnHover verticalSpacing={4}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={50}>歌</Table.Th>
+                <Table.Th w={90}>開始</Table.Th>
+                <Table.Th>歌詞</Table.Th>
+                <Table.Th w={50} />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
               {phrases.map((p, pi) => {
+                const sung = lyrics.phrases[pi].sung;
                 const inChorus = chorus.some((c) => p.startMs >= c.startMs && p.startMs < c.endMs);
                 return (
-                  <tr key={pi} style={{ color: lyrics.phrases[pi].sung ? undefined : "#999" }}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={lyrics.phrases[pi].sung}
+                  <Table.Tr key={pi} c={sung ? undefined : "dimmed"}>
+                    <Table.Td>
+                      <Checkbox
+                        size="xs"
+                        checked={sung}
                         title="歌でない行（クレジットなど）はチェックを外す"
-                        onChange={(e) => toggleSung(pi, e.target.checked)}
+                        onChange={(e) => toggleSung(pi, e.currentTarget.checked)}
                       />
-                    </td>
-                    <td>{formatTime(p.startMs)}</td>
-                    <td>
-                      {inChorus && <span style={{ background: "#ffd6e7", marginRight: 4 }}>サビ</span>}
+                    </Table.Td>
+                    <Table.Td ff="monospace">{formatTime(p.startMs)}</Table.Td>
+                    <Table.Td>
+                      {inChorus && (
+                        <Badge size="xs" color="pink" mr={6}>
+                          サビ
+                        </Badge>
+                      )}
                       {p.text}
-                    </td>
-                    <td>
-                      <button onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>▶</button>
-                    </td>
-                  </tr>
+                    </Table.Td>
+                    <Table.Td>
+                      <ActionIcon size="sm" variant="subtle" onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>
+                        ▶
+                      </ActionIcon>
+                    </Table.Td>
+                  </Table.Tr>
                 );
               })}
-            </tbody>
-          </table>
+            </Table.Tbody>
+          </Table>
         </>
       )}
-    </section>
+    </Stack>
   );
 }

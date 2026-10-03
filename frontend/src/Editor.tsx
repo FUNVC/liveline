@@ -1,3 +1,4 @@
+import { Tabs } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "./api";
@@ -5,8 +6,7 @@ import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "./history";
 import { LyricsPanel } from "./LyricsPanel";
 import { Timeline } from "./Timeline";
-
-const RATES = [0.5, 0.75, 1];
+import { TransportBar } from "./TransportBar";
 
 // Undo / Redo の対象。正解付け（groundTruth）や音源情報は含めない
 const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections"] as const;
@@ -29,7 +29,7 @@ export function Editor({
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [rate, setRate] = useState(1);
-
+  const [tab, setTab] = useState<string | null>("lyrics");
   const [history, setHistory] = useState<History<Snapshot>>(emptyHistory);
 
   const commit = (patch: Partial<Project>) => {
@@ -52,11 +52,21 @@ export function Editor({
     commit(result.value);
   };
 
+  const togglePlay = () => {
+    const audio = audioRef.current;
+    if (audio?.paused) audio.play();
+    else audio?.pause();
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (["INPUT", "TEXTAREA"].includes(target.tagName)) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      // 正解付けタブでは Space を単語の印に使う
+      if (e.code === "Space" && tab !== "annotate" && target.tagName !== "BUTTON") {
+        e.preventDefault();
+        togglePlay();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         step(e.shiftKey ? redo : undo);
       }
@@ -73,41 +83,48 @@ export function Editor({
     audio.play();
   };
 
+  const ready = project.lyrics && project.timings;
+
   return (
-    <>
-      <audio ref={audioRef} src={api.audioUrl(project.id)} controls style={{ width: "100%" }} />
-      <p>
-        <label>
-          速度{" "}
-          <select
-            value={rate}
-            onChange={(e) => {
-              setRate(Number(e.target.value));
-              if (audioRef.current) audioRef.current.playbackRate = Number(e.target.value);
-            }}
-          >
-            {RATES.map((r) => (
-              <option key={r} value={r}>
-                {r}x
-              </option>
-            ))}
-          </select>
-        </label>{" "}
-        <button disabled={history.past.length === 0} onClick={() => step(undo)}>
-          元に戻す
-        </button>{" "}
-        <button disabled={history.future.length === 0} onClick={() => step(redo)}>
-          やり直す
-        </button>
-      </p>
-      <LyricsPanel project={project} update={update} playFrom={playFrom} />
-      {project.lyrics && project.timings && (
-        <Timeline project={project} update={update} playFrom={playFrom} audioRef={audioRef} />
-      )}
-      <ExportPanel project={project} />
-      {project.lyrics && project.timings && (
-        <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} />
-      )}
-    </>
+    <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+      <audio ref={audioRef} src={api.audioUrl(project.id)} preload="auto" />
+      <TransportBar
+        audioRef={audioRef}
+        durationMs={project.audio!.durationMs}
+        rate={rate}
+        onRate={(r) => {
+          setRate(r);
+          if (audioRef.current) audioRef.current.playbackRate = r;
+        }}
+        canUndo={history.past.length > 0}
+        canRedo={history.future.length > 0}
+        onUndo={() => step(undo)}
+        onRedo={() => step(redo)}
+      />
+      {ready && <Timeline project={project} update={update} playFrom={playFrom} audioRef={audioRef} />}
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        keepMounted={false}
+        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+      >
+        <Tabs.List px="md">
+          <Tabs.Tab value="lyrics">歌詞・整列</Tabs.Tab>
+          <Tabs.Tab value="export">出力</Tabs.Tab>
+          {ready && <Tabs.Tab value="annotate">正解付け（評価用）</Tabs.Tab>}
+        </Tabs.List>
+        <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <LyricsPanel project={project} update={update} playFrom={playFrom} />
+        </Tabs.Panel>
+        <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <ExportPanel project={project} />
+        </Tabs.Panel>
+        {ready && (
+          <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+            <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} />
+          </Tabs.Panel>
+        )}
+      </Tabs>
+    </div>
   );
 }

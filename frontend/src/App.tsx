@@ -1,65 +1,77 @@
+import { Button, FileButton, Group, Select, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { api, type Project, type ProjectSummary } from "./api";
 import { Editor } from "./Editor";
+import { notifyError } from "./notify";
 
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState<Project | null>(null);
 
   useEffect(() => {
-    api.listProjects().then(setProjects);
+    api.listProjects().then(setProjects).catch(notifyError);
   }, []);
 
   const create = async () => {
     const name = window.prompt("プロジェクト名");
     if (!name) return;
-    setProject(await api.createProject(name));
-    setProjects(await api.listProjects());
+    try {
+      setProject(await api.createProject(name));
+      setProjects(await api.listProjects());
+    } catch (e) {
+      notifyError(e);
+    }
   };
 
-  const pickAudio = async (file: File) => {
-    if (!project) return;
-    setProject(await api.uploadAudio(project.id, file));
+  const pickAudio = async (file: File | null) => {
+    if (!project || !file) return;
+    try {
+      setProject(await api.uploadAudio(project.id, file));
+    } catch (e) {
+      notifyError(e);
+    }
   };
 
   return (
-    <main style={{ fontFamily: "sans-serif", padding: 16 }}>
-      <h1>TextAlive Local Editor</h1>
-      <section>
-        <button onClick={create}>新規プロジェクト</button>
-        <select
-          value={project?.id ?? ""}
-          onChange={async (e) => e.target.value && setProject(await api.getProject(e.target.value))}
-        >
-          <option value="">プロジェクトを開く</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </section>
-      {project && (
-        <section>
-          <h2>{project.name}</h2>
-          <label>
-            音源（音声ファイルのみ）:{" "}
-            <input
-              type="file"
-              accept="audio/*"
-              onChange={(e) => e.target.files?.[0] && pickAudio(e.target.files[0])}
-            />
-          </label>
-          {project.audio && (
-            <>
-              <p>
-                {project.audio.originalName}（{(project.audio.durationMs / 1000).toFixed(1)}秒）
-              </p>
-              <Editor project={project} onChange={setProject} key={project.id + project.audio.sha256} />
-            </>
-          )}
-        </section>
-      )}
-    </main>
+    <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
+      <Group px="md" py="xs" gap="md" style={{ borderBottom: "1px solid var(--mantine-color-dark-4)" }}>
+        <Title order={4}>TextAlive Local Editor</Title>
+        <Select
+          size="xs"
+          w={240}
+          placeholder="プロジェクトを開く"
+          data={projects.map((p) => ({ value: p.id, label: p.name }))}
+          value={project?.id ?? null}
+          onChange={async (id) => id && setProject(await api.getProject(id))}
+        />
+        <Button size="xs" variant="light" onClick={create}>
+          新規プロジェクト
+        </Button>
+        {project && (
+          <>
+            <FileButton accept="audio/*" onChange={pickAudio}>
+              {(props) => (
+                <Button size="xs" variant="light" {...props}>
+                  音源を選ぶ
+                </Button>
+              )}
+            </FileButton>
+            <Text size="sm" c="dimmed">
+              {project.name}
+              {project.audio && `（${project.audio.originalName}、${(project.audio.durationMs / 1000).toFixed(1)} 秒）`}
+            </Text>
+          </>
+        )}
+      </Group>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        {project?.audio ? (
+          <Editor project={project} onChange={setProject} key={project.id + project.audio.sha256} />
+        ) : (
+          <Text p="md" c="dimmed">
+            {project ? "音源を選んでください（音声ファイルのみ）。" : "プロジェクトを開くか、新規に作成してください。"}
+          </Text>
+        )}
+      </div>
+    </div>
   );
 }
