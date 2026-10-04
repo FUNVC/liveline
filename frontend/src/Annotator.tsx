@@ -60,6 +60,24 @@ export function Annotator({
   const untappedHeads = [...heads].filter((k) => taps[k] === undefined).length;
   const next = range.find((t) => taps[t.key] === undefined);
 
+  // 再生中の文字: 打った時刻が再生位置より前で、一番遅く始まる対象。フレーズの終わりを過ぎていれば、どれでもない
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+  useEffect(() => {
+    let id = 0;
+    const tick = () => {
+      const now = (audioRef.current?.currentTime ?? 0) * 1000;
+      let current: (typeof targets)[number] | null = null;
+      for (const t of targets) {
+        const ms = taps[t.key];
+        if (ms !== undefined && ms <= now && (!current || ms >= taps[current.key])) current = t;
+      }
+      setPlayingKey(current && !current.end ? current.key : null);
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [audioRef, targets, taps]);
+
   const setTap = (key: string, ms: number | null) => {
     const { [key]: _, ...rest } = taps;
     update({ taps: ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) } });
@@ -179,7 +197,16 @@ export function Annotator({
             const tap = taps[t.key];
             const expected = expectedMs(t.key);
             return (
-              <Table.Tr key={t.key} bg={t === next ? "var(--mantine-color-yellow-light)" : undefined}>
+              <Table.Tr
+                key={t.key}
+                bg={
+                  t.key === playingKey
+                    ? "var(--mantine-color-blue-light)"
+                    : t === next
+                      ? "var(--mantine-color-yellow-light)"
+                      : undefined
+                }
+              >
                 <Table.Td c={t.end ? "dimmed" : undefined}>
                   {t.text}
                   {/* 単語の最初の文字の行（キーが 2 つの番号）に、単語全体を添える */}
