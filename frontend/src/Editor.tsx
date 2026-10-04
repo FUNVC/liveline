@@ -72,7 +72,7 @@ export function Editor({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      // 正解付けタブでは Space を単語の印に使う
+      // 見本タップのタブでは Space を単語の印に使う
       if (e.code === "Space" && tab !== "annotate" && target.tagName !== "BUTTON") {
         e.preventDefault();
         togglePlay();
@@ -132,7 +132,7 @@ export function Editor({
           <Tabs.Tab value="ai">AI 補正</Tabs.Tab>
           {ready && <Tabs.Tab value="video">映像</Tabs.Tab>}
           <Tabs.Tab value="export">出力</Tabs.Tab>
-          {ready && <Tabs.Tab value="annotate">正解付け（評価用）</Tabs.Tab>}
+          {project.lyrics && <Tabs.Tab value="annotate">見本タップ</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />
@@ -155,7 +155,7 @@ export function Editor({
         <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <ExportPanel project={project} />
         </Tabs.Panel>
-        {ready && (
+        {project.lyrics && (
           <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
             <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} />
           </Tabs.Panel>

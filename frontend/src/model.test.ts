@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY } from "./model";
+import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets } from "./model";
 
 const ch = (char: string, startTime: number, endTime: number) => ({ char, startTime, endTime });
 
@@ -94,5 +94,17 @@ describe("mergeChorus", () => {
       { startMs: 69580, endMs: 98750 },
       { startMs: 171400, endMs: 186020 },
     ]);
+  });
+});
+
+describe("tapTargets", () => {
+  it("歌でない行と、記号だけの単語を除く", () => {
+    const lyrics = {
+      phrases: [
+        { sung: false, words: [{ chars: ["作", "詞"] }] },
+        { sung: true, words: [{ chars: ["未", "来"] }, { chars: ["!"] }, { chars: ["へ", " "] }] },
+      ],
+    };
+    expect(tapTargets(lyrics).map((t) => t.key)).toEqual(["1-0", "1-2"]);
   });
 });

@@ -2,12 +2,12 @@ import { ActionIcon, Button, Group, Kbd, NumberInput, Select, Stack, Table, Text
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Project } from "./api";
 import { formatTime } from "./format";
-import { applyAlignment, spans } from "./model";
+import { applyAlignment, spans, tapTargets } from "./model";
 
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
 const LEAD_IN_SEC = 2;
 
-// AI 補正の精度を測るための、手による正解付け。Space で単語の開始位置を打つ
+// AI 補正の入力にする、手による単語の開始の打ち込み。Space で単語の開始位置を打つ
 export function Annotator({
   project,
   update,
@@ -24,14 +24,32 @@ export function Annotator({
   const [to, setTo] = useState(0);
 
   const { lyrics, timings, alignment } = project;
-  const phrases = useMemo(() => spans(lyrics!, timings!.original!), [lyrics, timings]);
-  const marks = project.taps ?? {};
+  const taps = project.taps ?? {};
+  const targets = useMemo(() => tapTargets(lyrics!), [lyrics]);
+  // 原本があるときだけ、TextAlive の時刻と、整列後の期待位置との差を見せる
+  const original = useMemo(
+    () => (timings?.original ? spans(lyrics!, timings.original).flatMap((p) => p.words) : null),
+    [lyrics, timings],
+  );
+  const originalMs = (key: string) => original?.find((w) => w.key === key)?.startMs;
+  const expectedMs = (key: string) => {
+    const ms = originalMs(key);
+    return ms === undefined ? undefined : applyAlignment(alignment, ms);
+  };
 
-  const range = phrases.slice(from, to + 1).flatMap((p) => p.words);
-  const next = range.find((w) => marks[w.key] === undefined);
+  const phrases = useMemo(
+    () =>
+      [...new Set(targets.map((t) => t.phrase))].map((pi) => ({
+        pi,
+        text: lyrics!.phrases[pi].words.map((w) => w.chars.join("")).join(""),
+      })),
+    [targets, lyrics],
+  );
+  const range = targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
+  const next = range.find((t) => taps[t.key] === undefined);
 
-  const setMark = (key: string, ms: number | null) => {
-    const { [key]: _, ...rest } = marks;
+  const setTap = (key: string, ms: number | null) => {
+    const { [key]: _, ...rest } = taps;
     update({ taps: ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) } });
   };
 
@@ -43,11 +61,11 @@ export function Annotator({
       if (!audio) return;
       if (e.code === "Space") {
         e.preventDefault();
-        if (next) setMark(next.key, audio.currentTime * 1000 - latencyMs);
+        if (next) setTap(next.key, audio.currentTime * 1000 - latencyMs);
       } else if (e.code === "Backspace") {
         e.preventDefault();
-        const last = [...range].reverse().find((w) => marks[w.key] !== undefined);
-        if (last) setMark(last.key, null);
+        const last = [...range].reverse().find((t) => taps[t.key] !== undefined);
+        if (last) setTap(last.key, null);
       } else if (e.code === "KeyP") {
         if (audio.paused) audio.play();
         else audio.pause();
@@ -57,17 +75,23 @@ export function Annotator({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const expectedMs = (originalMs: number) => applyAlignment(alignment, originalMs);
-  const label = (i: number) => `${i}: ${phrases[i].text}（${formatTime(phrases[i].startMs)}）`;
+  // 起点の目安: 原本があれば整列後の位置、なければ起点より前で最後に打った単語。どちらもなければ曲の頭
+  const startSec = () => {
+    if (!range[0]) return 0;
+    const expected = expectedMs(range[0].key);
+    if (expected !== undefined) return expected / 1000;
+    const before = targets.filter((t) => t.phrase < range[0].phrase && taps[t.key] !== undefined);
+    return before.length ? taps[before[before.length - 1].key] / 1000 : 0;
+  };
 
-  const options = phrases.map((_, i) => ({ value: String(i), label: label(i) }));
+  const options = phrases.map((p, i) => ({ value: String(i), label: `${p.pi}: ${p.text}` }));
+  const tapped = range.filter((t) => taps[t.key] !== undefined).length;
 
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
-        AI 補正の精度を測るための、手による正解付けです。<Kbd>Space</Kbd> 次の単語の開始に印 / <Kbd>Backspace</Kbd>{" "}
-        直前の印を取り消す / <Kbd>P</Kbd> 再生・一時停止。付けた数:{" "}
-        {range.filter((w) => marks[w.key] !== undefined).length} / {range.length}
+        曲を聴きながら、単語の開始を打ちます。打った単語は AI 補正の基準点になります。<Kbd>Space</Kbd> 次の単語の開始に印 /{" "}
+        <Kbd>Backspace</Kbd> 直前の印を取り消す / <Kbd>P</Kbd> 再生・一時停止。打った数: {tapped} / {range.length}
       </Text>
       <Group align="flex-end">
         <Select
@@ -103,7 +127,7 @@ export function Annotator({
           value={latencyMs}
           onChange={(v) => setLatencyMs(Number(v) || 0)}
         />
-        <Button size="xs" onClick={() => range[0] && playFrom(expectedMs(range[0].startMs) / 1000 - LEAD_IN_SEC)}>
+        <Button size="xs" onClick={() => playFrom(startSec() - LEAD_IN_SEC)}>
           起点から再生
         </Button>
       </Group>
@@ -111,33 +135,36 @@ export function Annotator({
         <Table.Thead>
           <Table.Tr>
             <Table.Th>単語</Table.Th>
-            <Table.Th>原本</Table.Th>
-            <Table.Th>正解(ms)</Table.Th>
-            <Table.Th>整列後との差(ms)</Table.Th>
+            {original && <Table.Th>原本</Table.Th>}
+            <Table.Th>打った位置(ms)</Table.Th>
+            {original && <Table.Th>整列後との差(ms)</Table.Th>}
             <Table.Th />
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {range.map((w) => {
-            const mark = marks[w.key];
+          {range.map((t) => {
+            const tap = taps[t.key];
+            const expected = expectedMs(t.key);
             return (
-              <Table.Tr key={w.key} bg={w === next ? "var(--mantine-color-yellow-light)" : undefined}>
-                <Table.Td>{w.text}</Table.Td>
-                <Table.Td ff="monospace">{formatTime(w.startMs)}</Table.Td>
+              <Table.Tr key={t.key} bg={t === next ? "var(--mantine-color-yellow-light)" : undefined}>
+                <Table.Td>{t.text}</Table.Td>
+                {original && <Table.Td ff="monospace">{formatTime(originalMs(t.key)!)}</Table.Td>}
                 <Table.Td>
                   <NumberInput
                     size="xs"
                     w={110}
                     step={10}
-                    value={mark ?? ""}
-                    onChange={(v) => setMark(w.key, v === "" ? null : Number(v))}
+                    value={tap ?? ""}
+                    onChange={(v) => setTap(t.key, v === "" ? null : Number(v))}
                   />
                 </Table.Td>
-                <Table.Td>{mark === undefined ? "" : mark - expectedMs(w.startMs)}</Table.Td>
+                {original && <Table.Td>{tap === undefined ? "" : tap - expected!}</Table.Td>}
                 <Table.Td>
-                  <ActionIcon size="sm" variant="subtle" onClick={() => playFrom((mark ?? expectedMs(w.startMs)) / 1000 - 0.5)}>
-                    ▶
-                  </ActionIcon>
+                  {(tap ?? expected) !== undefined && (
+                    <ActionIcon size="sm" variant="subtle" onClick={() => playFrom((tap ?? expected!) / 1000 - 0.5)}>
+                      ▶
+                    </ActionIcon>
+                  )}
                 </Table.Td>
               </Table.Tr>
             );

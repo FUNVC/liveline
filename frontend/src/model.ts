@@ -99,6 +99,20 @@ export function spans(lyrics: Lyrics, timings: Timing[]): PhraseSpan[] {
   });
 }
 
+export type TapTarget = { key: string; phrase: number; text: string };
+
+// 見本タップで打つ単語。歌でない行と、記号だけの単語（読みがなく対応づけに使われない）は除く
+export function tapTargets(lyrics: Lyrics): TapTarget[] {
+  return lyrics.phrases.flatMap((p, pi) =>
+    p.sung
+      ? p.words.flatMap((w, wi) => {
+          const text = w.chars.join("");
+          return /[\p{L}\p{N}]/u.test(text) ? [{ key: `${pi}-${wi}`, phrase: pi, text }] : [];
+        })
+      : [],
+  );
+}
+
 export function applyAlignment(a: Alignment, ms: number): number {
   return Math.round(ms * a.scale + a.offsetMs);
 }
