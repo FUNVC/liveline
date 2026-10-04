@@ -1,4 +1,5 @@
 import { Button, Group, Kbd, SegmentedControl, Text } from "@mantine/core";
+import { IconChevronLeft, IconChevronRight, IconPlayerPause, IconPlayerPlay } from "@tabler/icons-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { formatTime } from "./format";
 import { RATE_KEYS, RATES, SEEKS } from "./shortcuts";
@@ -59,8 +60,8 @@ export function TransportBar({
 
   return (
     <Group gap="md" px="md" py={6}>
-      <Button size="sm" leftSection={playing ? "⏸" : "▶"} rightSection={<Key>Space</Key>} onClick={toggle}>
-        {playing ? "一時停止" : "再生"}
+      <Button size="sm" rightSection={<Key>Space</Key>} onClick={toggle}>
+        {playing ? <IconPlayerPause size={16} /> : <IconPlayerPlay size={16} />}
       </Button>
       <Text ff="monospace" size="lg">
         <span ref={timeRef}>0:00.00</span> / {formatTime(durationMs)}
@@ -68,7 +69,7 @@ export function TransportBar({
       <Group gap={4}>
         {SEEKS.map(({ key, sec }) => (
           <Button key={key} size="compact-sm" variant="default" rightSection={<Key>{key.toUpperCase()}</Key>} onClick={() => onSeek(sec)}>
-            {sec < 0 ? `◀ ${-sec} 秒` : `${sec} 秒 ▶`}
+            {sec < 0 ? <IconChevronLeft size={14} /> : null}{Math.abs(sec)} 秒{sec > 0 ? <IconChevronRight size={14} /> : null}
           </Button>
         ))}
       </Group>

@@ -1,4 +1,5 @@
 import { ActionIcon, Group, Text } from "@mantine/core";
+import { IconMinus, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "./api";
 import { sourceGroups } from "./laneData";
@@ -103,10 +104,10 @@ export function TapTimeline({
     <section style={{ padding: "0 16px" }}>
       <Group gap="sm" py={6}>
         <ActionIcon variant="light" onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Math.round(z / 1.5)))}>
-          −
+          <IconMinus size={16} />
         </ActionIcon>
         <ActionIcon variant="light" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>
-          ＋
+          <IconPlus size={16} />
         </ActionIcon>
         <LaneToggles
           groups={groups}

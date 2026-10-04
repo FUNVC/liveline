@@ -1,4 +1,5 @@
 import { ActionIcon, Button, Checkbox, Group, Text } from "@mantine/core";
+import { IconMinus, IconPlayerPlay, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "./api";
 import { CommitNumber } from "./CommitNumber";
@@ -273,10 +274,10 @@ export function Timeline({
     <section style={{ padding: "0 16px" }}>
       <Group gap="sm" py={6}>
         <ActionIcon variant="light" onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Math.round(z / 1.5)))}>
-          −
+          <IconMinus size={16} />
         </ActionIcon>
         <ActionIcon variant="light" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>
-          ＋
+          <IconPlus size={16} />
         </ActionIcon>
         <Checkbox size="xs" label="選択範囲をリピート" checked={loop} onChange={(e) => setLoop(e.currentTarget.checked)} />
         <LaneToggles
@@ -306,8 +307,8 @@ export function Timeline({
               value={selectionSpan[1]}
               onCommit={(ms) => commit(resizeRange(confirmed, selection, "end", ms))}
             />
-            <Button size="xs" variant="light" onClick={() => playFrom(selectionSpan[0] / 1000 - 1)}>
-              ▶ 選択の手前から再生
+            <Button size="xs" variant="light" leftSection={<IconPlayerPlay size={14} />} onClick={() => playFrom(selectionSpan[0] / 1000 - 1)}>
+              選択の手前から再生
             </Button>
           </>
         )}

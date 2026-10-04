@@ -1,4 +1,5 @@
 import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, Text, TextInput, Textarea } from "@mantine/core";
+import { IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api, type Project } from "./api";
 import { fetchTextAlive } from "./fetchTextAlive";
@@ -200,7 +201,7 @@ export function LyricsPanel({
                     </Table.Td>
                     <Table.Td>
                       <ActionIcon size="sm" variant="subtle" onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>
-                        ▶
+                        <IconPlayerPlay size={14} />
                       </ActionIcon>
                     </Table.Td>
                   </Table.Tr>

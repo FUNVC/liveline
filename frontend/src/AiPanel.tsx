@@ -1,4 +1,5 @@
 import { ActionIcon, Button, Group, NumberInput, Stack, Table, Text } from "@mantine/core";
+import { IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { Project } from "./api";
 import { rangeSpan, units, type CharRange } from "./edit";
@@ -151,7 +152,7 @@ export function AiPanel({
                         playFrom(w.startMs / 1000 - 1);
                       }}
                     >
-                      ▶
+                      <IconPlayerPlay size={14} />
                     </ActionIcon>
                   </Table.Td>
                   {project.lyricsSource === "text" && (

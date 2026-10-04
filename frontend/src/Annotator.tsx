@@ -1,4 +1,5 @@
 import { ActionIcon, Badge, Button, Checkbox, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
+import { IconPlayerPlay } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Project } from "./api";
 import { rangeSpan, units } from "./edit";
@@ -205,7 +206,7 @@ export function Annotator({
                 <Table.Td>
                   {(tap ?? expected) !== undefined && (
                     <ActionIcon size="sm" variant="subtle" onClick={() => playFrom((tap ?? expected!) / 1000 - 0.5)}>
-                      ▶
+                      <IconPlayerPlay size={14} />
                     </ActionIcon>
                   )}
                 </Table.Td>
