@@ -229,6 +229,7 @@ export function Editor({
             check={check}
             correction={correction}
             selection={selection}
+            onSelect={setSelection}
             playFrom={playFrom}
             onTap={(phrase) => {
               setTapPhrase(phrase);

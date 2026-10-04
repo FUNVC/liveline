@@ -51,7 +51,28 @@ export function Annotator({
   const [from, setFrom] = useState(initial);
   const [to, setTo] = useState(initial);
   const range = targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
-  const next = range.find((t) => taps[t.key] === undefined);
+  // 最後に打った対象より後の未入力を優先する。範囲の先頭付近に打ち漏らしが残っていても、そこへは戻らない
+  // （戻ると、曲の先の方を聴きながら打った時刻が、先頭付近の別のフレーズに入ってしまう）。
+  // 後ろに未入力がなければ、範囲内の最初の未入力を使う
+  const lastTapped = range.findLastIndex((t) => taps[t.key] !== undefined);
+  const next =
+    range.slice(lastTapped + 1).find((t) => taps[t.key] === undefined) ?? range.find((t) => taps[t.key] === undefined);
+  // 次に打った対象より時刻が遅い対象。順序が入れ替わっている境目で、この前後に打つ場所の間違いがある
+  const reversed = useMemo(() => {
+    const result = new Set<string>();
+    const tappedTargets = targets.filter((t) => taps[t.key] !== undefined);
+    tappedTargets.forEach((t, i) => {
+      const following = tappedTargets[i + 1];
+      if (following && taps[t.key] > taps[following.key]) result.add(t.key);
+    });
+    return result;
+  }, [targets, taps]);
+
+  const clearRange = () => {
+    const rest = { ...taps };
+    for (const t of range) delete rest[t.key];
+    update({ taps: rest });
+  };
 
   // 再生中の文字: 打った時刻が再生位置より前で、一番遅く始まる対象。フレーズの終わりを過ぎていれば、どれでもない
   const [playingKey, setPlayingKey] = useState<string | null>(null);
@@ -88,10 +109,9 @@ export function Annotator({
         if (next) setTap(next.key, audio.currentTime * 1000);
       } else if (e.code === "Backspace") {
         e.preventDefault();
-        // 次に打つ単語の 1 つ前を消す。全部打ち終えていれば範囲の最後を消す
-        const i = next ? range.indexOf(next) : range.length;
-        const prev = range[i - 1];
-        if (prev) setTap(prev.key, null);
+        // 最後に打った対象を消す
+        const last = range[lastTapped];
+        if (last) setTap(last.key, null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -149,6 +169,15 @@ export function Annotator({
         <Button size="xs" onClick={() => playFrom(startSec() - LEAD_IN_SEC)}>
           起点から再生
         </Button>
+        <Button
+          size="xs"
+          color="red"
+          variant="light"
+          disabled={tapped === 0}
+          onClick={() => window.confirm(`範囲の打った位置 ${tapped} 件を消します。よろしいですか？`) && clearRange()}
+        >
+          範囲の打った位置を消す
+        </Button>
       </Group>
       <Table stickyHeader verticalSpacing={4}>
         <Table.Thead>
@@ -175,8 +204,13 @@ export function Annotator({
                       : undefined
                 }
               >
-                <Table.Td c={t.end ? "dimmed" : undefined}>
+                <Table.Td c={reversed.has(t.key) ? "red" : t.end ? "dimmed" : undefined}>
                   {t.text}
+                  {reversed.has(t.key) && (
+                    <Text span size="xs" ml={6}>
+                      次に打った位置より遅い
+                    </Text>
+                  )}
                   {/* 単語の最初の文字の行（キーが 2 つの番号）に、単語全体を添える */}
                   {t.word && t.word !== t.text && t.key.split("-").length === 2 && (
                     <Text span size="xs" c="dimmed" ml={6}>
