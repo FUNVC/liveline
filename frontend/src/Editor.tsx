@@ -1,4 +1,5 @@
 import { Tabs } from "@mantine/core";
+import { IconDownload, IconFileText, IconHandFinger, IconMovie, IconSparkles } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { AiPanel } from "./AiPanel";
 import { Annotator } from "./Annotator";
@@ -148,16 +149,36 @@ export function Editor({
         keepMounted={false}
         style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
       >
+        {/* 作業の順に並べる */}
         <Tabs.List px="md">
-          <Tabs.Tab value="lyrics">歌詞・整列</Tabs.Tab>
-          <Tabs.Tab value="ai">AI 補正</Tabs.Tab>
-          {ready && <Tabs.Tab value="video">映像</Tabs.Tab>}
-          <Tabs.Tab value="export">出力</Tabs.Tab>
-          {project.lyrics && <Tabs.Tab value="annotate">見本タップ</Tabs.Tab>}
+          <Tabs.Tab value="lyrics" leftSection={<IconFileText size={16} />}>
+            歌詞・整列
+          </Tabs.Tab>
+          {project.lyrics && (
+            <Tabs.Tab value="annotate" leftSection={<IconHandFinger size={16} />}>
+              見本タップ
+            </Tabs.Tab>
+          )}
+          <Tabs.Tab value="ai" leftSection={<IconSparkles size={16} />}>
+            AI 補正
+          </Tabs.Tab>
+          {ready && (
+            <Tabs.Tab value="video" leftSection={<IconMovie size={16} />}>
+              映像
+            </Tabs.Tab>
+          )}
+          <Tabs.Tab value="export" leftSection={<IconDownload size={16} />}>
+            出力
+          </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />
         </Tabs.Panel>
+        {project.lyrics && (
+          <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+            <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} initialPhrase={tapPhrase} />
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="ai" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <AiPanel
             project={project}
@@ -180,11 +201,6 @@ export function Editor({
         <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <ExportPanel project={project} />
         </Tabs.Panel>
-        {project.lyrics && (
-          <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-            <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} initialPhrase={tapPhrase} />
-          </Tabs.Panel>
-        )}
       </Tabs>
     </div>
   );
