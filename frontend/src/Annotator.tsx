@@ -24,12 +24,12 @@ export function Annotator({
 }) {
   const [latencyMs, setLatencyMs] = useState(0);
   const [headsOnly, setHeadsOnly] = useState(false);
-  const [withEnds, setWithEnds] = useState(false);
 
   const { lyrics, timings, alignment } = project;
   const taps = project.taps ?? {};
   const wordUnits = useMemo(() => units(lyrics!), [lyrics]);
-  const targets = useMemo(() => tapTargets(lyrics!, withEnds), [lyrics, withEnds]);
+  // 各フレーズの最後に「フレーズの終わり」も入れる。最後の音の長さを AI に推測させない
+  const targets = useMemo(() => tapTargets(lyrics!, true), [lyrics]);
   // 原本があるときだけ、TextAlive の時刻と、整列後の期待位置との差を見せる
   const original = useMemo(
     () => (timings?.original ? spans(lyrics!, timings.original).flatMap((p) => p.words) : null),
@@ -150,12 +150,6 @@ export function Annotator({
           allowDeselect={false}
           searchable
           onChange={(v) => setTo(Number(v))}
-        />
-        <Checkbox
-          size="xs"
-          label="フレーズの終わりも打つ"
-          checked={withEnds}
-          onChange={(e) => setWithEnds(e.currentTarget.checked)}
         />
         <NumberInput
           size="xs"
