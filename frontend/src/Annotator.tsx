@@ -77,8 +77,10 @@ export function Annotator({
         if (next) setTap(next.key, audio.currentTime * 1000 - latencyMs);
       } else if (e.code === "Backspace") {
         e.preventDefault();
-        const last = [...range].reverse().find((t) => taps[t.key] !== undefined);
-        if (last) setTap(last.key, null);
+        // 次に打つ単語の 1 つ前を消す。全部打ち終えていれば範囲の最後を消す
+        const i = next ? range.indexOf(next) : range.length;
+        const prev = range[i - 1];
+        if (prev) setTap(prev.key, null);
       }
     };
     window.addEventListener("keydown", onKey);
