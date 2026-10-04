@@ -54,10 +54,8 @@ export function Editor({
     commit(patch);
   };
 
-  const align = useAlignJob(project.id, ({ candidate, ...ai }) => {
-    // テキストの歌詞は、最初の結果が確定値になる（比べる確定値も、手で直した値もまだない）
-    update({ timings: project.timings ? { ...project.timings, candidate } : { confirmed: candidate }, ai });
-  });
+  // AI 補正の結果は、確定値とは別に最新のものだけを持つ。確定値にするのは、画面で採用したとき
+  const align = useAlignJob(project.id, (ai) => update({ ai }));
 
   const step = (move: typeof undo) => {
     const result = move(history, snapshotOf(project));

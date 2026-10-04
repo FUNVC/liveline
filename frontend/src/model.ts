@@ -101,18 +101,19 @@ export function spans(lyrics: Lyrics, timings: Timing[]): PhraseSpan[] {
   });
 }
 
-export type TapTarget = { key: string; phrase: number; text: string };
+export type TapTarget = { key: string; phrase: number; text: string; end?: boolean };
 
-// 見本タップで打つ単語。歌でない行と、記号だけの単語（読みがなく対応づけに使われない）は除く
-export function tapTargets(lyrics: Lyrics): TapTarget[] {
-  return lyrics.phrases.flatMap((p, pi) =>
-    p.sung
-      ? p.words.flatMap((w, wi) => {
-          const text = w.chars.join("");
-          return /[\p{L}\p{N}]/u.test(text) ? [{ key: `${pi}-${wi}`, phrase: pi, text }] : [];
-        })
-      : [],
-  );
+// 見本タップで打つ単語。歌でない行と、記号だけの単語（読みがなく対応づけに使われない）は除く。
+// withEnds のときは、各フレーズの最後に「フレーズの終わり」（キーは "フレーズ番号-end"）も入れる
+export function tapTargets(lyrics: Lyrics, withEnds = false): TapTarget[] {
+  return lyrics.phrases.flatMap((p, pi) => {
+    if (!p.sung) return [];
+    const words = p.words.flatMap((w, wi) => {
+      const text = w.chars.join("");
+      return /[\p{L}\p{N}]/u.test(text) ? [{ key: `${pi}-${wi}`, phrase: pi, text }] : [];
+    });
+    return withEnds && words.length ? [...words, { key: `${pi}-end`, phrase: pi, text: "（フレーズの終わり）", end: true }] : words;
+  });
 }
 
 // ブロックの頭（blockStart の行の、打つ対象の最初の単語）のキー

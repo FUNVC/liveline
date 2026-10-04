@@ -60,7 +60,8 @@ def main() -> None:
     project_id = args[0]
     bias_ms = int(args[1]) if len(args) > 1 else 340
     project = storage.read_project(project_id)
-    taps = project["taps"]
+    # フレーズの終わりのタップ（"フレーズ番号-end"）は、単語の開始の評価に含めない
+    taps = {k: ms for k, ms in project["taps"].items() if not k.endswith("-end")}
     starts = word_start_index(project["lyrics"])
 
     if "--text" not in sys.argv:
@@ -75,7 +76,7 @@ def main() -> None:
         return
 
     for label, phrases in tap_presets(taps).items():
-        given = {k: ms for k, ms in taps.items() if int(k.split("-")[0]) in phrases}
+        given = {k: ms for k, ms in project["taps"].items() if int(k.split("-")[0]) in phrases}
         truth = {k: ms for k, ms in taps.items() if k not in given}
         result = run_job(project_id, bias_ms, {**project, "lyricsSource": "text", "taps": given})
         confidence = result["confidence"]

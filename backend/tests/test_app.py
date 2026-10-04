@@ -141,4 +141,20 @@ def test_v1のプロジェクトはgroundTruthがtapsに移り歌詞の出どこ
     assert loaded["taps"] == {"0-0": 1200}
     assert "groundTruth" not in loaded
     assert loaded["lyricsSource"] == "textalive"
-    assert loaded["schemaVersion"] == 2
+    assert loaded["schemaVersion"] == 3
+
+
+def test_v2のtimings_candidateはai_candidateに移る(client):
+    project = client.post("/api/projects", json={"name": "t"}).json()
+    old = {
+        **project,
+        "schemaVersion": 2,
+        "timings": {"confirmed": [[0, 1]], "candidate": [[2, 3]]},
+        "ai": {"confidence": {}},
+    }
+    storage.write_project(project["id"], old)
+
+    loaded = client.get(f"/api/projects/{project['id']}").json()
+
+    assert loaded["ai"]["candidate"] == [[2, 3]]
+    assert loaded["timings"] == {"confirmed": [[0, 1]]}

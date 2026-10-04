@@ -8,7 +8,10 @@ export type AudioInfo = {
   sha256: string;
 };
 
+// AI 補正の最新の結果。確定値とは別に持ち、再実行のたびに置き換える
 export type AiInfo = {
+  // 文字ごとの [開始, 終了]（ローカル音源の時刻）
+  candidate: Timing[];
   confidence: Record<string, number>;
   estimated: Alignment;
   biasMs: number;
@@ -20,7 +23,7 @@ export type Job = {
   status: "running" | "done" | "failed" | "cancelled";
   stage: string;
   error: string | null;
-  result: (AiInfo & { candidate: Timing[] }) | null;
+  result: AiInfo | null;
 };
 
 export type Project = {
@@ -33,15 +36,15 @@ export type Project = {
   lyrics?: Lyrics;
   lyricsSource?: "textalive" | "text";
   // 歌詞の文字順（句読点・空白を含む）のタイミング。original は変更しない。confirmed は編集・出力に使う
-  // candidate は AI の提案。確定値と違う単語だけが候補として表示され、採用すると confirmed に入る
-  // original は TextAlive から取り込んだ歌詞にだけある
-  timings?: { original?: Timing[]; confirmed: Timing[]; candidate?: Timing[] };
-  // AI 補正の結果のうち、候補以外。confidence のキーは "フレーズ番号-単語番号"
+  // original は TextAlive から取り込んだ歌詞にだけある。テキストの歌詞は、AI の結果を採用するまで持たない
+  timings?: { original?: Timing[]; confirmed: Timing[] };
+  // AI 補正の最新の結果。採用すると timings.confirmed に入る。confidence のキーは "フレーズ番号-単語番号"
   ai?: AiInfo;
   video?: VideoSettings;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
-  // 手で打った単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"。AI 補正の入力と精度の評価に使う
+  // 手で打った時刻（ローカル音源のミリ秒）。キーは単語の開始が "フレーズ番号-単語番号"、フレーズの終わりが "フレーズ番号-end"。
+  // AI 補正の入力と精度の評価に使う
   taps?: Record<string, number>;
 };
 

@@ -1,9 +1,10 @@
 import { ActionIcon, Group, Text } from "@mantine/core";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "./api";
+import { sourceGroups } from "./laneData";
 import { notifyError } from "./notify";
-import { tapTargets } from "./model";
 import { loadPeaks } from "./peaks";
+import { LaneToggles, lanesHeight, SourceLanes } from "./SourceLanes";
 import { CANVAS_H, drawWaveform } from "./waveform";
 
 const MIN_ZOOM = 10;
@@ -11,8 +12,8 @@ const MAX_ZOOM = 800;
 // コマ送りの 1 コマ（30fps）
 const FRAME_MS = 1000 / 30;
 
-// タイミングがまだない歌詞（テキストで取り込んだ直後）で、見本タップのときに使う簡易なタイムライン。
-// 波形のクリックで再生位置を動かし、打った単語の位置を見られる
+// 確定値がまだない歌詞（テキストで取り込んで、AI の結果を採用する前）で使う簡易なタイムライン。
+// 波形のクリックで再生位置を動かし、見本タップと AI 補正の結果を出どころごとに見られる
 export function TapTimeline({
   project,
   audioRef,
@@ -28,8 +29,9 @@ export function TapTimeline({
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewWidth, setViewWidth] = useState(800);
 
-  const taps = project.taps ?? {};
-  const text = useMemo(() => new Map(tapTargets(project.lyrics!).map((t) => [t.key, t.text])), [project.lyrics]);
+  const groups = useMemo(() => sourceGroups(project), [project.lyrics, project.taps, project.ai]);
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const shownGroups = groups.filter((g) => !hidden.has(g.id));
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +89,8 @@ export function TapTimeline({
     return () => window.removeEventListener("keydown", onKey);
   }, [audioRef]);
 
+  const totalH = CANVAS_H + lanesHeight(shownGroups);
+
   const seek = (e: MouseEvent<HTMLElement>) => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -104,8 +108,19 @@ export function TapTimeline({
         <ActionIcon variant="light" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>
           ＋
         </ActionIcon>
+        <LaneToggles
+          groups={groups}
+          hidden={hidden}
+          onToggle={(id) =>
+            setHidden((h) => {
+              const next = new Set(h);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+        />
         <Text size="xs" c="dimmed" ml="auto">
-          波形をクリックで再生位置を移動 / ←→ で移動（Shift でコマ送り）/ オレンジの線は打った単語
+          波形をクリックで再生位置を移動 / ←→ で移動（Shift でコマ送り）
         </Text>
       </Group>
       <div
@@ -113,36 +128,22 @@ export function TapTimeline({
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
         style={{ overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
       >
-        <div style={{ width: project.audio!.durationMs * (zoom / 1000), height: CANVAS_H, position: "relative" }}>
+        <div style={{ width: project.audio!.durationMs * (zoom / 1000), height: totalH, position: "relative" }}>
           <canvas
             ref={canvasRef}
             onClick={seek}
             style={{ position: "sticky", left: 0, display: "block", width: viewWidth, height: CANVAS_H, cursor: "pointer" }}
           />
-          {Object.entries(taps).map(([key, ms]) => (
-            <div
-              key={key}
-              title={text.get(key)}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: (ms * zoom) / 1000,
-                height: CANVAS_H,
-                borderLeft: "1px solid #ff922b",
-                pointerEvents: "none",
-                fontSize: 10,
-                color: "#ff922b",
-                whiteSpace: "nowrap",
-                paddingLeft: 2,
-                paddingTop: CANVAS_H - 14,
-              }}
-            >
-              {text.get(key)}
-            </div>
-          ))}
+          <SourceLanes
+            groups={shownGroups}
+            top={CANVAS_H}
+            pxPerMs={zoom / 1000}
+            visibleFrom={scrollLeft / (zoom / 1000) - 1000}
+            visibleTo={(scrollLeft + viewWidth) / (zoom / 1000) + 1000}
+          />
           <div
             ref={playheadRef}
-            style={{ position: "absolute", top: 0, left: 0, width: 1, height: CANVAS_H, background: "#e22", pointerEvents: "none" }}
+            style={{ position: "absolute", top: 0, left: 0, width: 1, height: totalH, background: "#e22", pointerEvents: "none" }}
           />
         </div>
       </div>

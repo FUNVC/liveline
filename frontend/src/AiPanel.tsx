@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import type { Project } from "./api";
 import { rangeSpan, units, type CharRange } from "./edit";
 import { formatTime } from "./format";
-import { LOW_CONFIDENCE } from "./Timeline";
+import { LOW_CONFIDENCE } from "./laneData";
 import type { Timing } from "./model";
 import type { useAlignJob } from "./useAlignJob";
 
@@ -39,29 +39,24 @@ export function AiPanel({
   );
 
   if (!lyrics) return <Text c="dimmed">歌詞を取り込むと実行できます。</Text>;
-  const { confirmed, candidate } = timings ?? {};
+  const confirmed = timings?.confirmed;
 
-  const differing = candidate && confirmed
+  const differing = ai && confirmed
     ? wordUnits.filter(({ range }) => {
-        const a = rangeSpan(candidate, range);
+        const a = rangeSpan(ai.candidate, range);
         const b = rangeSpan(confirmed, range);
         return a[0] !== b[0] || a[1] !== b[1];
       }).length
     : 0;
 
-  const flagged = ai && confirmed
+  const flagged = ai
     ? wordUnits
         .filter(({ key }) => (ai.confidence[key] ?? 1) < LOW_CONFIDENCE)
-        .map((w) => ({ ...w, startMs: rangeSpan(confirmed, w.range)[0], confidence: ai.confidence[w.key] }))
+        .map((w) => ({ ...w, startMs: rangeSpan(ai.candidate, w.range)[0], confidence: ai.confidence[w.key] }))
     : [];
 
-  const setTimings = (next: { confirmed?: Timing[]; candidate?: Timing[] | null }) => {
-    const { candidate: nextCandidate, ...rest } = next;
-    const merged = { ...timings!, ...rest };
-    if (nextCandidate === null) delete merged.candidate;
-    else if (nextCandidate) merged.candidate = nextCandidate;
-    update({ timings: merged });
-  };
+  // 確定値がまだないテキストの歌詞は、採用で初めて確定値ができる
+  const adopt = (next: Timing[]) => update({ timings: { ...timings, confirmed: next } });
 
   return (
     <Stack gap="md">
@@ -91,19 +86,15 @@ export function AiPanel({
           </Button>
         )}
       </Group>
-      {project.lyricsSource === "text" ? (
-        <Text size="sm" c="dimmed">
-          音源からボーカルを分離し、Whisper の認識結果と歌声に歌詞を割り当てます。「見本タップ」で打った単語（現在{" "}
-          {Object.keys(project.taps ?? {}).length} 語）が基準点になり、そのまま確定値になります。
-          初回は数十秒〜数分かかります。最初の結果は確定値になり、2 回目からは確定値には入らず、タイムラインの「AI 候補」の段に出ます。
-          要確認の単語の近くを打ち足して、もう一度実行すると精度が上がります。
-        </Text>
-      ) : (
-        <Text size="sm" c="dimmed">
-          音源からボーカルを分離し、Whisper で歌詞を聞き取って、取り込んだ歌詞と対応づけます。
-          初回は数十秒〜数分かかります（2 回目以降は補正の値を変えても数秒です）。結果は確定値には入らず、タイムラインの「AI 候補」の段に出ます。
-        </Text>
-      )}
+      <Text size="sm" c="dimmed">
+        音源からボーカルを分離し、Whisper の認識結果と歌声に歌詞を割り当てます。
+        {project.lyricsSource === "text"
+          ? `「見本タップ」で打った時刻（現在 ${Object.keys(project.taps ?? {}).length} 件）が基準点になります。`
+          : "TextAlive の原本は使わず、歌詞と音声だけから求めます。"}
+        初回は数十秒〜数分かかります（2 回目以降は数秒です）。結果は確定値には入らず、タイムラインの「AI 補正（最新）」の段に出ます。
+        採用すると確定値になります。再実行すると、AI 補正の結果は置き換わります。
+        要確認の単語の近くを打ち足してから、もう一度実行すると精度が上がります。
+      </Text>
       {ai && (
         <Text size="sm">
           {project.lyricsSource === "text"
@@ -111,31 +102,21 @@ export function AiPanel({
             : `Whisper と対応した単語: ${ai.matched} / ${ai.words}。推定した整列: ローカル = TextAlive × ${ai.estimated.scale.toFixed(4)} + ${ai.estimated.offsetMs} ms`}
         </Text>
       )}
-      {candidate && confirmed && (
+      {ai && (
         <Group>
-          <Text size="sm">確定値と違う候補: {differing} 語</Text>
-          <Button size="xs" onClick={() => setTimings({ confirmed: candidate })}>
+          <Text size="sm">
+            {confirmed ? `確定値と違う単語: ${differing} 語` : "確定値はまだありません。採用すると確定値になります。"}
+          </Text>
+          <Button size="xs" onClick={() => adopt(ai.candidate)}>
             すべて採用
           </Button>
           <Button
             size="xs"
             variant="light"
-            disabled={!selection}
-            onClick={() => selection && setTimings({ confirmed: replaceRange(confirmed, candidate, selection) })}
+            disabled={!selection || !confirmed}
+            onClick={() => selection && confirmed && adopt(replaceRange(confirmed, ai.candidate, selection))}
           >
             選択範囲を採用
-          </Button>
-          <Button
-            size="xs"
-            variant="light"
-            color="gray"
-            disabled={!selection}
-            onClick={() => selection && setTimings({ candidate: replaceRange(candidate, confirmed, selection) })}
-          >
-            選択範囲を不採用
-          </Button>
-          <Button size="xs" variant="light" color="gray" onClick={() => setTimings({ candidate: null })}>
-            すべて不採用
           </Button>
         </Group>
       )}

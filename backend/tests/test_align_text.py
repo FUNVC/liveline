@@ -153,3 +153,13 @@ def test_短いWhisperの単語は取り直さない():
     lyrics, result = refine_case((1000, 1300), 1700)
     assert start_of(result, lyrics, "0-0") == 1340
     assert result.confidence["0-0"] >= 0.8
+
+
+def test_フレーズの終わりを打てば_そのフレーズの最後の単語の終わりになる():
+    lyrics = lyrics_of(["あした", "きみと"], ["なつの", "ひかり"])
+    taps = {"0-0": 1000, "0-1": 2000, "1-0": 5000, "1-1": 6000, "0-end": 2300}
+    result = run(lyrics, taps, [])
+    # 0-1 は最後の単語。打たなければ 200ms × モーラ数 = 600ms 後の 2600ms で終わるが、打った 2300ms を使う
+    assert result.candidate[5][1] == 2300
+    # フレーズの途中の単語は、次の単語の開始までしか伸びない
+    assert result.candidate[2][1] <= 2000

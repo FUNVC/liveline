@@ -66,6 +66,7 @@ class _Word:
     key: str
     chars: list[str]
     kana: str
+    phrase: int
     first: int  # 文字番号（歌詞全体の通し）
     block_head: bool  # 空行のあとのフレーズの、最初の単語
 
@@ -84,7 +85,7 @@ def _words(lyrics: dict) -> tuple[list[_Word], int]:
             n = len(w["chars"])
             reading = w.get("reading") or auto_reading("".join(w["chars"]))
             if phrase["sung"] and n and reading:
-                words.append(_Word(f"{pi}-{wi}", w["chars"], reading, index, head_pending))
+                words.append(_Word(f"{pi}-{wi}", w["chars"], reading, pi, index, head_pending))
                 head_pending = False
             index += n
     return words, index
@@ -281,6 +282,10 @@ def align_text(
         s = starts[k]
         nxt = starts[k + 1] if k + 1 < len(words) else float("inf")
         e = min(vocal.end_of(s, _mora(w.kana) * MORA_MS), nxt)
+        # フレーズの終わりを打ってあれば、フレーズの最後の単語の終わりにする
+        phrase_end = taps.get(f"{w.phrase}-end")
+        if phrase_end is not None and (k + 1 == len(words) or words[k + 1].phrase != w.phrase):
+            e = min(phrase_end, nxt)
         e = max(e, s)
         weights = [0.3 if c in SMALL_KANA else 1.0 for c in w.chars]
         total = sum(weights)

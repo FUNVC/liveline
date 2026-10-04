@@ -14,7 +14,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path.cwd() / "workspace"))
 
@@ -46,6 +46,12 @@ def _migrate(data: dict) -> dict:
         if "lyrics" in data:
             data["lyricsSource"] = "textalive"
         data["schemaVersion"] = 2
+    # v2 の timings.candidate（AI の結果）は、v3 では確定値と別に ai.candidate として持つ。最新の結果だけを持つ
+    if data["schemaVersion"] < 3:
+        candidate = (data.get("timings") or {}).pop("candidate", None)
+        if candidate is not None and data.get("ai"):
+            data["ai"]["candidate"] = candidate
+        data["schemaVersion"] = 3
     return data
 
 

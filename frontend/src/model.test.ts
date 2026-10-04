@@ -141,3 +141,17 @@ describe("blockHeads", () => {
     expect([...blockHeads(lyrics)]).toEqual(["0-1", "3-0"]);
   });
 });
+
+describe("tapTargets のフレーズの終わり", () => {
+  it("withEnds のとき、打つ対象のあるフレーズの最後に終わりの対象が入る", () => {
+    const lyrics = {
+      phrases: [
+        { sung: true, words: [{ chars: ["未", "来"] }, { chars: ["!"] }] },
+        { sung: true, words: [{ chars: ["?"] }] },
+        { sung: false, words: [{ chars: ["作", "詞"] }] },
+      ],
+    };
+    expect(tapTargets(lyrics, true).map((t) => t.key)).toEqual(["0-0", "0-end"]);
+    expect(tapTargets(lyrics).map((t) => t.key)).toEqual(["0-0"]);
+  });
+});

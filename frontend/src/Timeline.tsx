@@ -7,19 +7,20 @@ import { formatTime } from "./format";
 import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Timing } from "./model";
 import { notifyError } from "./notify";
 import { loadPeaks } from "./peaks";
+import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from "./SourceLanes";
+import { sourceGroups } from "./laneData";
 import { CANVAS_H, drawWaveform } from "./waveform";
 
 const CHORUS_H = 14;
-const ROW_H = 28;
+// 確定値の 3 段（見出しの下）
+const CONFIRMED_TOP = CANVAS_H + CHORUS_H;
 const ROWS = [
-  { level: "phrase", top: CANVAS_H + CHORUS_H, color: "#cfe3ff" },
-  { level: "word", top: CANVAS_H + CHORUS_H + ROW_H, color: "#d6f0d0" },
-  { level: "char", top: CANVAS_H + CHORUS_H + ROW_H * 2, color: "#fbe6c2" },
+  { level: "phrase", top: CONFIRMED_TOP + LABEL_H, color: "#cfe3ff" },
+  { level: "word", top: CONFIRMED_TOP + LABEL_H + ROW_H, color: "#d6f0d0" },
+  { level: "char", top: CONFIRMED_TOP + LABEL_H + ROW_H * 2, color: "#fbe6c2" },
 ] as const;
-// AI の候補。確定値と違う単語だけを、確定値の下の段に出す
-const CANDIDATE_TOP = CANVAS_H + CHORUS_H + ROW_H * 3;
-const TOTAL_H = CANDIDATE_TOP + ROW_H;
-export const LOW_CONFIDENCE = 0.5;
+// 出どころごとの段（TextAlive、見本タップ、AI 補正）は、確定値の下に並べる
+const SOURCES_TOP = CONFIRMED_TOP + LABEL_H + ROW_H * 3;
 
 // サビの帯で、この距離(px)未満の動きはクリック（削除）として扱う
 const CLICK_PX = 3;
@@ -108,20 +109,13 @@ export function Timeline({
     return list;
   }, [phraseUnits, lyrics]);
 
-  const candidate = project.timings!.candidate;
-  const candidateBlocks = useMemo(() => {
-    if (!candidate) return [];
-    return phraseUnits.flatMap((p, pi) =>
-      p.words.flatMap((range, wi) => {
-        const [cs, ce] = rangeSpan(candidate, range);
-        const [ts, te] = rangeSpan(timings, range);
-        if (cs === ts && ce === te) return [];
-        const key = `${pi}-${wi}`;
-        const text = lyrics.phrases[pi].words[wi].chars.join("");
-        return [{ key, range, text, startMs: cs, endMs: ce, confidence: project.ai?.confidence[key] }];
-      }),
-    );
-  }, [candidate, timings, phraseUnits, lyrics, project.ai]);
+  const groups = useMemo(
+    () => sourceGroups(project),
+    [project.lyrics, project.timings?.original, project.alignment, project.taps, project.ai],
+  );
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const shownGroups = groups.filter((g) => !hidden.has(g.id));
+  const totalH = SOURCES_TOP + lanesHeight(shownGroups);
 
   const chorus = useMemo(
     () =>
@@ -285,6 +279,17 @@ export function Timeline({
           ＋
         </ActionIcon>
         <Checkbox size="xs" label="選択範囲をリピート" checked={loop} onChange={(e) => setLoop(e.currentTarget.checked)} />
+        <LaneToggles
+          groups={groups}
+          hidden={hidden}
+          onToggle={(id) =>
+            setHidden((h) => {
+              const next = new Set(h);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+        />
         {selection && selectionSpan && (
           <>
             <CommitNumber
@@ -315,7 +320,7 @@ export function Timeline({
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
         style={{ overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
       >
-        <div style={{ width: durationMs * pxPerMs, height: TOTAL_H, position: "relative" }}>
+        <div style={{ width: durationMs * pxPerMs, height: totalH, position: "relative" }}>
           <canvas
             ref={canvasRef}
             onClick={seek}
@@ -353,6 +358,7 @@ export function Timeline({
               />
             )}
           </div>
+          <LaneLabel top={CONFIRMED_TOP} label="確定値（編集・映像・出力に使う値）" />
           {blocks.map((b) => {
             const [start, end] = rangeSpan(timings, b.range);
             if (end < visibleFrom || start > visibleTo) return null;
@@ -402,39 +408,17 @@ export function Timeline({
               </div>
             );
           })}
-          {candidateBlocks.map((c) => {
-            if (c.endMs < visibleFrom || c.startMs > visibleTo) return null;
-            const low = c.confidence !== undefined && c.confidence < LOW_CONFIDENCE;
-            return (
-              <div
-                key={c.key}
-                onClick={() => onSelect(c.range)}
-                title={`AI 候補 ${c.text}  ${formatTime(c.startMs)}〜${formatTime(c.endMs)}  信頼度 ${c.confidence ?? "-"}`}
-                style={{
-                  position: "absolute",
-                  top: CANDIDATE_TOP,
-                  height: ROW_H - 2,
-                  left: c.startMs * pxPerMs,
-                  width: Math.max(2, (c.endMs - c.startMs) * pxPerMs),
-                  boxSizing: "border-box",
-                  background: low ? "#ffb3b3" : "#d0bfff",
-                  color: "#1a1b1e",
-                  border: "1px dashed #555",
-                  fontSize: 12,
-                  lineHeight: `${ROW_H - 4}px`,
-                  overflow: "hidden",
-                  whiteSpace: "nowrap",
-                  userSelect: "none",
-                  cursor: "pointer",
-                }}
-              >
-                {c.text}
-              </div>
-            );
-          })}
+          <SourceLanes
+            groups={shownGroups}
+            top={SOURCES_TOP}
+            pxPerMs={pxPerMs}
+            visibleFrom={visibleFrom}
+            visibleTo={visibleTo}
+            onSelect={onSelect}
+          />
           <div
             ref={playheadRef}
-            style={{ position: "absolute", top: 0, left: 0, width: 1, height: TOTAL_H, background: "#e22", pointerEvents: "none" }}
+            style={{ position: "absolute", top: 0, left: 0, width: 1, height: totalH, background: "#e22", pointerEvents: "none" }}
           />
         </div>
       </div>

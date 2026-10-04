@@ -24,11 +24,12 @@ export function Annotator({
 }) {
   const [latencyMs, setLatencyMs] = useState(0);
   const [headsOnly, setHeadsOnly] = useState(false);
+  const [withEnds, setWithEnds] = useState(false);
 
   const { lyrics, timings, alignment } = project;
   const taps = project.taps ?? {};
   const wordUnits = useMemo(() => units(lyrics!), [lyrics]);
-  const targets = useMemo(() => tapTargets(lyrics!), [lyrics]);
+  const targets = useMemo(() => tapTargets(lyrics!, withEnds), [lyrics, withEnds]);
   // 原本があるときだけ、TextAlive の時刻と、整列後の期待位置との差を見せる
   const original = useMemo(
     () => (timings?.original ? spans(lyrics!, timings.original).flatMap((p) => p.words) : null),
@@ -150,6 +151,12 @@ export function Annotator({
           searchable
           onChange={(v) => setTo(Number(v))}
         />
+        <Checkbox
+          size="xs"
+          label="フレーズの終わりも打つ"
+          checked={withEnds}
+          onChange={(e) => setWithEnds(e.currentTarget.checked)}
+        />
         <NumberInput
           size="xs"
           w={140}
@@ -179,7 +186,7 @@ export function Annotator({
             const expected = expectedMs(t.key);
             return (
               <Table.Tr key={t.key} bg={t === next ? "var(--mantine-color-yellow-light)" : undefined}>
-                <Table.Td>
+                <Table.Td c={t.end ? "dimmed" : undefined}>
                   {t.text}
                   {heads.has(t.key) && (
                     <Badge size="xs" color="grape" ml={6}>
@@ -187,7 +194,7 @@ export function Annotator({
                     </Badge>
                   )}
                 </Table.Td>
-                {original && <Table.Td ff="monospace">{formatTime(originalMs(t.key)!)}</Table.Td>}
+                {original && <Table.Td ff="monospace">{originalMs(t.key) === undefined ? "" : formatTime(originalMs(t.key)!)}</Table.Td>}
                 <Table.Td>
                   <NumberInput
                     size="xs"
@@ -197,7 +204,7 @@ export function Annotator({
                     onChange={(v) => setTap(t.key, v === "" ? null : Number(v))}
                   />
                 </Table.Td>
-                {original && <Table.Td>{tap === undefined ? "" : tap - expected!}</Table.Td>}
+                {original && <Table.Td>{tap === undefined || expected === undefined ? "" : tap - expected}</Table.Td>}
                 <Table.Td>
                   {(tap ?? expected) !== undefined && (
                     <ActionIcon size="sm" variant="subtle" onClick={() => playFrom((tap ?? expected!) / 1000 - 0.5)}>
