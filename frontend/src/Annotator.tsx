@@ -28,8 +28,8 @@ export function Annotator({
   const { lyrics, timings, alignment } = project;
   const taps = project.taps ?? {};
   const wordUnits = useMemo(() => units(lyrics!), [lyrics]);
-  // 各フレーズの最後に「フレーズの終わり」も入れる。最後の音の長さを AI に推測させない
-  const targets = useMemo(() => tapTargets(lyrics!, true), [lyrics]);
+  // 音節の頭になる文字ごとに打つ。各フレーズの最後に「フレーズの終わり」も入れる（最後の音の長さを AI に推測させない）
+  const targets = useMemo(() => tapTargets(lyrics!, { chars: true, ends: true }), [lyrics]);
   // 原本があるときだけ、TextAlive の時刻と、整列後の期待位置との差を見せる
   const original = useMemo(
     () => (timings?.original ? spans(lyrics!, timings.original).flatMap((p) => p.words) : null),
@@ -107,7 +107,8 @@ export function Annotator({
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
-        曲を聴きながら、単語の開始を打ちます。打った単語は AI 補正の基準点になります。<Kbd>Enter</Kbd> 次の単語の開始に印 /{" "}
+        曲を聴きながら、音節の頭になる文字（小さいかな・っ・ー・記号は前の文字に含め、英数字の単語は頭だけ）の開始を打ちます。
+        打った時刻は AI 補正の基準点になります。<Kbd>Enter</Kbd> 次の単語の開始に印 /{" "}
         <Kbd>Backspace</Kbd> 直前の印を取り消す / <Kbd>Space</Kbd> 再生・一時停止。打った数: {tapped} / {range.length}
       </Text>
       {heads.size > 0 && (
@@ -182,6 +183,12 @@ export function Annotator({
               <Table.Tr key={t.key} bg={t === next ? "var(--mantine-color-yellow-light)" : undefined}>
                 <Table.Td c={t.end ? "dimmed" : undefined}>
                   {t.text}
+                  {/* 単語の最初の文字の行（キーが 2 つの番号）に、単語全体を添える */}
+                  {t.word && t.word !== t.text && t.key.split("-").length === 2 && (
+                    <Text span size="xs" c="dimmed" ml={6}>
+                      {t.word}
+                    </Text>
+                  )}
                   {heads.has(t.key) && (
                     <Badge size="xs" color="grape" ml={6}>
                       頭

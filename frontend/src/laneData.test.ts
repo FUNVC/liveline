@@ -53,3 +53,20 @@ describe("timingLanes", () => {
     expect(word.blocks.map((b) => b.text)).toEqual(["あい", "う", "え"]);
   });
 });
+
+describe("tapLanes の文字の段", () => {
+  it("文字の終わりは次の文字の開始、単語の最後の文字の終わりは単語の終わりになる", () => {
+    const chars = { phrases: [{ sung: true, words: [{ chars: ["き", "ょ", "う"] }, { chars: ["と"] }] }] };
+    const [, word, char] = tapLanes(chars, { "0-0": 1000, "0-0-2": 1400, "0-1": 2000, "0-end": 2600 });
+    expect(word.blocks.map((b) => [b.text, b.startMs, b.endMs])).toEqual([
+      ["きょう", 1000, 2000],
+      ["と", 2000, 2600],
+    ]);
+    // 「ょ」は音節の頭ではないので、文字の段に出ない
+    expect(char.blocks.map((b) => [b.text, b.startMs, b.endMs, b.range.from])).toEqual([
+      ["き", 1000, 1400, 0],
+      ["う", 1400, 2000, 2],
+      ["と", 2000, 2600, 3],
+    ]);
+  });
+});

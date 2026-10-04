@@ -1,6 +1,6 @@
 import type { Project } from "./api";
 import { rangeSpan, units, type CharRange } from "./edit";
-import { applyAlignment, tapTargets, type Lyrics, type Timing } from "./model";
+import { applyAlignment, tapTargets, type Lyrics, type TapTarget, type Timing } from "./model";
 
 // この信頼度未満の単語は要確認
 export const LOW_CONFIDENCE = 0.5;
@@ -26,7 +26,7 @@ type Colors = [phrase: string, word: string, char: string];
 
 const TEXTALIVE_COLORS: Colors = ["#d0ebff", "#c5f6fa", "#e3fafc"];
 const AI_COLORS: Colors = ["#e5dbff", "#d0bfff", "#e9e0ff"];
-const TAP_COLORS = ["#ffe8cc", "#ffd8a8"];
+const TAP_COLORS = ["#ffe8cc", "#ffd8a8", "#fff0db"];
 export const LOW_COLOR = "#ffb3b3";
 
 // 文字ごとのタイミングから、フレーズ・単語・文字の 3 段を作る。onlySung なら歌でない行は出さない
@@ -61,34 +61,57 @@ export function timingLanes(
   return lanes;
 }
 
-// 見本タップのフレーズ・単語の 2 段。単語の終わりは同じフレーズの次の単語の開始、
-// フレーズの最後の単語の終わりは「フレーズの終わり」のタップ。次がまだ打たれていなければ、開始だけの印にする
+// 見本タップのフレーズ・単語・文字の 3 段。終わりは、単語と文字が次の対象の開始、フレーズの最後の単語（とその最後の文字）が
+// 「フレーズの終わり」のタップ。次がまだ打たれていなければ、開始だけの印にする
 export function tapLanes(lyrics: Lyrics, taps: Record<string, number>): Lane[] {
   const lanes: Lane[] = [
     { id: "phrase", label: "フレーズ", color: TAP_COLORS[0], blocks: [] },
     { id: "word", label: "単語", color: TAP_COLORS[1], blocks: [] },
+    { id: "char", label: "文字", color: TAP_COLORS[2], blocks: [] },
   ];
   const us = units(lyrics);
-  const targets = tapTargets(lyrics);
-  const phrases = new Set(targets.map((t) => t.phrase));
+  const targets = tapTargets(lyrics, { chars: true });
+  const phrases = [...new Set(targets.map((t) => t.phrase))];
   for (const pi of phrases) {
-    const own = targets.filter((t) => t.phrase === pi);
     const endTap = taps[`${pi}-end`];
+    // 単語のキー（"フレーズ番号-単語番号"）ごとの、文字の対象
+    const byWord = new Map<string, TapTarget[]>();
+    for (const t of targets.filter((x) => x.phrase === pi)) {
+      const wordKey = t.key.split("-").slice(0, 2).join("-");
+      byWord.set(wordKey, [...(byWord.get(wordKey) ?? []), t]);
+    }
+    const wordKeys = [...byWord.keys()];
     const starts: number[] = [];
-    own.forEach((t, i) => {
-      const start = taps[t.key];
+    wordKeys.forEach((wordKey, i) => {
+      const start = taps[wordKey];
       if (start === undefined) return;
       starts.push(start);
-      const next = own[i + 1];
-      const end = next ? taps[next.key] : endTap;
-      const wi = Number(t.key.split("-")[1]);
+      const nextStart = i + 1 < wordKeys.length ? taps[wordKeys[i + 1]] : endTap;
+      const endMs = Math.max(nextStart ?? start, start);
+      const wordRange = us[pi].words[Number(wordKey.split("-")[1])];
+      const own = byWord.get(wordKey)!;
       lanes[1].blocks.push({
-        key: t.key,
-        range: us[pi].words[wi],
-        text: t.text,
+        key: wordKey,
+        range: wordRange,
+        text: own[0].word ?? own[0].text,
         startMs: start,
-        endMs: Math.max(end ?? start, start),
+        endMs,
         sung: true,
+      });
+      own.forEach((t, j) => {
+        const charStart = taps[t.key];
+        if (charStart === undefined) return;
+        const next = own[j + 1];
+        const charEnd = next ? taps[next.key] : endMs;
+        const from = wordRange.from + (t.charIndex ?? 0);
+        lanes[2].blocks.push({
+          key: t.key,
+          range: { from, to: from + 1 },
+          text: t.text,
+          startMs: charStart,
+          endMs: Math.max(charEnd ?? charStart, charStart),
+          sung: true,
+        });
       });
     });
     if (starts.length || endTap !== undefined) {
@@ -96,7 +119,7 @@ export function tapLanes(lyrics: Lyrics, taps: Record<string, number>): Lane[] {
       lanes[0].blocks.push({
         key: `${pi}`,
         range: us[pi].range,
-        text: own.map((t) => t.text).join(""),
+        text: lyrics.phrases[pi].words.map((w) => w.chars.join("")).join(""),
         startMs,
         endMs: Math.max(endTap ?? startMs, startMs),
         sung: true,

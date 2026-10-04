@@ -27,6 +27,21 @@ def word_start_index(lyrics: dict) -> dict[str, int]:
     return result
 
 
+def is_word_key(key: str) -> bool:
+    return key.count("-") == 1 and not key.endswith("-end")
+
+
+def char_errors(lyrics: dict, taps: dict[str, float], candidate: list[list[int]], exclude: set[str]) -> list[float]:
+    """打った文字（キーは "フレーズ番号-単語番号-文字番号"）の開始と、候補の差。"""
+    starts = word_start_index(lyrics)
+    errors = []
+    for key, ms in taps.items():
+        parts = key.split("-")
+        if len(parts) == 3 and key not in exclude:
+            errors.append(candidate[starts[f"{parts[0]}-{parts[1]}"] + int(parts[2])][0] - ms)
+    return errors
+
+
 def tap_presets(taps: dict[str, float]) -> dict[str, set[int]]:
     """打つ量ごとの、入力にするフレーズ。taps があるフレーズだけから選ぶ。"""
     phrases = sorted({int(k.split("-")[0]) for k in taps})
@@ -60,8 +75,8 @@ def main() -> None:
     project_id = args[0]
     bias_ms = int(args[1]) if len(args) > 1 else 340
     project = storage.read_project(project_id)
-    # フレーズの終わりのタップ（"フレーズ番号-end"）は、単語の開始の評価に含めない
-    taps = {k: ms for k, ms in project["taps"].items() if not k.endswith("-end")}
+    # 単語の開始（"フレーズ番号-単語番号"）だけを評価する。フレーズの終わり（-end）と文字（3 つ目の番号）は含めない
+    taps = {k: ms for k, ms in project["taps"].items() if is_word_key(k)}
     starts = word_start_index(project["lyrics"])
 
     if "--text" not in sys.argv:
@@ -71,6 +86,9 @@ def main() -> None:
             f"（バイアス {bias_ms}ms を含む）、Whisper と対応した単語 {result['matched']}/{result['words']}"
         )
         report(f"正解 {len(taps)} 語", np.array([result["candidate"][starts[k]][0] - ms for k, ms in taps.items()]))
+        chars = char_errors(project["lyrics"], project["taps"], result["candidate"], set())
+        if chars:
+            report("文字の境目", np.array(chars))
         low = [k for k, c in result["confidence"].items() if c < REVIEW_BELOW]
         print(f"要確認（信頼度 {REVIEW_BELOW} 未満）: {len(low)}/{len(result['confidence'])} 語")
         return
@@ -81,7 +99,10 @@ def main() -> None:
         result = run_job(project_id, bias_ms, {**project, "lyricsSource": "text", "taps": given})
         confidence = result["confidence"]
         error = {k: result["candidate"][starts[k]][0] - ms for k, ms in truth.items()}
-        report(f"{label}（入力 {len(given)} 語）", np.array(list(error.values())))
+        report(f"{label}（入力 {len(given)} 件）", np.array(list(error.values())))
+        chars = char_errors(project["lyrics"], project["taps"], result["candidate"], set(given))
+        if chars:
+            report("  文字の境目", np.array(chars))
         # 確認を前提にした目標は、要確認に出なかった単語の精度で見る
         sure = [e for k, e in error.items() if confidence.get(k, 0) >= REVIEW_BELOW]
         if sure:

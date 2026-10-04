@@ -163,3 +163,25 @@ def test_フレーズの終わりを打てば_そのフレーズの最後の単�
     assert result.candidate[5][1] == 2300
     # フレーズの途中の単語は、次の単語の開始までしか伸びない
     assert result.candidate[2][1] <= 2000
+
+
+def test_打った文字を境目にし_その間は小さいかなを軽くして配分する():
+    # 「きょうと」: き・ょ・う・と。単語の開始と「う」「と」を打つ。「ょ」は「き」の中に収まる
+    lyrics = lyrics_of(["きょうと"])
+    taps = {"0-0": 1000, "0-0-2": 1600, "0-0-3": 1900}
+    result = run(lyrics, taps, [])
+    starts = [c[0] for c in result.candidate]
+    assert starts[0] == 1000 and starts[2] == 1600 and starts[3] == 1900
+    assert 1000 < starts[1] < 1600  # 「ょ」は「き」と「う」の間
+    assert result.candidate[1][1] - result.candidate[1][0] < result.candidate[0][1] - result.candidate[0][0]  # 小さいかなは短い
+    # 文字の終わりは次の文字の開始
+    assert [c[1] for c in result.candidate[:3]] == starts[1:4]
+
+
+def test_文字を打っても単語の外には出ない_打つ時刻が逆転していても境目は進む():
+    lyrics = lyrics_of(["あいう"], ["えお"])
+    taps = {"0-0": 1000, "0-0-1": 2500, "0-0-2": 2000, "1-0": 3000}
+    result = run(lyrics, taps, [])
+    starts = [c[0] for c in result.candidate]
+    assert starts == sorted(starts)
+    assert result.candidate[2][1] <= 3000

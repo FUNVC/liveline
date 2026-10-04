@@ -101,18 +101,46 @@ export function spans(lyrics: Lyrics, timings: Timing[]): PhraseSpan[] {
   });
 }
 
-export type TapTarget = { key: string; phrase: number; text: string; end?: boolean };
+export type TapTarget = {
+  key: string;
+  phrase: number;
+  text: string;
+  // 文字ごとに打つとき、その文字がある単語と、単語の中の文字番号
+  word?: string;
+  charIndex?: number;
+  end?: boolean;
+};
 
-// 見本タップで打つ単語。歌でない行と、記号だけの単語（読みがなく対応づけに使われない）は除く。
-// withEnds のときは、各フレーズの最後に「フレーズの終わり」（キーは "フレーズ番号-end"）も入れる
-export function tapTargets(lyrics: Lyrics, withEnds = false): TapTarget[] {
+const NOT_SYLLABLE = "ゃゅょぁぃぅぇぉゎャュョァィゥェォヮっッー";
+const HAS_LETTER = /[\p{L}\p{N}]/u;
+
+// 音節の頭になる文字。小さいかな・促音・長音・記号は、前の文字の中に入るので対象にしない
+export const startsSyllable = (c: string) => HAS_LETTER.test(c) && !NOT_SYLLABLE.includes(c);
+
+// 見本タップで打つ対象。歌でない行と、記号だけの単語（読みがなく対応づけに使われない）は除く。
+// 単語のキーは "フレーズ番号-単語番号"。
+// chars: 単語を、音節の頭になる文字ごとの対象にする。最初の文字のキーは単語と同じ、2 つ目からは "単語のキー-単語内の文字番号"。
+//   英数字の単語は、文字ごとには打たない
+// ends: 各フレーズの最後に「フレーズの終わり」（キーは "フレーズ番号-end"）を入れる
+export function tapTargets(lyrics: Lyrics, { chars = false, ends = false } = {}): TapTarget[] {
   return lyrics.phrases.flatMap((p, pi) => {
     if (!p.sung) return [];
-    const words = p.words.flatMap((w, wi) => {
-      const text = w.chars.join("");
-      return /[\p{L}\p{N}]/u.test(text) ? [{ key: `${pi}-${wi}`, phrase: pi, text }] : [];
+    const words = p.words.flatMap((w, wi): TapTarget[] => {
+      const word = w.chars.join("");
+      if (!HAS_LETTER.test(word)) return [];
+      const key = `${pi}-${wi}`;
+      if (!chars) return [{ key, phrase: pi, text: word }];
+      if (/^[\x20-\x7e]+$/.test(word)) return [{ key, phrase: pi, text: word, word, charIndex: 0 }];
+      const first = w.chars.findIndex(startsSyllable);
+      return w.chars.flatMap((c, ci): TapTarget[] =>
+        ci === first
+          ? [{ key, phrase: pi, text: c, word, charIndex: ci }]
+          : ci > first && startsSyllable(c)
+            ? [{ key: `${key}-${ci}`, phrase: pi, text: c, word, charIndex: ci }]
+            : [],
+      );
     });
-    return withEnds && words.length ? [...words, { key: `${pi}-end`, phrase: pi, text: "（フレーズの終わり）", end: true }] : words;
+    return ends && words.length ? [...words, { key: `${pi}-end`, phrase: pi, text: "（フレーズの終わり）", end: true }] : words;
   });
 }
 

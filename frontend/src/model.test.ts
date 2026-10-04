@@ -151,7 +151,36 @@ describe("tapTargets のフレーズの終わり", () => {
         { sung: false, words: [{ chars: ["作", "詞"] }] },
       ],
     };
-    expect(tapTargets(lyrics, true).map((t) => t.key)).toEqual(["0-0", "0-end"]);
+    expect(tapTargets(lyrics, { ends: true }).map((t) => t.key)).toEqual(["0-0", "0-end"]);
     expect(tapTargets(lyrics).map((t) => t.key)).toEqual(["0-0"]);
+  });
+});
+
+describe("tapTargets を文字ごとにする", () => {
+  const lyrics = {
+    phrases: [
+      {
+        sung: true,
+        words: [
+          { chars: ["き", "ょ", "う", "と"] }, // 「ょ」は音節の頭ではない
+          { chars: ["Y", "o", "u"] }, // 英数字の単語は頭だけ
+          { chars: ["あ", "ー", "っ", "!"] }, // 長音・促音・記号は対象にしない
+          { chars: ["「", "愛", "」"] }, // 単語の頭が記号でも、最初の音節の文字が単語の開始
+        ],
+      },
+    ],
+  };
+
+  it("音節の頭になる文字だけを対象にし、最初の文字のキーは単語と同じにする", () => {
+    const targets = tapTargets(lyrics, { chars: true });
+    expect(targets.map((t) => [t.key, t.text])).toEqual([
+      ["0-0", "き"],
+      ["0-0-2", "う"],
+      ["0-0-3", "と"],
+      ["0-1", "You"],
+      ["0-2", "あ"],
+      ["0-3", "愛"],
+    ]);
+    expect(targets.filter((t) => t.word === "きょうと").map((t) => t.charIndex)).toEqual([0, 2, 3]);
   });
 });

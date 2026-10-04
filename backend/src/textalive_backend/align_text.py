@@ -211,6 +211,25 @@ def _place_runs(
 
 
 
+def _split_chars(chars: list[str], start: float, end: float, tapped: dict[int, float]) -> list[tuple[float, float]]:
+    """単語の [start, end] を、文字ごとに分ける。打った文字（文字番号 → 開始）は境目に固定し、その間は小さいかなを軽くして配分する。"""
+    weights = [0.3 if c in SMALL_KANA else 1.0 for c in chars]
+    # 打った時刻が逆転していても、境目は前の境目以上、終わり以下に収める
+    points = [(0, start)]
+    for i in sorted(tapped):
+        if 0 < i < len(chars):
+            points.append((i, min(max(tapped[i], points[-1][1]), end)))
+    points.append((len(chars), end))
+    spans: list[tuple[float, float]] = []
+    for (a, ta), (b, tb) in pairwise(points):
+        total = sum(weights[a:b])
+        done = 0.0
+        for i in range(a, b):
+            spans.append((ta + (tb - ta) * done / total, ta + (tb - ta) * (done + weights[i]) / total))
+            done += weights[i]
+    return spans
+
+
 def _refine(
     words: list[_Word],
     whisper_starts: dict[int, float],
@@ -287,13 +306,13 @@ def align_text(
         if phrase_end is not None and (k + 1 == len(words) or words[k + 1].phrase != w.phrase):
             e = min(phrase_end, nxt)
         e = max(e, s)
-        weights = [0.3 if c in SMALL_KANA else 1.0 for c in w.chars]
-        total = sum(weights)
-        done = 0.0
-        for i, weight in enumerate(weights, w.first):
-            candidate[i] = [round(s + (e - s) * done / total), round(s + (e - s) * (done + weight) / total)]
+        # 文字を打ってあれば（キーは "単語のキー-単語内の文字番号"）、その文字の開始を境目にする。最後に打った文字は、単語の中に収める
+        char_taps = {i: float(taps[f"{w.key}-{i}"]) for i in range(1, len(w.chars)) if f"{w.key}-{i}" in taps}
+        if char_taps:
+            e = min(max(e, max(char_taps.values())), nxt)
+        for i, (cs, ce) in enumerate(_split_chars(w.chars, s, e, char_taps), w.first):
+            candidate[i] = [round(cs), round(ce)]
             assigned[i] = True
-            done += weight
 
         text = "".join(w.chars)
         if k in tapped:
