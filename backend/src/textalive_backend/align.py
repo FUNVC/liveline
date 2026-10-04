@@ -189,6 +189,18 @@ class AlignResult:
     words: int
 
 
+def whisper_chars(whisper: list[WhisperWord]) -> tuple[str, list[float], list[float]]:
+    """Whisper の認識結果を読みの文字に直す。時刻は、単語の中で文字ごとに等分する。"""
+    wk, wt, wp = "", [], []
+    for w in whisper:
+        k = kana(w.text)
+        for j in range(len(k)):
+            wt.append(w.start_ms + (w.end_ms - w.start_ms) * j / len(k))
+            wp.append(w.probability)
+        wk += k
+    return wk, wt, wp
+
+
 def _words(lyrics: dict, original: list[list[int]]) -> list[_Word]:
     words, index = [], 0
     for pi, phrase in enumerate(lyrics["phrases"]):
@@ -233,13 +245,7 @@ def align(
             start_of[k] = len(word_at)
         word_at.extend([k] * len(w.kana))
 
-    wk, wt, wp = "", [], []
-    for w in whisper:
-        k = kana(w.text)
-        for j, ch in enumerate(k):
-            wt.append(w.start_ms + (w.end_ms - w.start_ms) * j / len(k))
-            wp.append(w.probability)
-        wk += k
+    wk, wt, wp = whisper_chars(whisper)
     wt_arr = np.array(wt)
 
     def word_starts(matches: dict[int, int]) -> dict[int, int]:

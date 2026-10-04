@@ -17,6 +17,7 @@ import soundfile
 
 from . import storage
 from .align import VOCAL_HOP_MS, WhisperWord, align
+from .align_text import align_text
 
 
 class Cancelled(Exception):
@@ -83,18 +84,18 @@ def _vocal_activity(vocals: Path) -> np.ndarray:
     return db > np.percentile(db, 60) - 12
 
 
-def run(job: Job, bias_ms: int) -> None:
+def run(job: Job, bias_ms: int, project: dict | None = None) -> None:
+    """project を渡すと、保存されたプロジェクトの代わりにそれを使う（評価で打った単語を絞るため）。"""
     try:
-        project = storage.read_project(job.project_id)
-        if not project.get("audio") or not project.get("lyrics") or not project.get("timings"):
+        project = project or storage.read_project(job.project_id)
+        text = project.get("lyricsSource") == "text"
+        if not project.get("audio") or not project.get("lyrics") or not (text or project.get("timings")):
             raise RuntimeError("音源と歌詞を取り込んでから実行してください")
-        if "original" not in project["timings"]:
-            raise RuntimeError("TextAlive の原本がない歌詞の AI 補正には対応していません")
         audio = storage.project_dir(job.project_id) / project["audio"]["path"]
         cache = storage.cache_dir(project["audio"]["sha256"])
         cache.mkdir(parents=True, exist_ok=True)
         log = cache / "log.txt"
-        vocals, whisper_json = cache / "vocals.wav", cache / "whisper.json"
+        vocals, whisper_json, mms = cache / "vocals.wav", cache / "whisper.json", cache / "mms.npz"
         ml = [sys.executable, "-m", "textalive_backend.ml"]
 
         if not vocals.exists():
@@ -111,15 +112,29 @@ def run(job: Job, bias_ms: int) -> None:
             _run_process(job, [*ml, "transcribe", str(vocals), str(tmp)], log)
             tmp.replace(whisper_json)
 
+        # 原本がない歌詞は、歌詞を音声に直接割り当てるための特徴量も使う
+        if text and not mms.exists():
+            job.stage = "歌声の特徴量を計算中"
+            tmp = cache / "mms.npz.tmp"
+            _run_process(job, [*ml, "emission", str(vocals), str(tmp)], log)
+            tmp.replace(mms)
+
         job.stage = "整列中"
         words = [
             WhisperWord(w["w"], w["s"] * 1000, w["e"] * 1000, w["p"] or 0.0)
             for w in json.loads(whisper_json.read_text(encoding="utf-8"))["words"]
         ]
-        timings = project["timings"]
-        result = align(
-            project["lyrics"], timings["original"], timings["confirmed"], words, bias_ms, _vocal_activity(vocals)
-        )
+        if text:
+            with np.load(mms) as features:
+                result = align_text(
+                    project["lyrics"], project.get("taps", {}), words, bias_ms,
+                    _vocal_activity(vocals), features["emission"], float(features["hop_ms"]),
+                )
+        else:
+            timings = project["timings"]
+            result = align(
+                project["lyrics"], timings["original"], timings["confirmed"], words, bias_ms, _vocal_activity(vocals)
+            )
         job.result = {
             "candidate": result.candidate,
             "confidence": result.confidence,

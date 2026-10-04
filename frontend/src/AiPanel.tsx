@@ -36,10 +36,10 @@ export function AiPanel({
     [lyrics],
   );
 
-  if (!lyrics || !timings) return <Text c="dimmed">歌詞を取り込むと実行できます。</Text>;
-  const { confirmed, candidate } = timings;
+  if (!lyrics) return <Text c="dimmed">歌詞を取り込むと実行できます。</Text>;
+  const { confirmed, candidate } = timings ?? {};
 
-  const differing = candidate
+  const differing = candidate && confirmed
     ? wordUnits.filter(({ range }) => {
         const a = rangeSpan(candidate, range);
         const b = rangeSpan(confirmed, range);
@@ -47,7 +47,7 @@ export function AiPanel({
       }).length
     : 0;
 
-  const flagged = ai
+  const flagged = ai && confirmed
     ? wordUnits
         .filter(({ key }) => (ai.confidence[key] ?? 1) < LOW_CONFIDENCE)
         .map((w) => ({ ...w, startMs: rangeSpan(confirmed, w.range)[0], confidence: ai.confidence[w.key] }))
@@ -55,7 +55,7 @@ export function AiPanel({
 
   const setTimings = (next: { confirmed?: Timing[]; candidate?: Timing[] | null }) => {
     const { candidate: nextCandidate, ...rest } = next;
-    const merged = { ...timings, ...rest };
+    const merged = { ...timings!, ...rest };
     if (nextCandidate === null) delete merged.candidate;
     else if (nextCandidate) merged.candidate = nextCandidate;
     update({ timings: merged });
@@ -89,17 +89,27 @@ export function AiPanel({
           </Button>
         )}
       </Group>
-      <Text size="sm" c="dimmed">
-        音源からボーカルを分離し、Whisper で歌詞を聞き取って、取り込んだ歌詞と対応づけます。
-        初回は数十秒〜数分かかります（2 回目以降は補正の値を変えても数秒です）。結果は確定値には入らず、タイムラインの「AI 候補」の段に出ます。
-      </Text>
-      {ai && (
-        <Text size="sm">
-          Whisper と対応した単語: {ai.matched} / {ai.words}。推定した整列: ローカル = TextAlive × {ai.estimated.scale.toFixed(4)} +{" "}
-          {ai.estimated.offsetMs} ms
+      {project.lyricsSource === "text" ? (
+        <Text size="sm" c="dimmed">
+          音源からボーカルを分離し、Whisper の認識結果と歌声に歌詞を割り当てます。「見本タップ」で打った単語（現在{" "}
+          {Object.keys(project.taps ?? {}).length} 語）が基準点になり、そのまま確定値になります。
+          初回は数十秒〜数分かかります。最初の結果は確定値になり、2 回目からは確定値には入らず、タイムラインの「AI 候補」の段に出ます。
+          要確認の単語の近くを打ち足して、もう一度実行すると精度が上がります。
+        </Text>
+      ) : (
+        <Text size="sm" c="dimmed">
+          音源からボーカルを分離し、Whisper で歌詞を聞き取って、取り込んだ歌詞と対応づけます。
+          初回は数十秒〜数分かかります（2 回目以降は補正の値を変えても数秒です）。結果は確定値には入らず、タイムラインの「AI 候補」の段に出ます。
         </Text>
       )}
-      {candidate && (
+      {ai && (
+        <Text size="sm">
+          {project.lyricsSource === "text"
+            ? `Whisper と対応した単語: ${ai.matched} / ${ai.words}`
+            : `Whisper と対応した単語: ${ai.matched} / ${ai.words}。推定した整列: ローカル = TextAlive × ${ai.estimated.scale.toFixed(4)} + ${ai.estimated.offsetMs} ms`}
+        </Text>
+      )}
+      {candidate && confirmed && (
         <Group>
           <Text size="sm">確定値と違う候補: {differing} 語</Text>
           <Button size="xs" onClick={() => setTimings({ confirmed: candidate })}>

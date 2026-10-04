@@ -52,7 +52,8 @@ export function Editor({
   };
 
   const align = useAlignJob(project.id, ({ candidate, ...ai }) => {
-    update({ timings: { ...project.timings!, candidate }, ai });
+    // テキストの歌詞は、最初の結果が確定値になる（比べる確定値も、手で直した値もまだない）
+    update({ timings: project.timings ? { ...project.timings, candidate } : { confirmed: candidate }, ai });
   });
 
   const step = (move: typeof undo) => {
