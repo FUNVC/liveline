@@ -1,0 +1,98 @@
+import { createWriteStream } from "node:fs";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { Hono } from "hono";
+import { aiRoutes } from "./ai.ts";
+import { HttpError } from "./errors.ts";
+import { exportsRoutes } from "./exports.ts";
+import { serveFile } from "./files.ts";
+import { createStorage } from "./storage.ts";
+
+export type AppOptions = {
+  workspace: string;
+  aiUrl: string;
+  // 配信するフロントエンドのビルド結果。なければ配信しない
+  frontendDist: string;
+};
+
+export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
+  const storage = createStorage(workspace);
+  const app = new Hono();
+
+  app.onError((e, c) => {
+    if (e instanceof HttpError) return c.json({ detail: e.message }, e.status as 400);
+    console.error(e);
+    return c.json({ detail: "Internal Server Error" }, 500);
+  });
+
+  app.get("/api/textalive-token", (c) => {
+    // TextAlive App API はブラウザで動くので、フロントエンドにだけ渡す。プロジェクトやログには残さない
+    const token = process.env.TEXTALIVE_TOKEN;
+    if (!token) throw new HttpError(404, "TEXTALIVE_TOKEN が .env に設定されていません");
+    return c.json({ token });
+  });
+
+  app.get("/api/projects", async (c) => c.json(await storage.listProjects()));
+
+  app.post("/api/projects", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.name !== "string") throw new HttpError(422, "name が必要です");
+    return c.json(await storage.createProject(body.name));
+  });
+
+  app.get("/api/projects/:id", async (c) => c.json(await storage.readProject(c.req.param("id"))));
+
+  app.put("/api/projects/:id", async (c) => {
+    const id = c.req.param("id");
+    const current = await storage.readProject(id);
+    const data = await c.req.json().catch(() => null);
+    if (typeof data !== "object" || data === null || Array.isArray(data)) throw new HttpError(422, "object が必要です");
+    // 音源情報はサーバーが管理する値なので、クライアントから上書きさせない
+    const saved = { ...data, audio: current.audio, id };
+    await storage.writeProject(id, saved);
+    return c.json(saved);
+  });
+
+  app.post("/api/projects/:id/audio", async (c) => {
+    const id = c.req.param("id");
+    await storage.readProject(id);
+    const file = (await c.req.formData()).get("file");
+    if (typeof file === "string" || file === null) throw new HttpError(422, "file が必要です");
+    const dir = await mkdtemp(path.join(tmpdir(), "textalive-"));
+    try {
+      const tmp = path.join(dir, "upload");
+      await pipeline(Readable.fromWeb(file.stream() as never), createWriteStream(tmp));
+      return c.json(await storage.registerAudio(id, tmp, file.name || "audio"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  app.get("/api/projects/:id/audio", async (c) => {
+    const id = c.req.param("id");
+    const { audio } = await storage.readProject(id);
+    if (!audio) throw new HttpError(404);
+    // Range リクエストに対応するので、<audio> でシークできる
+    return serveFile(c.req.raw, path.join(storage.projectDir(id), audio.path));
+  });
+
+  app.route("/", exportsRoutes(storage));
+  app.route("/", aiRoutes(storage, aiUrl));
+
+  // API ルートより後に登録して、/api を静的ファイルが覆わないようにする
+  app.get("*", async (c) => {
+    const root = path.resolve(frontendDist);
+    let file = path.resolve(root, `.${decodeURIComponent(c.req.path)}`);
+    // dist の外を指すパスは通さない
+    if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(404);
+    const info = await stat(file).catch(() => null);
+    if (info?.isDirectory()) file = path.join(file, "index.html");
+    if (!(await stat(file).catch(() => null))?.isFile()) throw new HttpError(404);
+    return serveFile(c.req.raw, file);
+  });
+
+  return app;
+}

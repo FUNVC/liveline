@@ -1,6 +1,6 @@
 # textalive
 
-TextAlive の歌詞タイミングをローカル音源に合わせて編集し、リリック映像を作るローカル Web アプリ。計画は [docs/PLAN.md](docs/PLAN.md)。
+TextAlive の歌詞タイミングをローカル音源に合わせて編集し、リリック映像を作るローカル Web アプリ。計画は [docs/textalive/](docs/textalive/)。
 
 ## セットアップ
 
@@ -9,22 +9,31 @@ Apple Silicon の macOS で動かす。次のものが必要。
 - Node.js 24、pnpm（`ni` / `nr` 経由）、uv、FFmpeg（`ffprobe` を含む）、[Task](https://taskfile.dev)
 - 動画の書き出しは Chrome で行う（WebCodecs を使うため）
 
+## 構成
+
+- `frontend/`: 画面（React + Vite）
+- `backend/server/`: プロジェクトの保存、動画の書き出し、フロントエンドの配信（TypeScript、Node.js）。AI 系の API は ai に中継する
+- `backend/ai/`: 歌詞の分割・読みの付与と、歌声の確認（Python、FastAPI。Apple Silicon 専用）
+- `packages/shared/`: frontend と server が共有する型
+
+ai は Python 環境が要るので、なくても server と frontend だけで動く（`task setup:node`、`task dev:no-ai`）。そのとき、歌詞のテキスト分割と歌声の確認だけが 503 になり、それ以外の編集・再生・書き出しは使える。
+
 `task setup` で、フロントエンドとバックエンドの依存のインストールと、歌声の確認に使うモデルの取得（Demucs、MMS。数 GB）を行う。モデルは初回だけ取得し、以降の歌声の確認・編集・書き出しはネットワークなしで動く（TextAlive の URL から歌詞を取り込むときだけ通信する）。モデルだけ取り直すなら `task models`。
 
 ## 起動
 
-- 開発: `task dev`（Vite は http://localhost:5173）
-- ビルド済みを配信: `task start`（http://localhost:8000）
+- 開発: `task dev`（Vite は http://localhost:5173。ai なしなら `task dev:no-ai`）
+- ビルド済みを配信: `task start`（http://localhost:8000。歌詞の分割と歌声の確認も使うなら、別のターミナルで `task start:ai`）
 
 プロジェクトは `backend/workspace/` に保存される。場所は環境変数 `TEXTALIVE_WORKSPACE` で変えられる。
 
 ## テスト
 
-`task check`（バックエンドの pytest と ruff、フロントエンドの vitest と型チェック）
+`task check`（ai の pytest と ruff、server とフロントエンドの vitest と型チェック）
 
 ## 歌詞の取り込みと整列
 
-1. `.env.example` を `.env` にコピーし、`TEXTALIVE_TOKEN` に TextAlive の開発者トークンを書く（バックエンドだけが読む。プロジェクトデータには入らない）
+1. `.env.example` を `.env` にコピーし、`TEXTALIVE_TOKEN` に TextAlive の開発者トークンを書く（server だけが読む。プロジェクトデータには入らない）
 2. プロジェクトを作り、音源を選ぶ
 3. 曲の URL（`textalive.jp/songs/…` か `piapro.jp/t/…`）で取り込む。保存済みの JSON ファイルからも取り込める
    TextAlive にない曲は、歌詞のテキストを貼り付けて取り込む（1 行が 1 フレーズ。空行は捨てるが、空行のあとの行は「ブロックの頭」の印が付く）。単語の区切りは SudachiPy が付け、「|」の位置で結合・分割を直せる。読みは、漢字を含む単語は SudachiPy、かなと英字は pykakasi で自動で付き（強制アラインメントに使う）、違う単語はひらがなで上書きする
@@ -56,7 +65,7 @@ Apple Silicon の macOS で動かす。次のものが必要。
 
 ## 動画の書き出し
 
-「映像」タブの「MP4 を書き出す」で、プレビューと同じ描画を 1 フレームずつ作り、ブラウザ（WebCodecs）で H.264 にエンコードして MP4 にする。Chrome で開くこと。10 秒ごとの区間に分けてバックエンドへ送り、全部そろったら FFmpeg で連結して、ローカル音源（AAC）を付ける。尺は音源に合わせる。書き出し前に「利用権を確認済み」のチェックが要る。書き出し中に別のタブやプロジェクトへ移っても止まらず、書き出しを始めたプロジェクトに保存される。進み具合は画面上部に出る。
+「映像」タブの「MP4 を書き出す」で、プレビューと同じ描画を 1 フレームずつ作り、ブラウザ（WebCodecs）で H.264 にエンコードして MP4 にする。Chrome で開くこと。10 秒ごとの区間に分けてserver へ送り、全部そろったら FFmpeg で連結して、ローカル音源（AAC）を付ける。尺は音源に合わせる。書き出し前に「利用権を確認済み」のチェックが要る。書き出し中に別のタブやプロジェクトへ移っても止まらず、書き出しを始めたプロジェクトに保存される。進み具合は画面上部に出る。
 
 失敗や取り消しのあと、同じ設定でもう一度押すと、送信済みの区間は再利用して続きから再開する。完成すると区間のファイルは消える。完成した MP4 は `backend/workspace/projects/<id>/exports/` に残り、ダウンロードできる。
 

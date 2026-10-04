@@ -1,6 +1,7 @@
 import { Button, FileButton, Group, Select, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
-import { api, type Project, type ProjectSummary } from "./shared/api";
+import type { ProjectSummary } from "@textalive/shared";
+import { api, type Project } from "./shared/api";
 import { Editor } from "./editor/Editor";
 import { notifyError } from "./shared/notify";
 import { useRunningExports } from "./video/exportJobs";

@@ -30,13 +30,13 @@ def test_英単語は空白で区切られる():
 
 
 def test_APIは読みを返す():
-    res = TestClient(app).post("/api/lyrics/readings", json={"words": ["未来", "へ"]})
+    res = TestClient(app).post("/lyrics/readings", json={"words": ["未来", "へ"]})
     assert res.json() == {"readings": ["みらい", "へ"]}
 
 
 @pytest.mark.parametrize("text", ["", "\n\n"])
 def test_APIは空のテキストでフレーズを返さない(text):
-    assert TestClient(app).post("/api/lyrics/split", json={"text": text}).json() == {"phrases": []}
+    assert TestClient(app).post("/lyrics/split", json={"text": text}).json() == {"phrases": []}
 
 
 def test_空行のあとと最初のフレーズがブロックの頭になる():

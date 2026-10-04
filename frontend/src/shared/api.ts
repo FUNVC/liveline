@@ -1,35 +1,8 @@
+import type { Job, ProjectCore, ProjectSummary, SplitPhrase } from "@textalive/shared";
 import type { VideoSettings } from "./presets";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 
-export type AudioInfo = {
-  path: string;
-  originalName: string;
-  durationMs: number;
-  sha256: string;
-};
-
-// 歌声で確認した結果（ローカル音源のミリ秒）。画面で持ち、プロジェクトには保存しない
-export type CheckResult = {
-  // [時刻, 強さ]
-  onsets: [number, number][];
-  // 発声区間の [開始, 終了]
-  segments: [number, number][];
-  // 単語の開始（キーは "フレーズ番号-単語番号"）を強制アラインメントで求めた位置
-  forced: Record<string, number>;
-};
-
-export type Job = {
-  status: "running" | "done" | "failed" | "cancelled";
-  stage: string;
-  error: string | null;
-  result: CheckResult | null;
-};
-
-export type Project = {
-  schemaVersion: number;
-  id: string;
-  name: string;
-  audio: AudioInfo | null;
+export type Project = ProjectCore & {
   // TextAlive の原本（exportJsonDataEntry() の出力）
   textalive?: TextAliveEntry;
   lyrics?: Lyrics;
@@ -44,10 +17,6 @@ export type Project = {
   // 単語の 2 つ目以降の文字の開始が "フレーズ番号-単語番号-文字番号"、フレーズの終わりが "フレーズ番号-end"
   taps?: Record<string, number>;
 };
-
-export type SplitPhrase = { words: string[]; blockStart: boolean };
-
-export type ProjectSummary = { id: string; name: string };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);

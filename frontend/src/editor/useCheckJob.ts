@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type CheckResult } from "../shared/api";
+import type { CheckResult } from "@textalive/shared";
+import { api } from "../shared/api";
 import { notifyError } from "../shared/notify";
 
 // 歌声で確認するジョブを開始し、完了まで 1 秒ごとに状態を確認する。

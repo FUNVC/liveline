@@ -3,7 +3,7 @@ import { rangeSpan, sameRange, units, type CharRange } from "./edit";
 import { timingsFromTaps } from "./timingsFromTaps";
 import type { Correction } from "./correct";
 import { applyAlignment, tapTargets, type Lyrics, type TapTarget, type Timing } from "../shared/model";
-import type { CheckResult } from "../shared/api";
+import type { CheckResult } from "@textalive/shared";
 
 // タイムラインに、出どころごとに並べる段。確定値（編集・出力に使う値）とは別に、読み取り専用で出す
 export type LaneBlock = {

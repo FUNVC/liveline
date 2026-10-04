@@ -6,6 +6,7 @@
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -15,8 +16,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import storage
 from .analysis import check
+
+WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path(__file__).resolve().parents[3] / "workspace"))
 
 
 class Cancelled(Exception):
@@ -26,7 +28,6 @@ class Cancelled(Exception):
 @dataclass
 class Job:
     id: str
-    project_id: str
     stage: str = "待機中"
     status: str = "running"  # running / done / failed / cancelled
     error: str | None = None
@@ -43,13 +44,13 @@ def get(job_id: str) -> Job | None:
     return _jobs.get(job_id)
 
 
-def start(project_id: str, taps: dict[str, float]) -> Job:
+def start(audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, float]) -> Job:
     with _lock:
         if any(j.status == "running" for j in _jobs.values()):
             raise RuntimeError("別の確認が実行中です")
-        job = Job(id=str(uuid.uuid4()), project_id=project_id)
+        job = Job(id=str(uuid.uuid4()))
         _jobs[job.id] = job
-    threading.Thread(target=run, args=(job, taps), daemon=True).start()
+    threading.Thread(target=run, args=(job, audio, audio_sha256, lyrics, taps), daemon=True).start()
     return job
 
 
@@ -72,13 +73,10 @@ def _run_process(job: Job, args: list[str], log: Path) -> None:
         raise RuntimeError(f"{args[2]} が失敗しました（終了コード {code}）\n{tail}")
 
 
-def run(job: Job, taps: dict[str, float]) -> None:
+def run(job: Job, audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, float]) -> None:
     try:
-        project = storage.read_project(job.project_id)
-        if not project.get("audio") or not project.get("lyrics"):
-            raise RuntimeError("音源と歌詞を取り込んでから実行してください")
-        audio = storage.project_dir(job.project_id) / project["audio"]["path"]
-        cache = storage.cache_dir(project["audio"]["sha256"])
+        # 音源のハッシュごとの中間結果。プロジェクトを消しても再利用できる
+        cache = WORKSPACE / "cache" / audio_sha256
         cache.mkdir(parents=True, exist_ok=True)
         log = cache / "log.txt"
         vocals, mms, vocal = cache / "vocals.wav", cache / "mms.npz", cache / "vocal.json"
@@ -104,7 +102,7 @@ def run(job: Job, taps: dict[str, float]) -> None:
 
         job.stage = "打った単語の位置を確認中"
         with np.load(mms) as features:
-            forced = check.forced_positions(project["lyrics"], taps, features["emission"], float(features["hop_ms"]))
+            forced = check.forced_positions(lyrics, taps, features["emission"], float(features["hop_ms"]))
         if job.cancel_requested:
             raise Cancelled
         job.result = {**json.loads(vocal.read_text(encoding="utf-8")), "forced": forced}

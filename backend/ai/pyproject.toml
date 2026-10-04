@@ -1,7 +1,7 @@
 [project]
 name = "textalive-backend"
 version = "0.1.0"
-description = "ローカル歌詞タイミング編集ツールのバックエンド"
+description = "ローカル歌詞タイミング編集ツールの AI 環境（歌詞の分割と歌声の確認）"
 authors = [
     { name = "famisics", email = "dev@uiro.dev" }
 ]
@@ -11,7 +11,6 @@ dependencies = [
     "fastapi>=0.142.2",
     "numpy>=1.26.4",
     "pykakasi>=2.3.0",
-    "python-multipart>=0.0.32",
     "soundfile>=0.14.0",
     "sudachidict-core>=20260723.1",
     "sudachipy>=0.7.0",

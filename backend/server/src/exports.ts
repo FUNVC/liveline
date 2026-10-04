@@ -1,0 +1,125 @@
+// 映像の書き出し。
+//
+// 画面側がフレームを描いてエンコードし、セグメント（短い MP4）ごとに送ってくる。
+// 全部そろったら FFmpeg で連結し、映像はそのまま（-c:v copy）、音声はローカル音源を AAC にして 1 本の MP4 にする。
+// 途中で失敗しても、送信済みのセグメントは残るので、同じ内容でもう一度始めれば続きから再開できる。
+
+import { execFile } from "node:child_process";
+import { mkdir, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { Hono } from "hono";
+import { HttpError } from "./errors.ts";
+import { serveFile } from "./files.ts";
+import { probeDurationMs, type Storage } from "./storage.ts";
+
+const execFileAsync = promisify(execFile);
+
+// 1 つの動画のセグメント数の上限（10 秒 × 1000 = 約 2.7 時間）。不正な番号で任意のファイル名を作らせないため
+const MAX_SEGMENTS = 1000;
+
+const segmentName = (index: number) => `segment_${String(index).padStart(5, "0")}.mp4`;
+
+async function exists(file: string): Promise<boolean> {
+  return stat(file).then(
+    () => true,
+    () => false,
+  );
+}
+
+export function exportsRoutes(storage: Storage) {
+  const app = new Hono();
+
+  async function exportDir(projectId: string, signature: string): Promise<string> {
+    await storage.readProject(projectId);
+    return storage.exportDir(projectId, signature);
+  }
+
+  app.get("/api/projects/:id/exports/:signature", async (c) => {
+    const dir = await exportDir(c.req.param("id"), c.req.param("signature"));
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const segments = names
+      .map((name) => /^segment_(\d+)\.mp4$/.exec(name))
+      .filter((m) => m !== null)
+      .map((m) => Number(m[1]))
+      .sort((a, b) => a - b);
+    return c.json({ segments, done: names.includes("video.mp4") });
+  });
+
+  app.put("/api/projects/:id/exports/:signature/segments/:index", async (c) => {
+    const dir = await exportDir(c.req.param("id"), c.req.param("signature"));
+    const index = Number(c.req.param("index"));
+    if (!Number.isInteger(index) || index < 0 || index >= MAX_SEGMENTS) {
+      throw new HttpError(400, "セグメント番号が範囲外です");
+    }
+    const data = Buffer.from(await c.req.arrayBuffer());
+    // FFmpeg は中身を見て形式を判断し、形式によっては別のファイルや URL を読みに行く。
+    // MP4（先頭近くに ftyp ボックスがある）以外は受け付けない
+    if (data.subarray(4, 8).toString("latin1") !== "ftyp") throw new HttpError(400, "MP4 ではありません");
+    await mkdir(dir, { recursive: true });
+    // 受信の途中で止まっても、途中までのファイルをセグメントとして扱わないよう、一時ファイル経由で置く
+    const tmp = path.join(dir, `segment_${String(index).padStart(5, "0")}.tmp`);
+    await writeFile(tmp, data);
+    await rename(tmp, path.join(dir, segmentName(index)));
+    return c.json({});
+  });
+
+  app.post("/api/projects/:id/exports/:signature/finish", async (c) => {
+    const projectId = c.req.param("id");
+    const dir = await exportDir(projectId, c.req.param("signature"));
+    const project = await storage.readProject(projectId);
+    if (!project.audio) throw new HttpError(409, "音源がありません");
+    const body = await c.req.json().catch(() => null);
+    const { count, durationMs } = body ?? {};
+    if (!Number.isInteger(count) || typeof durationMs !== "number" || !Number.isFinite(durationMs)) {
+      throw new HttpError(400, "count と durationMs が必要です");
+    }
+    if (count <= 0 || count > MAX_SEGMENTS) throw new HttpError(400, "セグメント数が範囲外です");
+
+    const segments = Array.from({ length: count }, (_, i) => path.join(dir, segmentName(i)));
+    const missing: number[] = [];
+    for (const [i, p] of segments.entries()) if (!(await exists(p))) missing.push(i);
+    if (missing.length > 0) throw new HttpError(409, `セグメントが足りません: ${missing.slice(0, 5)}`);
+
+    const listing = path.join(dir, "segments.txt");
+    await writeFile(listing, segments.map((p) => `file '${path.resolve(p)}'\n`).join(""), "utf-8");
+    const tmp = path.join(dir, "video.mp4.tmp");
+    try {
+      await execFileAsync("ffmpeg", [
+        "-y", "-v", "error",
+        // 連結する各ファイルの中身から別のファイルや URL を読まないよう、プロトコルを file に限る
+        "-protocol_whitelist", "file",
+        "-f", "concat", "-safe", "0", "-i", listing,
+        "-i", path.join(storage.projectDir(projectId), project.audio.path),
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        // 動画の尺は音源の長さに合わせる
+        "-t", (durationMs / 1000).toFixed(3),
+        "-movflags", "+faststart", "-f", "mp4", tmp,
+      ]);
+    } catch (e) {
+      const stderr = String((e as { stderr?: string }).stderr ?? e);
+      throw new HttpError(500, `FFmpeg が失敗しました: ${stderr.slice(-500)}`);
+    }
+    await rename(tmp, path.join(dir, "video.mp4"));
+    await Promise.all([...segments, listing].map((p) => unlink(p).catch(() => {})));
+    return c.json({ durationMs: await probeDurationMs(path.join(dir, "video.mp4")) });
+  });
+
+  app.get("/api/projects/:id/exports/:signature/video", async (c) => {
+    const projectId = c.req.param("id");
+    const dir = await exportDir(projectId, c.req.param("signature"));
+    const file = path.join(dir, "video.mp4");
+    if (!(await exists(file))) throw new HttpError(404);
+    const { name } = await storage.readProject(projectId);
+    return serveFile(c.req.raw, file, { downloadName: `${name}.mp4` });
+  });
+
+  app.delete("/api/projects/:id/exports/:signature", async (c) => {
+    const dir = await exportDir(c.req.param("id"), c.req.param("signature"));
+    await rm(dir, { recursive: true, force: true });
+    return c.json({});
+  });
+
+  return app;
+}
