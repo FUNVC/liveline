@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Checkbox, Group, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Text } from "@mantine/core";
 import { IconMinus, IconPlayerPlay, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "./api";
@@ -72,7 +72,6 @@ export function Timeline({
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewWidth, setViewWidth] = useState(800);
   const [draft, setDraft] = useState<Timing[] | null>(null);
-  const [loop, setLoop] = useState(false);
   const [chorusDraft, setChorusDraft] = useState<[number, number] | null>(null);
 
   const timings = draft ?? confirmed;
@@ -144,10 +143,7 @@ export function Timeline({
     }
   }, [selection]);
 
-  const loopStart = loop && selectionSpan ? selectionSpan[0] : null;
-  const loopEnd = loop && selectionSpan ? selectionSpan[1] : null;
-
-  // 再生位置の線、再生中の追従スクロール、選択範囲のリピート
+  // 再生位置の線、再生中の追従スクロール
   useEffect(() => {
     let id = 0;
     const tick = () => {
@@ -160,16 +156,13 @@ export function Timeline({
           if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 40) {
             scroller.scrollLeft = Math.max(0, x - 40);
           }
-          if (loopStart !== null && loopEnd !== null && audio.currentTime * 1000 >= loopEnd) {
-            audio.currentTime = loopStart / 1000;
-          }
         }
       }
       id = requestAnimationFrame(tick);
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
-  }, [audioRef, zoom, loopStart, loopEnd]);
+  }, [audioRef, zoom]);
 
   // ←/→ で 0.1 秒、Shift を押しながらで 1 コマ（1/30 秒）移動する
   useEffect(() => {
@@ -282,7 +275,6 @@ export function Timeline({
         <ActionIcon variant="light" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>
           <IconPlus size={16} />
         </ActionIcon>
-        <Checkbox size="xs" label="選択範囲をリピート" checked={loop} onChange={(e) => setLoop(e.currentTarget.checked)} />
         <LaneToggles
           groups={groups}
           hidden={hidden}

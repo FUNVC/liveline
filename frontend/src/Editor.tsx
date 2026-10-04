@@ -38,6 +38,9 @@ export function Editor({
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [rate, setRate] = useState(1);
+  const [returnOnPause, setReturnOnPause] = useState(false);
+  // 再生を始めた位置。Space で一時停止したときの巻き戻し先
+  const playStartRef = useRef(0);
   const [tab, setTab] = useState<string | null>("lyrics");
   const [selection, setSelection] = useState<CharRange | null>(null);
   // 補正・確定の要確認から見本タップに飛ぶときの、打つフレーズ。タブを直接開いたときは使わない
@@ -76,10 +79,25 @@ export function Editor({
     commit(result.value);
   };
 
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const remember = () => {
+      playStartRef.current = audio.currentTime;
+    };
+    audio.addEventListener("play", remember);
+    return () => audio.removeEventListener("play", remember);
+  }, []);
+
   const togglePlay = () => {
     const audio = audioRef.current;
-    if (audio?.paused) audio.play();
-    else audio?.pause();
+    if (!audio) return;
+    if (audio.paused) {
+      audio.play();
+      return;
+    }
+    audio.pause();
+    if (returnOnPause) audio.currentTime = playStartRef.current;
   };
 
   const seekBy = (sec: number) => {
@@ -144,6 +162,8 @@ export function Editor({
         rate={rate}
         onRate={changeRate}
         onSeek={seekBy}
+        returnOnPause={returnOnPause}
+        onReturnOnPause={setReturnOnPause}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
         onUndo={() => step(undo)}
