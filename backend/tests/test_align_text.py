@@ -126,3 +126,30 @@ def test_打っていないブロックの頭は要確認に出る_打てば確�
 
     tapped = run(lyrics, {"0-0": 500, "1-0": 2500}, whisper)
     assert tapped.confidence["1-0"] == 1.0
+
+
+def refine_case(whisper_ms, onset_ms):
+    # 「あいう」を 1 語だけ。Whisper の単語は whisper_ms の範囲、特徴量では onset_ms から「あ・い・う」が出る
+    lyrics = lyrics_of(["あいう"])
+    frame = int(onset_ms / 20)
+    e = emission_with({frame: "a", frame + 5: "i", frame + 10: "u"}, frames=150)
+    whisper = [WhisperWord("あいう", whisper_ms[0], whisper_ms[1], 0.9)]
+    return lyrics, run(lyrics, {}, whisper, e)
+
+
+def test_長いWhisperの単語は強制アラインメントで開始を取り直し_離れていれば要確認に出る():
+    lyrics, result = refine_case((1000, 2000), 1700)  # Whisper の位置（1340）から 360ms 後
+    assert abs(start_of(result, lyrics, "0-0") - 1700) < 25
+    assert result.confidence["0-0"] < 0.5
+
+
+def test_取り直した位置が離れすぎていれば_Whisperの位置のまま要確認に出る():
+    lyrics, result = refine_case((1000, 2000), 2400)  # 1340 から 1060ms 後
+    assert start_of(result, lyrics, "0-0") == 1340
+    assert result.confidence["0-0"] < 0.5
+
+
+def test_短いWhisperの単語は取り直さない():
+    lyrics, result = refine_case((1000, 1300), 1700)
+    assert start_of(result, lyrics, "0-0") == 1340
+    assert result.confidence["0-0"] >= 0.8

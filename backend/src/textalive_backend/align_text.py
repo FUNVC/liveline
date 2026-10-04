@@ -33,6 +33,14 @@ from .align import (
     whisper_chars,
 )
 
+# Whisper の単語の開始は、長く伸ばす単語などで数百 ms 早く出る。対応が取れた単語は、その単語だけを Whisper の位置の近く
+# （REFINE_WINDOW_MS）で強制アラインメントして取り直し、Whisper の位置との差が REFINE_ACCEPT_MS の範囲にあるときだけ採る
+REFINE_WINDOW_MS = (-400, 1200)
+REFINE_ACCEPT_MS = (-200, 800)
+REFINE_MIN_WORD_MS = 600
+# 取り直した位置と Whisper の位置がこれ以上離れている単語は、どちらかが外れているので、信頼度を下げて要確認に出す
+DISAGREE_MS = 300
+DISAGREED = 0.4
 # 強制アラインメントの窓は、両端の既知の単語からこの分だけ内側に取る（単語の長さ分、前の単語の中を避ける）
 GUARD_MS = 150
 # 強制アラインメントの窓がこれより長いと、間奏や歌詞にない発声を含みやすく、数秒ずれることがある
@@ -201,6 +209,34 @@ def _place_runs(
 
 
 
+def _refine(
+    words: list[_Word],
+    whisper_starts: dict[int, float],
+    durations: dict[int, float],
+    emission: np.ndarray,
+    hop_ms: float,
+) -> tuple[dict[int, float], set[int]]:
+    """Whisper の位置で決めた開始を、強制アラインメントで取り直す。返すのは、採用した開始と、食い違った単語の集合。
+
+    Whisper の単語が短い（durations）ときは元の位置のほうが正確なので、取り直さない。
+    """
+    starts: dict[int, float] = {}
+    disagreed: set[int] = set()
+    for k, t in whisper_starts.items():
+        starts[k] = t
+        if durations[k] < REFINE_MIN_WORD_MS:
+            continue
+        at = forced.place(emission, hop_ms, [words[k].kana], t + REFINE_WINDOW_MS[0], t + REFINE_WINDOW_MS[1]).get(0)
+        if at is None:
+            continue
+        accepted = REFINE_ACCEPT_MS[0] <= at - t <= REFINE_ACCEPT_MS[1]
+        if accepted:
+            starts[k] = at
+        if not accepted or abs(at - t) > DISAGREE_MS:
+            disagreed.add(k)
+    return starts, disagreed
+
+
 def align_text(
     lyrics: dict,
     taps: dict[str, float],
@@ -213,10 +249,15 @@ def align_text(
     """candidate は文字ごとの [開始, 終了]。タイミングを決められない文字（歌でない行、記号だけの単語）は、直前の終わりに長さ 0 で置く。"""
     words, n_chars = _words(lyrics)
     wk, wt, wp = whisper_chars(whisper)
+    whisper_word_ms = [w.end_ms - w.start_ms for w in whisper for _ in kana(w.text)]  # 文字ごとに、その文字がある Whisper の単語の長さ
     vocal = _VocalTime(vocal_active)
 
     found = _match(words, taps, wk, wt, bias_ms) if words and wk else {}
     known = {k: wt[c] + bias_ms for k, c in found.items()}
+    disagreed: set[int] = set()
+    if emission is not None:
+        durations = {k: whisper_word_ms[c] for k, c in found.items()}
+        known, disagreed = _refine(words, known, durations, emission, hop_ms)
     tapped = {k for k, w in enumerate(words) if w.key in taps}
     known.update({k: float(taps[words[k].key]) for k in tapped})
 
@@ -252,7 +293,7 @@ def align_text(
         if k in tapped:
             conf = TAPPED
         elif k in found:
-            conf = 0.8 + 0.2 * wp[found[k]]
+            conf = DISAGREED if k in disagreed else 0.8 + 0.2 * wp[found[k]]
         elif k in placed:
             conf = FORCED
             if windows[k] > LONG_WINDOW_MS:
