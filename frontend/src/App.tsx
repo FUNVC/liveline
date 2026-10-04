@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import { api, type Project, type ProjectSummary } from "./shared/api";
 import { Editor } from "./editor/Editor";
 import { notifyError } from "./shared/notify";
+import { useRunningExports } from "./video/exportJobs";
 
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState<Project | null>(null);
+  const exporting = useRunningExports();
 
   useEffect(() => {
     api.listProjects().then(setProjects).catch(notifyError);
@@ -62,6 +64,12 @@ export function App() {
             </Text>
           </>
         )}
+        {exporting.map((job) => (
+          <Text key={job.projectId} size="xs" c="dimmed" ml="auto">
+            書き出し中: {job.projectName}
+            {job.progress && `（${job.progress.segment} / ${job.progress.segments} 区間）`}
+          </Text>
+        ))}
       </Group>
       <div style={{ flex: 1, minHeight: 0 }}>
         {project?.audio ? (

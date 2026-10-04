@@ -1,0 +1,63 @@
+// 書き出しの状態をプロジェクトごとに画面の外で持つ。Editor やタブが作り直されても書き出しは止まらず、
+// 書き出し先は開始したときのプロジェクトのまま
+import { useSyncExternalStore } from "react";
+import type { Project } from "../shared/api";
+import { notifyError } from "../shared/notify";
+import type { VideoSettings } from "../shared/presets";
+import { exportVideo, type ExportProgress } from "./exporter";
+import type { Scene } from "./scene";
+
+export type ExportJob = {
+  projectId: string;
+  projectName: string;
+  running: boolean;
+  progress: ExportProgress | null;
+  url: string | null;
+  controller: AbortController;
+};
+
+let jobs: ReadonlyMap<string, ExportJob> = new Map();
+const listeners = new Set<() => void>();
+
+function set(projectId: string, patch: Partial<ExportJob>) {
+  const next = new Map(jobs);
+  next.set(projectId, { ...jobs.get(projectId)!, ...patch });
+  jobs = next;
+  for (const listener of listeners) listener();
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+export function startExport(project: Project, scene: Scene, settings: VideoSettings) {
+  if (jobs.get(project.id)?.running) return;
+  const controller = new AbortController();
+  set(project.id, { projectId: project.id, projectName: project.name, running: true, progress: null, url: null, controller });
+  exportVideo({
+    project,
+    scene,
+    settings,
+    signal: controller.signal,
+    onProgress: (progress) => set(project.id, { progress }),
+  })
+    .then((url) => set(project.id, { url }))
+    .catch((e) => {
+      if (!(e instanceof DOMException && e.name === "AbortError")) notifyError(e);
+    })
+    .finally(() => set(project.id, { running: false }));
+}
+
+export function cancelExport(projectId: string) {
+  jobs.get(projectId)?.controller.abort();
+}
+
+export function useExportJob(projectId: string): ExportJob | undefined {
+  return useSyncExternalStore(subscribe, () => jobs.get(projectId));
+}
+
+export function useRunningExports(): ExportJob[] {
+  const all = useSyncExternalStore(subscribe, () => jobs);
+  return [...all.values()].filter((job) => job.running);
+}
