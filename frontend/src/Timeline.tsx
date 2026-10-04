@@ -6,13 +6,11 @@ import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type Ch
 import { formatTime } from "./format";
 import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Timing } from "./model";
 import { notifyError } from "./notify";
-import { loadPeaks, PEAK_BUCKET_MS } from "./peaks";
+import { loadPeaks } from "./peaks";
+import { CANVAS_H, drawWaveform } from "./waveform";
 
-const RULER_H = 18;
-const WAVE_H = 80;
 const CHORUS_H = 14;
 const ROW_H = 28;
-const CANVAS_H = RULER_H + WAVE_H;
 const ROWS = [
   { level: "phrase", top: CANVAS_H + CHORUS_H, color: "#cfe3ff" },
   { level: "word", top: CANVAS_H + CHORUS_H + ROW_H, color: "#d6f0d0" },
@@ -134,46 +132,9 @@ export function Timeline({
     [project.chorusSections, project.alignment],
   );
 
-  // 波形と目盛り。キャンバスは表示幅だけ持ち、スクロール位置に合わせて描き直す
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = viewWidth * dpr;
-    canvas.height = CANVAS_H * dpr;
-    ctx.scale(dpr, dpr);
-    ctx.fillStyle = "#1a1b1e";
-    ctx.fillRect(0, 0, viewWidth, CANVAS_H);
-
-    if (peaks) {
-      ctx.fillStyle = "#748ffc";
-      const mid = RULER_H + WAVE_H / 2;
-      for (let x = 0; x < viewWidth; x++) {
-        const from = Math.floor((scrollLeft + x) / pxPerMs / PEAK_BUCKET_MS);
-        const to = Math.max(from + 1, Math.floor((scrollLeft + x + 1) / pxPerMs / PEAK_BUCKET_MS));
-        let max = 0;
-        for (let i = from; i < to && i < peaks.length; i++) max = Math.max(max, peaks[i]);
-        const h = Math.max(1, max * WAVE_H);
-        ctx.fillRect(x, mid - h / 2, 1, h);
-      }
-    }
-
-    ctx.fillStyle = "#c1c2c5";
-    ctx.strokeStyle = "#5c5f66";
-    ctx.font = "10px sans-serif";
-    // 目盛りの文字が詰まらない間隔（秒）を選ぶ
-    const stepSec = [1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 60) ?? 60;
-    const firstSec = Math.floor(scrollLeft / zoom / stepSec) * stepSec;
-    for (let sec = firstSec; sec * zoom < scrollLeft + viewWidth; sec += stepSec) {
-      const x = sec * zoom - scrollLeft;
-      ctx.beginPath();
-      ctx.moveTo(x + 0.5, RULER_H - 5);
-      ctx.lineTo(x + 0.5, RULER_H);
-      ctx.stroke();
-      ctx.fillText(formatTime(sec * 1000), x + 3, 11);
-    }
-  }, [peaks, zoom, scrollLeft, viewWidth, pxPerMs]);
+    if (canvasRef.current) drawWaveform(canvasRef.current, peaks, zoom, scrollLeft, viewWidth);
+  }, [peaks, zoom, scrollLeft, viewWidth]);
 
   const selectionSpan = selection ? rangeSpan(timings, selection) : null;
   // 一覧などから選択が変わったとき、選択範囲が見える位置までスクロールする

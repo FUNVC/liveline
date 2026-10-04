@@ -7,6 +7,7 @@ import type { CharRange } from "./edit";
 import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "./history";
 import { LyricsPanel } from "./LyricsPanel";
+import { TapTimeline } from "./TapTimeline";
 import { Timeline } from "./Timeline";
 import { VideoPanel } from "./VideoPanel";
 import { TransportBar } from "./TransportBar";
@@ -75,7 +76,7 @@ export function Editor({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      // 見本タップのタブでは Space を単語の印に使う
+      // 見本タップのタブでは、Space も含めたキー操作をタブ側で扱う
       if (e.code === "Space" && tab !== "annotate" && target.tagName !== "BUTTON") {
         e.preventDefault();
         togglePlay();
@@ -114,6 +115,7 @@ export function Editor({
         onUndo={() => step(undo)}
         onRedo={() => step(redo)}
       />
+      {project.lyrics && !project.timings && <TapTimeline project={project} audioRef={audioRef} />}
       {ready && (
         <Timeline
           project={project}

@@ -8,7 +8,7 @@ import { applyAlignment, spans, tapTargets } from "./model";
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
 const LEAD_IN_SEC = 2;
 
-// AI 補正の入力にする、手による単語の開始の打ち込み。Space で単語の開始位置を打つ
+// AI 補正の入力にする、手による単語の開始の打ち込み。Enter で単語の開始位置を打つ
 export function Annotator({
   project,
   update,
@@ -58,22 +58,24 @@ export function Annotator({
     update({ taps: ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) } });
   };
 
-  // 入力欄にフォーカスがないときだけ、Space で次の単語に印を付ける
+  // 入力欄にフォーカスがないときだけ、Enter で次の単語に印を付ける
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const audio = audioRef.current;
       if (!audio) return;
+      // Space は押した直後の「起点から再生」ボタンなどにフォーカスがあっても再生・一時停止にする
       if (e.code === "Space") {
+        e.preventDefault();
+        if (audio.paused) audio.play();
+        else audio.pause();
+      } else if (e.code === "Enter") {
         e.preventDefault();
         if (next) setTap(next.key, audio.currentTime * 1000 - latencyMs);
       } else if (e.code === "Backspace") {
         e.preventDefault();
         const last = [...range].reverse().find((t) => taps[t.key] !== undefined);
         if (last) setTap(last.key, null);
-      } else if (e.code === "KeyP") {
-        if (audio.paused) audio.play();
-        else audio.pause();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -99,8 +101,8 @@ export function Annotator({
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
-        曲を聴きながら、単語の開始を打ちます。打った単語は AI 補正の基準点になります。<Kbd>Space</Kbd> 次の単語の開始に印 /{" "}
-        <Kbd>Backspace</Kbd> 直前の印を取り消す / <Kbd>P</Kbd> 再生・一時停止。打った数: {tapped} / {range.length}
+        曲を聴きながら、単語の開始を打ちます。打った単語は AI 補正の基準点になります。<Kbd>Enter</Kbd> 次の単語の開始に印 /{" "}
+        <Kbd>Backspace</Kbd> 直前の印を取り消す / <Kbd>Space</Kbd> 再生・一時停止。打った数: {tapped} / {range.length}
       </Text>
       <Group align="flex-end">
         <Select
