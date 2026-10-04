@@ -4,13 +4,13 @@ import { api, type Project } from "./api";
 import { CommitNumber } from "./CommitNumber";
 import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type CharRange } from "./edit";
 import { formatTime } from "./format";
-import { applyAlignment, mergeChorus, type Timing } from "./model";
+import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Timing } from "./model";
 import { notifyError } from "./notify";
 import { loadPeaks, PEAK_BUCKET_MS } from "./peaks";
 
 const RULER_H = 18;
 const WAVE_H = 80;
-const CHORUS_H = 10;
+const CHORUS_H = 14;
 const ROW_H = 28;
 const CANVAS_H = RULER_H + WAVE_H;
 const ROWS = [
@@ -23,6 +23,8 @@ const CANDIDATE_TOP = CANVAS_H + CHORUS_H + ROW_H * 3;
 const TOTAL_H = CANDIDATE_TOP + ROW_H;
 export const LOW_CONFIDENCE = 0.5;
 
+// サビの帯で、この距離(px)未満の動きはクリック（削除）として扱う
+const CLICK_PX = 3;
 // 端をつかんで伸縮できる幅(px)
 const EDGE_PX = 6;
 // この距離(px)以内なら隣の境界・再生位置に吸着する
@@ -69,6 +71,7 @@ export function Timeline({
   const [viewWidth, setViewWidth] = useState(800);
   const [draft, setDraft] = useState<Timing[] | null>(null);
   const [loop, setLoop] = useState(false);
+  const [chorusDraft, setChorusDraft] = useState<[number, number] | null>(null);
 
   const timings = draft ?? confirmed;
   const pxPerMs = zoom / 1000;
@@ -233,6 +236,34 @@ export function Timeline({
     audio.currentTime = Math.max(0, (e.clientX - left + scrollLeft) / zoom);
   };
 
+  // サビの帯: ドラッグで区間を足し、クリックでその区間を消す
+  const dragChorus = (e: MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    const left = e.currentTarget.getBoundingClientRect().left;
+    const toMs = (clientX: number) => Math.min(Math.max((clientX - left) / pxPerMs, 0), durationMs);
+    const startX = e.clientX;
+    const startMs = toMs(startX);
+    const range = (clientX: number): [number, number] => {
+      const ms = toMs(clientX);
+      return [Math.min(startMs, ms), Math.max(startMs, ms)];
+    };
+    const sections = project.chorusSections ?? [];
+    const onMove = (m: globalThis.MouseEvent) => setChorusDraft(range(m.clientX));
+    const onUp = (m: globalThis.MouseEvent) => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      setChorusDraft(null);
+      if (Math.abs(m.clientX - startX) < CLICK_PX) {
+        update({ chorusSections: removeChorusAt(sections, project.alignment, startMs) });
+      } else {
+        const [from, to] = range(m.clientX);
+        update({ chorusSections: addChorus(sections, project.alignment, from, to) });
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   const commit = (next: Timing[]) => update({ timings: { ...project.timings!, confirmed: next } });
 
   // ブロックのつかみ方（本体 / 左端 / 右端）で移動か伸縮かを決めてドラッグを始める
@@ -315,7 +346,7 @@ export function Timeline({
           </>
         )}
         <Text size="xs" c="dimmed" ml="auto">
-          ドラッグで移動 / 両端で伸縮 / Shift+クリックで範囲選択 / ←→ で移動（Shift でコマ送り）
+          ドラッグで移動 / 両端で伸縮 / Shift+クリックで範囲選択 / ←→ で移動（Shift でコマ送り） / ピンクの帯: ドラッグでサビを追加、クリックで削除
         </Text>
       </Group>
       <div
@@ -329,20 +360,38 @@ export function Timeline({
             onClick={seek}
             style={{ position: "sticky", left: 0, display: "block", width: viewWidth, height: CANVAS_H, cursor: "pointer" }}
           />
-          {chorus.map((c, i) => (
-            <div
-              key={i}
-              title="サビ"
-              style={{
-                position: "absolute",
-                top: CANVAS_H,
-                height: CHORUS_H,
-                left: c.startMs * pxPerMs,
-                width: (c.endMs - c.startMs) * pxPerMs,
-                background: "#e64980",
-              }}
-            />
-          ))}
+          <div
+            onMouseDown={dragChorus}
+            title="ドラッグでサビを追加 / サビをクリックで削除"
+            style={{ position: "absolute", top: CANVAS_H, height: CHORUS_H, left: 0, right: 0, cursor: "crosshair" }}
+          >
+            {chorus.map((c, i) => (
+              <div
+                key={i}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  height: CHORUS_H,
+                  left: c.startMs * pxPerMs,
+                  width: (c.endMs - c.startMs) * pxPerMs,
+                  background: "#e64980",
+                }}
+              />
+            ))}
+            {chorusDraft && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  height: CHORUS_H,
+                  left: chorusDraft[0] * pxPerMs,
+                  width: (chorusDraft[1] - chorusDraft[0]) * pxPerMs,
+                  background: "#e64980",
+                  opacity: 0.5,
+                }}
+              />
+            )}
+          </div>
           {blocks.map((b) => {
             const [start, end] = rangeSpan(timings, b.range);
             if (end < visibleFrom || start > visibleTo) return null;

@@ -117,6 +117,20 @@ export function applyAlignment(a: Alignment, ms: number): number {
   return Math.round(ms * a.scale + a.offsetMs);
 }
 
+// 画面（ローカル時刻）で付けたサビ区間を、保存する TextAlive 時刻に戻して足す
+export function addChorus(sections: ChorusSection[], a: Alignment, startMs: number, endMs: number): ChorusSection[] {
+  const back = (ms: number) => Math.round((ms - a.offsetMs) / a.scale);
+  return [...sections, { startMs: back(startMs), endMs: back(endMs) }];
+}
+
+// ローカル時刻 ms を含む、画面上のひとまとまりのサビ（重なった区間を 1 つにしたもの）を消す
+export function removeChorusAt(sections: ChorusSection[], a: Alignment, ms: number): ChorusSection[] {
+  const local = sections.map((s) => ({ s, startMs: applyAlignment(a, s.startMs), endMs: applyAlignment(a, s.endMs) }));
+  const block = mergeChorus(local).find((c) => ms >= c.startMs && ms < c.endMs);
+  if (!block) return sections;
+  return local.filter((l) => !(l.startMs < block.endMs && l.endMs > block.startMs)).map((l) => l.s);
+}
+
 // 整列を from から to に変えたとき、手で直した値も含めて同じだけ動かす
 export function retarget(timings: Timing[], from: Alignment, to: Alignment): Timing[] {
   const move = (ms: number) => Math.round(((ms - from.offsetMs) / from.scale) * to.scale + to.offsetMs);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets } from "./model";
+import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt } from "./model";
 
 const ch = (char: string, startTime: number, endTime: number) => ({ char, startTime, endTime });
 
@@ -106,5 +106,24 @@ describe("tapTargets", () => {
       ],
     };
     expect(tapTargets(lyrics).map((t) => t.key)).toEqual(["1-0", "1-2"]);
+  });
+});
+
+describe("サビ区間の追加と削除", () => {
+  it("ローカル時刻で付けた区間を、整列の分だけ戻して保存する", () => {
+    const a = { offsetMs: 1000, scale: 2 };
+    const [added] = addChorus([], a, 3000, 5000);
+    expect(added).toEqual({ startMs: 1000, endMs: 2000 });
+    expect(applyAlignment(a, added.startMs)).toBe(3000);
+  });
+
+  it("画面上でつながっているサビは、まとめて消える。ほかのサビは残る", () => {
+    const sections = [
+      { startMs: 5000, endMs: 9000 },
+      { startMs: 8930, endMs: 12000 },
+      { startMs: 20000, endMs: 25000 },
+    ];
+    expect(removeChorusAt(sections, IDENTITY, 6000)).toEqual([{ startMs: 20000, endMs: 25000 }]);
+    expect(removeChorusAt(sections, IDENTITY, 15000)).toEqual(sections);
   });
 });
