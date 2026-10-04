@@ -44,6 +44,7 @@ export function LyricsPanel({
       update({
         textalive: entry,
         lyrics,
+        lyricsSource: "textalive",
         timings: { original, confirmed: original },
         ai: undefined,
         alignment: IDENTITY,

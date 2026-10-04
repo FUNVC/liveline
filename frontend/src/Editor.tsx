@@ -12,7 +12,7 @@ import { VideoPanel } from "./VideoPanel";
 import { TransportBar } from "./TransportBar";
 import { useAlignJob } from "./useAlignJob";
 
-// Undo / Redo の対象。正解付け（groundTruth）や音源情報は含めない
+// Undo / Redo の対象。打ったタイミング（taps）や音源情報は含めない
 const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections", "ai"] as const;
 type Snapshot = Pick<Project, (typeof EDITABLE)[number]>;
 

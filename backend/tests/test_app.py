@@ -129,3 +129,16 @@ def test_signatureの形式が不正なら404(client):
     project = client.post("/api/projects", json={"name": "曲"}).json()
     assert client.get(f"/api/projects/{project['id']}/exports/../x").status_code == 404
     assert client.get(f"/api/projects/{project['id']}/exports/notahash").status_code == 404
+
+
+def test_v1のプロジェクトはgroundTruthがtapsに移り歌詞の出どころが付く(client):
+    project = client.post("/api/projects", json={"name": "t"}).json()
+    old = {**project, "schemaVersion": 1, "lyrics": {"phrases": []}, "groundTruth": {"0-0": 1200}}
+    storage.write_project(project["id"], old)
+
+    loaded = client.get(f"/api/projects/{project['id']}").json()
+
+    assert loaded["taps"] == {"0-0": 1200}
+    assert "groundTruth" not in loaded
+    assert loaded["lyricsSource"] == "textalive"
+    assert loaded["schemaVersion"] == 2

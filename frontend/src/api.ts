@@ -31,16 +31,18 @@ export type Project = {
   // TextAlive の原本（exportJsonDataEntry() の出力）
   textalive?: TextAliveEntry;
   lyrics?: Lyrics;
+  lyricsSource?: "textalive" | "text";
   // 歌詞の文字順（句読点・空白を含む）のタイミング。original は変更しない。confirmed は編集・出力に使う
   // candidate は AI の提案。確定値と違う単語だけが候補として表示され、採用すると confirmed に入る
-  timings?: { original: Timing[]; confirmed: Timing[]; candidate?: Timing[] };
+  // original は TextAlive から取り込んだ歌詞にだけある
+  timings?: { original?: Timing[]; confirmed: Timing[]; candidate?: Timing[] };
   // AI 補正の結果のうち、候補以外。confidence のキーは "フレーズ番号-単語番号"
   ai?: AiInfo;
   video?: VideoSettings;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
-  // 手で付けた単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"。AI 精度の評価用
-  groundTruth?: Record<string, number>;
+  // 手で打った単語の開始時刻（ローカル音源のミリ秒）。キーは "フレーズ番号-単語番号"。AI 補正の入力と精度の評価に使う
+  taps?: Record<string, number>;
 };
 
 export type ProjectSummary = { id: string; name: string };

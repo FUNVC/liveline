@@ -24,15 +24,15 @@ export function Annotator({
   const [to, setTo] = useState(0);
 
   const { lyrics, timings, alignment } = project;
-  const phrases = useMemo(() => spans(lyrics!, timings!.original), [lyrics, timings]);
-  const marks = project.groundTruth ?? {};
+  const phrases = useMemo(() => spans(lyrics!, timings!.original!), [lyrics, timings]);
+  const marks = project.taps ?? {};
 
   const range = phrases.slice(from, to + 1).flatMap((p) => p.words);
   const next = range.find((w) => marks[w.key] === undefined);
 
   const setMark = (key: string, ms: number | null) => {
     const { [key]: _, ...rest } = marks;
-    update({ groundTruth: ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) } });
+    update({ taps: ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) } });
   };
 
   // 入力欄にフォーカスがないときだけ、Space で次の単語に印を付ける

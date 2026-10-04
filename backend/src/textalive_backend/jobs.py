@@ -88,6 +88,8 @@ def run(job: Job, bias_ms: int) -> None:
         project = storage.read_project(job.project_id)
         if not project.get("audio") or not project.get("lyrics") or not project.get("timings"):
             raise RuntimeError("音源と歌詞を取り込んでから実行してください")
+        if "original" not in project["timings"]:
+            raise RuntimeError("TextAlive の原本がない歌詞の AI 補正には対応していません")
         audio = storage.project_dir(job.project_id) / project["audio"]["path"]
         cache = storage.cache_dir(project["audio"]["sha256"])
         cache.mkdir(parents=True, exist_ok=True)

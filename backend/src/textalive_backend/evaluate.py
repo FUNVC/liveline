@@ -1,4 +1,4 @@
-"""AI 補正の精度を、手で付けた正解（groundTruth）と比べる。
+"""AI 補正の精度を、手で打ったタイミング（taps）と比べる。
 
 使い方: uv run python -m textalive_backend.evaluate <プロジェクト id> [bias_ms]
 """
@@ -28,7 +28,7 @@ def main() -> None:
         sys.exit(f"{job.status}: {job.error}")
     result = job.result
     project = storage.read_project(project_id)
-    truth = project["groundTruth"]
+    truth = project["taps"]
     starts = word_start_index(project["lyrics"])
     errors = np.array([result["candidate"][starts[k]][0] - ms for k, ms in truth.items()])
     absolute = np.abs(errors)

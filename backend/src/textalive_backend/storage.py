@@ -14,7 +14,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path.cwd() / "workspace"))
 
@@ -37,11 +37,23 @@ def project_dir(project_id: str) -> Path:
     return projects_dir() / project_id
 
 
+def _migrate(data: dict) -> dict:
+    # v1 の groundTruth（評価用の手打ち）は、v2 では AI 補正の入力と共通の taps になる。
+    # v1 の歌詞はすべて TextAlive からの取り込み
+    if data.get("schemaVersion", 1) < 2:
+        if "groundTruth" in data:
+            data["taps"] = data.pop("groundTruth")
+        if "lyrics" in data:
+            data["lyricsSource"] = "textalive"
+        data["schemaVersion"] = 2
+    return data
+
+
 def read_project(project_id: str) -> dict:
     path = project_dir(project_id) / "project.json"
     if not path.exists():
         raise KeyError(project_id)
-    return json.loads(path.read_text(encoding="utf-8"))
+    return _migrate(json.loads(path.read_text(encoding="utf-8")))
 
 
 def write_project(project_id: str, data: dict) -> None:
@@ -71,7 +83,7 @@ def list_projects() -> list[dict]:
         return []
     projects = []
     for path in projects_dir().glob("*/project.json"):
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _migrate(json.loads(path.read_text(encoding="utf-8")))
         projects.append({"id": data["id"], "name": data["name"]})
     return sorted(projects, key=lambda p: p["name"])
 
