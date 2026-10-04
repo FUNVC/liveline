@@ -22,7 +22,7 @@ tasks:
     desc: Demucs と MMS のモデルを取得する。取得後の歌声の確認はネットワークなしで動く
     dir: backend
     cmds:
-      - uv run python -m textalive_backend.ml prefetch
+      - uv run python -m textalive_backend.analysis.ml prefetch
 
   check:
     desc: テスト、型チェック、lint をまとめて実行する

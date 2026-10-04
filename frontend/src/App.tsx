@@ -1,8 +1,8 @@
 import { Button, FileButton, Group, Select, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
-import { api, type Project, type ProjectSummary } from "./api";
-import { Editor } from "./Editor";
-import { notifyError } from "./notify";
+import { api, type Project, type ProjectSummary } from "./shared/api";
+import { Editor } from "./editor/Editor";
+import { notifyError } from "./shared/notify";
 
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);

@@ -15,7 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import check, storage
+from . import storage
+from .analysis import check
 
 
 class Cancelled(Exception):
@@ -81,7 +82,7 @@ def run(job: Job, taps: dict[str, float]) -> None:
         cache.mkdir(parents=True, exist_ok=True)
         log = cache / "log.txt"
         vocals, mms, vocal = cache / "vocals.wav", cache / "mms.npz", cache / "vocal.json"
-        ml = [sys.executable, "-m", "textalive_backend.ml"]
+        ml = [sys.executable, "-m", "textalive_backend.analysis.ml"]
 
         if not vocals.exists():
             job.stage = "ボーカルを分離中"
