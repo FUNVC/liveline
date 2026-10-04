@@ -70,12 +70,8 @@ export function Annotator({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const audio = audioRef.current;
       if (!audio) return;
-      // Space は押した直後の「起点から再生」ボタンなどにフォーカスがあっても再生・一時停止にする
-      if (e.code === "Space") {
-        e.preventDefault();
-        if (audio.paused) audio.play();
-        else audio.pause();
-      } else if (e.code === "Enter") {
+      // 再生・一時停止（Space）は Editor で扱う
+      if (e.code === "Enter") {
         e.preventDefault();
         if (next) setTap(next.key, audio.currentTime * 1000 - latencyMs);
       } else if (e.code === "Backspace") {

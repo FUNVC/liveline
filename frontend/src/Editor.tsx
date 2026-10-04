@@ -11,6 +11,7 @@ import { TapTimeline } from "./TapTimeline";
 import { Timeline } from "./Timeline";
 import { VideoPanel } from "./VideoPanel";
 import { TransportBar } from "./TransportBar";
+import { seekTarget, transportAction } from "./shortcuts";
 import { useAlignJob } from "./useAlignJob";
 
 // Undo / Redo の対象。打ったタイミング（taps）や音源情報は含めない
@@ -70,18 +71,34 @@ export function Editor({
     else audio?.pause();
   };
 
+  const seekBy = (sec: number) => {
+    const audio = audioRef.current;
+    if (audio) audio.currentTime = seekTarget(audio.currentTime, sec, project.audio!.durationMs / 1000);
+  };
+
+  const changeRate = (next: number) => {
+    setRate(next);
+    if (audioRef.current) audioRef.current.playbackRate = next;
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      // 見本タップのタブでは、Space も含めたキー操作をタブ側で扱う
-      if (e.code === "Space" && tab !== "annotate" && target.tagName !== "BUTTON") {
+      // Space は、押した直後のボタンにフォーカスが残っていても、再生・一時停止にする
+      if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         step(e.shiftKey ? redo : undo);
+        return;
       }
+      const action = transportAction(e);
+      if (action?.type === "seek") seekBy(action.sec);
+      else if (action?.type === "rate") changeRate(action.rate);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -104,10 +121,8 @@ export function Editor({
         audioRef={audioRef}
         durationMs={project.audio!.durationMs}
         rate={rate}
-        onRate={(r) => {
-          setRate(r);
-          if (audioRef.current) audioRef.current.playbackRate = r;
-        }}
+        onRate={changeRate}
+        onSeek={seekBy}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
         onUndo={() => step(undo)}

@@ -1,15 +1,18 @@
-import { ActionIcon, Group, SegmentedControl, Text, Tooltip } from "@mantine/core";
+import { Button, Group, Kbd, SegmentedControl, Text } from "@mantine/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { formatTime } from "./format";
+import { RATE_KEYS, RATES, SEEKS } from "./shortcuts";
 
-export const RATES = [0.5, 0.75, 1];
+// 割り当てのあるボタンには、キーを Kbd で添える。割り当ては shortcuts.ts で決める
+const Key = ({ children }: { children: string }) => <Kbd size="xs">{children}</Kbd>;
 
-// 再生・一時停止、現在時刻、速度、Undo / Redo。常に画面上部に出す
+// 再生・一時停止、現在時刻、前後への移動、速度、Undo / Redo。常に画面上部に出す
 export function TransportBar({
   audioRef,
   durationMs,
   rate,
   onRate,
+  onSeek,
   canUndo,
   canRedo,
   onUndo,
@@ -19,6 +22,7 @@ export function TransportBar({
   durationMs: number;
   rate: number;
   onRate: (rate: number) => void;
+  onSeek: (sec: number) => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -55,31 +59,39 @@ export function TransportBar({
 
   return (
     <Group gap="md" px="md" py={6}>
-      <Tooltip label="再生・一時停止（Space）">
-        <ActionIcon variant="filled" size="lg" onClick={toggle}>
-          {playing ? "⏸" : "▶"}
-        </ActionIcon>
-      </Tooltip>
+      <Button size="sm" leftSection={playing ? "⏸" : "▶"} rightSection={<Key>Space</Key>} onClick={toggle}>
+        {playing ? "一時停止" : "再生"}
+      </Button>
       <Text ff="monospace" size="lg">
         <span ref={timeRef}>0:00.00</span> / {formatTime(durationMs)}
       </Text>
+      <Group gap={4}>
+        {SEEKS.map(({ key, sec }) => (
+          <Button key={key} size="compact-sm" variant="default" rightSection={<Key>{key.toUpperCase()}</Key>} onClick={() => onSeek(sec)}>
+            {sec < 0 ? `◀ ${-sec} 秒` : `${sec} 秒 ▶`}
+          </Button>
+        ))}
+      </Group>
       <SegmentedControl
         size="xs"
-        data={RATES.map((r) => ({ value: String(r), label: `${r}x` }))}
+        data={RATES.map((r, i) => ({
+          value: String(r),
+          label: (
+            <Group gap={6} wrap="nowrap" justify="center">
+              {r}x <Key>{RATE_KEYS[i]}</Key>
+            </Group>
+          ),
+        }))}
         value={String(rate)}
         onChange={(v) => onRate(Number(v))}
       />
       <Group gap={4} ml="auto">
-        <Tooltip label="元に戻す（Cmd+Z）">
-          <ActionIcon variant="light" disabled={!canUndo} onClick={onUndo}>
-            ↶
-          </ActionIcon>
-        </Tooltip>
-        <Tooltip label="やり直す（Shift+Cmd+Z）">
-          <ActionIcon variant="light" disabled={!canRedo} onClick={onRedo}>
-            ↷
-          </ActionIcon>
-        </Tooltip>
+        <Button size="compact-sm" variant="light" leftSection="↶" rightSection={<Key>⌘Z</Key>} disabled={!canUndo} onClick={onUndo}>
+          元に戻す
+        </Button>
+        <Button size="compact-sm" variant="light" leftSection="↷" rightSection={<Key>⇧⌘Z</Key>} disabled={!canRedo} onClick={onRedo}>
+          やり直す
+        </Button>
       </Group>
     </Group>
   );
