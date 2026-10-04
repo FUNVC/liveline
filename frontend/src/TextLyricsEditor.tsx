@@ -49,7 +49,7 @@ export function TextLyricsEditor({
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
-        単語の区切りは「{SEPARATOR}」を消すと結合、入れると分割します（区切り以外の文字は直せません）。読みは、自動の読みが違う単語だけ
+        「頭」は空行のあとの行（ブロックの頭）で、取り込み時に空行から付きます。単語の区切りは「{SEPARATOR}」を消すと結合、入れると分割します（区切り以外の文字は直せません）。読みは、自動の読みが違う単語だけ
         ひらがなで入力します。区切りを直したフレーズは、打ったタイミングが消えます。
       </Text>
       {lyrics.phrases.map((phrase, pi) => (
@@ -60,6 +60,13 @@ export function TextLyricsEditor({
               checked={phrase.sung}
               title="歌でない行はチェックを外す"
               onChange={(e) => update(withPhrase(pi, { sung: e.currentTarget.checked }))}
+            />
+            <Checkbox
+              size="xs"
+              label="頭"
+              checked={phrase.blockStart ?? false}
+              title="ブロックの頭（Aメロ・サビの頭など、空行のあとの行）。見本タップで打つ目安になる"
+              onChange={(e) => update(withPhrase(pi, { blockStart: e.currentTarget.checked }))}
             />
             <TextInput
               size="xs"

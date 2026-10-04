@@ -114,3 +114,15 @@ def test_対応のない単語の連なりは強制アラインメントで決�
 
     assert abs(start_of(result, lyrics, "0-1") - 440) < 1
     assert result.confidence["0-1"] < 1.0
+
+
+def test_打っていないブロックの頭は要確認に出る_打てば確定値():
+    lyrics = lyrics_of(["あした", "きみと"], ["なつの", "ひかり"])
+    lyrics["phrases"][1]["blockStart"] = True
+    whisper = [WhisperWord(w, 1000 * i + 500 - BIAS, 1000 * i + 900 - BIAS, 1.0) for i, w in enumerate(["あした", "きみと", "なつの", "ひかり"])]
+
+    untapped = run(lyrics, {"0-0": 500}, whisper)
+    assert untapped.confidence["1-0"] < 0.5 < untapped.confidence["1-1"]
+
+    tapped = run(lyrics, {"0-0": 500, "1-0": 2500}, whisper)
+    assert tapped.confidence["1-0"] == 1.0

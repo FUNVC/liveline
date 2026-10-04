@@ -1,9 +1,9 @@
-import { ActionIcon, Button, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Badge, Button, Checkbox, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Project } from "./api";
 import { rangeSpan, units } from "./edit";
 import { formatTime } from "./format";
-import { applyAlignment, spans, tapTargets } from "./model";
+import { applyAlignment, blockHeads, spans, tapTargets } from "./model";
 
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
 const LEAD_IN_SEC = 2;
@@ -23,6 +23,7 @@ export function Annotator({
   initialPhrase: number | null;
 }) {
   const [latencyMs, setLatencyMs] = useState(0);
+  const [headsOnly, setHeadsOnly] = useState(false);
 
   const { lyrics, timings, alignment } = project;
   const taps = project.taps ?? {};
@@ -50,7 +51,11 @@ export function Annotator({
   const initial = Math.max(phrases.findIndex((p) => p.pi === initialPhrase), 0);
   const [from, setFrom] = useState(initial);
   const [to, setTo] = useState(initial);
-  const range = targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
+  const heads = useMemo(() => blockHeads(lyrics!), [lyrics]);
+  const range = headsOnly
+    ? targets.filter((t) => heads.has(t.key))
+    : targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
+  const untappedHeads = [...heads].filter((k) => taps[k] === undefined).length;
   const next = range.find((t) => taps[t.key] === undefined);
 
   const setTap = (key: string, ms: number | null) => {
@@ -104,11 +109,26 @@ export function Annotator({
         曲を聴きながら、単語の開始を打ちます。打った単語は AI 補正の基準点になります。<Kbd>Enter</Kbd> 次の単語の開始に印 /{" "}
         <Kbd>Backspace</Kbd> 直前の印を取り消す / <Kbd>Space</Kbd> 再生・一時停止。打った数: {tapped} / {range.length}
       </Text>
+      {heads.size > 0 && (
+        <Group>
+          <Text size="sm">
+            ブロックの頭（空行のあとの行の最初の単語）: {heads.size - untappedHeads} / {heads.size} 打った。
+            前に間奏があることが多く、打つと AI 補正の精度が上がります（打っていないと要確認に出ます）。
+          </Text>
+          <Checkbox
+            size="xs"
+            label="ブロックの頭だけを打つ"
+            checked={headsOnly}
+            onChange={(e) => setHeadsOnly(e.currentTarget.checked)}
+          />
+        </Group>
+      )}
       <Group align="flex-end">
         <Select
           size="xs"
           w={320}
           label="起点（開始フレーズ）"
+          disabled={headsOnly}
           data={options}
           value={String(from)}
           allowDeselect={false}
@@ -123,6 +143,7 @@ export function Annotator({
           size="xs"
           w={320}
           label="終了フレーズ"
+          disabled={headsOnly}
           data={options.filter((_, i) => i >= from)}
           value={String(to)}
           allowDeselect={false}
@@ -158,7 +179,14 @@ export function Annotator({
             const expected = expectedMs(t.key);
             return (
               <Table.Tr key={t.key} bg={t === next ? "var(--mantine-color-yellow-light)" : undefined}>
-                <Table.Td>{t.text}</Table.Td>
+                <Table.Td>
+                  {t.text}
+                  {heads.has(t.key) && (
+                    <Badge size="xs" color="grape" ml={6}>
+                      頭
+                    </Badge>
+                  )}
+                </Table.Td>
                 {original && <Table.Td ff="monospace">{formatTime(originalMs(t.key)!)}</Table.Td>}
                 <Table.Td>
                   <NumberInput

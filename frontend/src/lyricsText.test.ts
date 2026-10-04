@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fromPhrases, marked, reflow } from "./lyricsText";
 
-const words = (...texts: string[]) => fromPhrases([texts]).phrases[0].words;
+const words = (...texts: string[]) => fromPhrases([{ words: texts, blockStart: true }]).phrases[0].words;
 
 describe("reflow", () => {
   it("区切りを外すと単語が結合し、足すと分割する", () => {
@@ -32,5 +32,15 @@ describe("reflow", () => {
   it("marked と reflow で往復できる", () => {
     const base = words("未来", "へ");
     expect(reflow(base, marked(base))).toEqual(base);
+  });
+});
+
+describe("fromPhrases", () => {
+  it("ブロックの頭の印を引き継ぐ", () => {
+    const lyrics = fromPhrases([
+      { words: ["あ"], blockStart: true },
+      { words: ["い"], blockStart: false },
+    ]);
+    expect(lyrics.phrases.map((p) => p.blockStart)).toEqual([true, false]);
   });
 });

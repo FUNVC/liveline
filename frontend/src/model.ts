@@ -7,6 +7,8 @@ export type Lyrics = {
   phrases: {
     // 歌でない行（クレジットなど）は AI 補正と書き出しの対象から外す
     sung: boolean;
+    // 空行のあとの行（と最初の行）。サビやBメロの頭など、前に間奏があることが多く、時刻がずれやすい
+    blockStart?: boolean;
     // reading（ひらがな）は、自動で付く読みを上書きする。Whisper との対応づけに使う
     words: { chars: string[]; reading?: string }[];
   }[];
@@ -111,6 +113,18 @@ export function tapTargets(lyrics: Lyrics): TapTarget[] {
         })
       : [],
   );
+}
+
+// ブロックの頭（blockStart の行の、打つ対象の最初の単語）のキー
+export function blockHeads(lyrics: Lyrics): Set<string> {
+  const heads = new Set<string>();
+  const seen = new Set<number>();
+  for (const t of tapTargets(lyrics)) {
+    if (seen.has(t.phrase)) continue;
+    seen.add(t.phrase);
+    if (lyrics.phrases[t.phrase].blockStart) heads.add(t.key);
+  }
+  return heads;
 }
 
 export function applyAlignment(a: Alignment, ms: number): number {

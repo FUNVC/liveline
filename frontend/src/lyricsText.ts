@@ -4,8 +4,14 @@ type Word = Lyrics["phrases"][number]["words"][number];
 
 export const SEPARATOR = "|";
 
-export function fromPhrases(phrases: string[][]): Lyrics {
-  return { phrases: phrases.map((words) => ({ sung: true, words: words.map((w) => ({ chars: [...w] })) })) };
+export function fromPhrases(phrases: { words: string[]; blockStart: boolean }[]): Lyrics {
+  return {
+    phrases: phrases.map(({ words, blockStart }) => ({
+      sung: true,
+      blockStart,
+      words: words.map((w) => ({ chars: [...w] })),
+    })),
+  };
 }
 
 export const marked = (words: Word[]): string => words.map((w) => w.chars.join("")).join(SEPARATOR);

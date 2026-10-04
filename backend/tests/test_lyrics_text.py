@@ -2,7 +2,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from textalive_backend.app import app
-from textalive_backend.lyrics_text import split_phrases
+from textalive_backend.lyrics_text import split_phrases as split_blocks
+
+
+def split_phrases(text):
+    return [p["words"] for p in split_blocks(text)]
 
 
 def test_行がフレーズになり空行と前後の空白は捨てる():
@@ -32,3 +36,8 @@ def test_APIは読みを返す():
 @pytest.mark.parametrize("text", ["", "\n\n"])
 def test_APIは空のテキストでフレーズを返さない(text):
     assert TestClient(app).post("/api/lyrics/split", json={"text": text}).json() == {"phrases": []}
+
+
+def test_空行のあとと最初のフレーズがブロックの頭になる():
+    phrases = split_blocks("一行目\n二行目\n\n\n三行目\n\n四行目")
+    assert [p["blockStart"] for p in phrases] == [True, False, True, True]

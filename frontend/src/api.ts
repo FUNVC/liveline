@@ -45,6 +45,8 @@ export type Project = {
   taps?: Record<string, number>;
 };
 
+export type SplitPhrase = { words: string[]; blockStart: boolean };
+
 export type ProjectSummary = { id: string; name: string };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -64,7 +66,7 @@ export const api = {
   createProject: (name: string) => request<Project>("/api/projects", json("POST", { name })),
   textaliveToken: () => request<{ token: string }>("/api/textalive-token").then((r) => r.token),
   splitLyrics: (text: string) =>
-    request<{ phrases: string[][] }>("/api/lyrics/split", json("POST", { text })).then((r) => r.phrases),
+    request<{ phrases: SplitPhrase[] }>("/api/lyrics/split", json("POST", { text })).then((r) => r.phrases),
   lyricsReadings: (words: string[]) =>
     request<{ readings: string[] }>("/api/lyrics/readings", json("POST", { words })).then((r) => r.readings),
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),

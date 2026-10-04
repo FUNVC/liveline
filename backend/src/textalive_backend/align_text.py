@@ -43,6 +43,8 @@ MAX_WORD_MS = 4000
 MORA_MS = 200
 # 打った時刻の信頼度。確定値として扱う
 TAPPED = 1.0
+# ブロックの頭（空行のあと）は前に間奏などがあることが多く、時刻がずれやすい。打っていなければ、必ず要確認に出る値まで下げる
+BLOCK_HEAD_FACTOR = 0.45
 # 強制アラインメントだけで決めた単語、配分だけで決めた単語の信頼度
 FORCED = 0.55
 INTERPOLATED = 0.3
@@ -56,6 +58,7 @@ class _Word:
     chars: list[str]
     kana: str
     first: int  # 文字番号（歌詞全体の通し）
+    block_head: bool  # 空行のあとのフレーズの、最初の単語
 
 
 def _mora(reading: str) -> int:
@@ -67,11 +70,13 @@ def _words(lyrics: dict) -> tuple[list[_Word], int]:
     """歌の行の、読みがある単語と、歌詞全体の文字数。"""
     words, index = [], 0
     for pi, phrase in enumerate(lyrics["phrases"]):
+        head_pending = phrase.get("blockStart", False)
         for wi, w in enumerate(phrase["words"]):
             n = len(w["chars"])
             reading = w.get("reading") or kana("".join(w["chars"]))
             if phrase["sung"] and n and reading:
-                words.append(_Word(f"{pi}-{wi}", w["chars"], reading, index))
+                words.append(_Word(f"{pi}-{wi}", w["chars"], reading, index, head_pending))
+                head_pending = False
             index += n
     return words, index
 
@@ -259,6 +264,8 @@ def align_text(
             conf *= 0.6  # 近くに打った単語や対応語がない
         if vocal_active is not None and _vocal_ratio(vocal_active, s) < VOCAL_MIN_RATIO:
             conf *= 0.6  # 歌声が出ていない位置
+        if k not in tapped and w.block_head:
+            conf *= BLOCK_HEAD_FACTOR
         if k not in tapped and ("ー" in text or text.isascii() and any(c.isalpha() for c in text)):
             conf *= 0.7  # 長音・英語は聞き取りがぶれやすい
         confidence[w.key] = round(conf, 3)
