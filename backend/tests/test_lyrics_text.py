@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from textalive_backend.app import app
+from textalive_backend.lyrics_text import reading
 from textalive_backend.lyrics_text import split_phrases as split_blocks
 
 
@@ -41,3 +42,12 @@ def test_APIは空のテキストでフレーズを返さない(text):
 def test_空行のあとと最初のフレーズがブロックの頭になる():
     phrases = split_blocks("一行目\n二行目\n\n\n三行目\n\n四行目")
     assert [p["blockStart"] for p in phrases] == [True, False, True, True]
+
+
+def test_漢字を含む単語は文脈を見た読みになり_かなと英字と記号は変わらない():
+    assert reading("愛して") == "あいして"
+    assert reading("君") == "きみ"
+    assert reading("きょう") == "きょう"
+    assert reading("Wishing ") == "Wishing"
+    assert reading("!") == ""
+    assert reading("世界　") == "せかい"

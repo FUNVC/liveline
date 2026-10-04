@@ -32,6 +32,7 @@ from .align import (
     needleman_wunsch,
     whisper_chars,
 )
+from .lyrics_text import reading as auto_reading
 
 # Whisper の単語の開始は、長く伸ばす単語などで数百 ms 早く出る。対応が取れた単語は、その単語だけを Whisper の位置の近く
 # （REFINE_WINDOW_MS）で強制アラインメントして取り直し、Whisper の位置との差が REFINE_ACCEPT_MS の範囲にあるときだけ採る
@@ -81,7 +82,7 @@ def _words(lyrics: dict) -> tuple[list[_Word], int]:
         head_pending = phrase.get("blockStart", False)
         for wi, w in enumerate(phrase["words"]):
             n = len(w["chars"])
-            reading = w.get("reading") or kana("".join(w["chars"]))
+            reading = w.get("reading") or auto_reading("".join(w["chars"]))
             if phrase["sung"] and n and reading:
                 words.append(_Word(f"{pi}-{wi}", w["chars"], reading, index, head_pending))
                 head_pending = False

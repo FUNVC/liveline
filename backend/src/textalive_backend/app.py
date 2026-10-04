@@ -8,7 +8,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import exports, jobs, lyrics_text, storage
-from .align import kana
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -41,7 +40,7 @@ def split_lyrics(body: LyricsText):
 @app.post("/api/lyrics/readings")
 def readings(body: Words):
     # Whisper との対応づけに使う読み。単語ごとの上書きがないときの値を、画面に見せるために返す
-    return {"readings": [kana(w) for w in body.words]}
+    return {"readings": [lyrics_text.reading(w) for w in body.words]}
 
 
 @app.get("/api/textalive-token")
