@@ -7,3 +7,4 @@ __pycache__/
 workspace/
 .env
 assets/
+playback-lab/media/

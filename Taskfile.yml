@@ -30,6 +30,7 @@ tasks:
       - cd backend/ai && uv run pytest -q && uv run ruff check src tests
       - cd backend/server && nr test && nr typecheck
       - cd frontend && nr test && nr typecheck
+      - cd playback-lab && nr test && nr typecheck
 
   dev:
     desc: server、ai、Vite dev server を同時に起動する（Vite は http://localhost:5173）
@@ -72,3 +73,21 @@ tasks:
     dir: backend/ai
     cmds:
       - uv run uvicorn textalive_backend.app:app --port 8001
+
+  lab:media:
+    desc: 同期の検証用素材（音源・リリック映像・モーション映像 3 解像度）を playback-lab/media/ に作る
+    dir: playback-lab
+    cmds:
+      - ./scripts/make-media.sh
+
+  lab:dev:
+    desc: 同期の検証用の操作画面を起動する（http://localhost:5174。Chrome で開く）
+    dir: playback-lab
+    cmds:
+      - nr dev
+
+  lab:electron:
+    desc: Electron で操作画面を開く（先に lab:dev を起動しておく）
+    dir: playback-lab
+    cmds:
+      - nr electron

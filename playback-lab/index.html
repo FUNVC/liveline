@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>同期の検証</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; background: #1a1b1e; color: #e6e6e6; }
+      fieldset { margin: 0 0 12px; border: 1px solid #444; }
+      button, select { font: inherit; }
+      table { border-collapse: collapse; }
+      th, td { border: 1px solid #444; padding: 2px 8px; text-align: right; }
+      th:first-child, td:first-child { text-align: left; }
+      input[type="range"] { width: 480px; }
+      .warn { color: #ff8787; }
+    </style>
+  </head>
+  <body>
+    <h1>同期の検証</h1>
+    <fieldset>
+      <legend>素材</legend>
+      <label>モーション映像
+        <select id="motion">
+          <option value="/motion-1080.mp4">1080p</option>
+          <option value="/motion-1440.mp4">1440p</option>
+          <option value="/motion-2160.mp4">2160p</option>
+        </select>
+      </label>
+      <button id="load">音源を読み込む</button>
+      <span id="loadState"></span>
+    </fieldset>
+    <fieldset>
+      <legend>出力先（<span id="launcherName"></span>）</legend>
+      <div id="assign"></div>
+      <button id="open">出力ウィンドウを開く</button>
+      <button id="close">閉じる</button>
+      <div id="displayNote"></div>
+    </fieldset>
+    <fieldset>
+      <legend>再生</legend>
+      <button id="play">再生</button>
+      <button id="pause">一時停止</button>
+      <button id="back">−10s</button>
+      <button id="forward">+10s</button>
+      <button id="toEnd">終盤へ</button>
+      <input id="seek" type="range" min="0" max="0" step="0.1" value="0" />
+      <span id="pos">0.0 / 0.0</span>
+    </fieldset>
+    <fieldset>
+      <legend>映像のずれ（音声の基準時計に対する期待位置との差。開始・シーク後 2 秒は除く）</legend>
+      <button id="reset">統計をリセット</button>
+      <table>
+        <thead>
+          <tr><th>出力</th><th>フレーム</th><th>最大(ms)</th><th>95%(ms)</th><th>1フレーム超</th><th>補正シーク</th><th>落ちたフレーム</th><th>速度</th></tr>
+        </thead>
+        <tbody id="stats"></tbody>
+      </table>
+    </fieldset>
+    <script type="module" src="/src/controller.ts"></script>
+  </body>
+</html>

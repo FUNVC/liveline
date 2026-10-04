@@ -2,3 +2,4 @@ packages:
   - frontend
   - backend/server
   - packages/shared
+  - playback-lab
