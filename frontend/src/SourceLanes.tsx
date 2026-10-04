@@ -98,7 +98,7 @@ export function SourceLanes({
                       boxSizing: "border-box",
                       background: b.low ? LOW_COLOR : lane.color,
                       color: "#1a1b1e",
-                      opacity: b.sung ? 1 : 0.4,
+                      opacity: !b.sung || b.done ? 0.4 : 1,
                       border: "1px dashed #555",
                       fontSize: 12,
                       lineHeight: `${ROW_H - 4}px`,

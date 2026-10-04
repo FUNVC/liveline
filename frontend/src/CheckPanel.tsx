@@ -3,7 +3,7 @@ import { IconCheck, IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { Project } from "./api";
 import { FORCED_DIFF_MS, MOVED_MS, tapsChanged, type Check, type Correction, type ReviewItem, type ReviewReason } from "./correct";
-import { replaceRange, units, type CharRange } from "./edit";
+import { replaceRange, sameRange, units, type CharRange } from "./edit";
 import { formatTime } from "./format";
 import { timingsFromTaps } from "./timingsFromTaps";
 import type { useCheckJob } from "./useCheckJob";
@@ -16,6 +16,9 @@ const REASON_LABELS: Record<ReviewReason, string> = {
 
 // 全体の遅れを引いたあとに、さらに立ち上がりへ動かした量
 const signedMs = (ms: number) => `${ms > 0 ? "+" : ""}${ms}ms`;
+
+// キー（"フレーズ番号-単語番号" か、文字ごとのキー）から単語のキーを取り出す
+const wordKeyOf = (key: string) => key.split("-").slice(0, 2).join("-");
 
 export function CheckPanel({
   project,
@@ -57,7 +60,7 @@ export function CheckPanel({
   const reflected = (key: string) => {
     if (!confirmed || !created) return false;
     const { from, to } = wordRange(key);
-    return confirmed.slice(from, to).every((t, i) => t[0] === created.timings[from + i][0] && t[1] === created.timings[from + i][1]);
+    return sameRange(confirmed, created.timings, { from, to });
   };
   // 立ち上がりがないだけの行は、機械で確かめられなかったという参考なので、反映しない行とは別の閉じた一覧にまとめる
   const pending = (correction?.review ?? []).filter((r) => !reflected(r.key));
@@ -68,6 +71,22 @@ export function CheckPanel({
   const skippedReview = pending.filter((r) => !isNoOnsetOnly(r) && isSet(r));
   // 追加の補正が小さいもの（「補正で動いた」が付かないもの）
   const small = mainReview.filter((r) => !r.reasons.includes("moved"));
+  // 補正後のタップがある単語のうち、確定値と値が違うもの。要確認に出るものと、出ないものに分ける
+  const tappedWords = new Set(Object.keys(correction?.taps ?? {}).map(wordKeyOf));
+  const reviewWords = new Set((correction?.review ?? []).map((r) => wordKeyOf(r.key)));
+  const differing =
+    confirmed && created
+      ? units(lyrics).flatMap((u, pi) =>
+          u.words.flatMap((range, wi) =>
+            tappedWords.has(`${pi}-${wi}`) && !sameRange(confirmed, created.timings, range) ? [{ key: `${pi}-${wi}`, range }] : [],
+          ),
+        )
+      : [];
+  const quiet = differing.filter((w) => !reviewWords.has(w.key));
+  // まとめて反映する単語。補正が小さい要確認の単語と、要確認に出ない単語
+  const bulk = [
+    ...new Map([...small.map((r) => wordKeyOf(r.key)), ...quiet.map((w) => w.key)].map((key) => [key, wordRange(key)])).values(),
+  ];
   const isSelected = (key: string) => {
     if (!selection) return false;
     const r = wordRange(key);
@@ -78,10 +97,10 @@ export function CheckPanel({
     if (created) update({ timings: { ...timings, confirmed: created.timings } });
   };
 
-  // 要確認の行の単語を、補正後の値で確定値に入れる
-  const reflect = (rows: ReviewItem[]) => {
+  // 単語を、補正後の値で確定値に入れる
+  const reflect = (ranges: CharRange[]) => {
     if (!confirmed || !created) return;
-    const next = rows.reduce((base, r) => replaceRange(base, created.timings, wordRange(r.key)), confirmed);
+    const next = ranges.reduce((base, r) => replaceRange(base, created.timings, r), confirmed);
     update({ timings: { ...timings, confirmed: next } });
   };
 
@@ -134,7 +153,7 @@ export function CheckPanel({
                     leftSection={<IconCheck size={12} />}
                     onClick={(e) => {
                       e.stopPropagation();
-                      reflect([r]);
+                      reflect([wordRange(r.key)]);
                     }}
                   >
                     反映
@@ -207,9 +226,14 @@ export function CheckPanel({
             要確認のタップ: {mainReview.length} 件
           </Text>
           {confirmed && (
-            <Button size="xs" variant="light" w="fit-content" disabled={small.length === 0} onClick={() => reflect(small)}>
-              補正が {MOVED_MS}ms 未満の {small.length} 件をまとめて反映
-            </Button>
+            <Group>
+              <Button size="xs" variant="light" disabled={bulk.length === 0} onClick={() => reflect(bulk)}>
+                補正が {MOVED_MS}ms 未満の {bulk.length} 語をまとめて反映
+              </Button>
+              <Text size="sm" c="dimmed">
+                確定値と補正後が違う単語: {differing.length} 語（要確認に出ないもの {quiet.length} 語を含む）
+              </Text>
+            </Group>
           )}
           {reviewTable(mainReview)}
           {skippedReview.length > 0 && (

@@ -81,6 +81,10 @@ export function neighborBounds(timings: Timing[], r: CharRange): number[] {
   return Number.isFinite(hi) ? [lo, hi] : [lo];
 }
 
+// 範囲 r の文字の時刻が、a と b で同じか
+export const sameRange = (a: Timing[], b: Timing[], r: CharRange): boolean =>
+  a.slice(r.from, r.to).every((t, i) => t[0] === b[r.from + i][0] && t[1] === b[r.from + i][1]);
+
 // base のうち範囲 r の外は変えず、中だけ from の値にする
 export const replaceRange = (base: Timing[], from: Timing[], r: CharRange): Timing[] =>
   base.map((t, i) => (i >= r.from && i < r.to ? from[i] : t));

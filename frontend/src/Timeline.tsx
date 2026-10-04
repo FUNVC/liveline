@@ -113,9 +113,10 @@ export function Timeline({
 
   const groups = useMemo(
     () => sourceGroups(project, voice),
-    [project.lyrics, project.timings?.original, project.alignment, project.taps, voice],
+    [project.lyrics, project.timings, project.alignment, project.taps, voice],
   );
-  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  // 打った値は、補正前として「補正・確定」の表で見られるので、段は最初は隠す
+  const [hidden, setHidden] = useState<Set<string>>(new Set(["taps"]));
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
   const totalH = SOURCES_TOP + lanesHeight(shownGroups);
 

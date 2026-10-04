@@ -1,5 +1,6 @@
 import type { Project } from "./api";
-import { rangeSpan, units, type CharRange } from "./edit";
+import { rangeSpan, sameRange, units, type CharRange } from "./edit";
+import { timingsFromTaps } from "./timingsFromTaps";
 import type { Correction } from "./correct";
 import { applyAlignment, tapTargets, type Lyrics, type TapTarget, type Timing } from "./model";
 import type { CheckResult } from "./api";
@@ -14,6 +15,7 @@ export type LaneBlock = {
   endMs: number;
   sung: boolean;
   low?: boolean; // 要確認
+  done?: boolean; // 確定値にすでに同じ値で入っている
   mark?: boolean; // 幅のない印（時刻だけを示す）。text は印の横に出す
 };
 
@@ -66,7 +68,11 @@ export function timingLanes(
 export function tapLanes(
   lyrics: Lyrics,
   taps: Record<string, number>,
-  { colors = TAP_COLORS, low = new Set<string>() }: { colors?: Colors; low?: Set<string> } = {},
+  {
+    colors = TAP_COLORS,
+    low = new Set<string>(),
+    done = () => false,
+  }: { colors?: Colors; low?: Set<string>; done?: (range: CharRange) => boolean } = {},
 ): Lane[] {
   const lanes: Lane[] = [
     { id: "phrase", label: "フレーズ", color: colors[0], blocks: [] },
@@ -102,6 +108,7 @@ export function tapLanes(
         endMs,
         sung: true,
         low: low.has(wordKey),
+        done: done(wordRange),
       });
       own.forEach((t, j) => {
         const charStart = taps[t.key];
@@ -117,6 +124,7 @@ export function tapLanes(
           endMs: Math.max(charEnd ?? charStart, charStart),
           sung: true,
           low: low.has(t.key),
+          done: done({ from, to: from + 1 }),
         });
       });
     });
@@ -129,6 +137,7 @@ export function tapLanes(
         startMs,
         endMs: Math.max(endTap ?? startMs, startMs),
         sung: true,
+        done: done(us[pi].range),
       });
     }
   }
@@ -176,10 +185,13 @@ export function sourceGroups(project: Project, voice: VoiceView | null): LaneGro
   }
   if (voice) {
     const low = new Set(voice.correction.review.map((r) => r.key));
+    // 補正後のタップから作る確定値と同じ値がすでに確定値にある範囲は、反映済みとして薄く出す
+    const created = timings ? timingsFromTaps(lyrics, voice.correction.taps).timings : null;
+    const done = (range: CharRange) => !!timings && !!created && sameRange(timings.confirmed, created, range);
     groups.push({
       id: "corrected",
-      label: `見本タップ（補正後。赤は要確認 ${low.size}）`,
-      lanes: tapLanes(lyrics, voice.correction.taps, { colors: CORRECTED_COLORS, low }),
+      label: `見本タップ（補正後。赤は要確認 ${low.size}、薄いのは確定値に反映済み）`,
+      lanes: tapLanes(lyrics, voice.correction.taps, { colors: CORRECTED_COLORS, low, done }),
     });
   }
   if (timings?.original) {
