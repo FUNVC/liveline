@@ -24,6 +24,25 @@ describe("buildScene", () => {
   });
 });
 
+describe("buildScene の英単語", () => {
+  it("語尾を伸ばした英単語は、頭から 0.5 秒以内に出きる。日本語と、フレーズの終わりは変えない", () => {
+    const lyrics: Lyrics = {
+      phrases: [{ sung: true, words: [{ chars: ["T", "o", "m"] }, { chars: ["あ"] }] }],
+    };
+    const timings: Timing[] = [[1000, 1500], [1500, 2000], [2000, 5000], [5000, 5200]];
+    const [p] = buildScene(lyrics, timings, [], { offsetMs: 0, scale: 1 }).phrases;
+    expect(p.times[0][0]).toBe(1000);
+    expect(p.times[2][1]).toBeLessThanOrEqual(1500);
+    expect(p.times[3]).toEqual([5000, 5200]);
+    expect(p.endMs).toBe(5200);
+  });
+  it("短い英単語は変えない", () => {
+    const lyrics: Lyrics = { phrases: [{ sung: true, words: [{ chars: ["a", "b"] }] }] };
+    const timings: Timing[] = [[0, 200], [200, 400]];
+    expect(buildScene(lyrics, timings, [], { offsetMs: 0, scale: 1 }).phrases[0].times).toEqual(timings);
+  });
+});
+
 describe("breakLines", () => {
   it("単語の切れ目で折り返す", () => {
     // 幅 10 の文字 2 つずつの単語が 3 つ、最大幅 50 → 2 単語（40）で折り返す

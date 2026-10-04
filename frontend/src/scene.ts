@@ -2,6 +2,9 @@
 // （書き出しでは時刻を固定してフレームを順に描くので、同じ時刻なら必ず同じ絵になる必要がある）
 import { applyAlignment, mergeChorus, type Alignment, type ChorusSection, type Lyrics, type Timing } from "./model";
 
+// 英単語が出きるまでの最長時間。語尾を伸ばして歌っても、文字の登場まで遅くしない
+const MAX_LATIN_WORD_MS = 500;
+
 export type ScenePhrase = {
   chars: string[];
   // 単語の終わりの文字番号（その文字の次）。行の折り返しを単語の切れ目で行うため
@@ -38,20 +41,39 @@ export function buildScene(
       chars.push(...w.chars);
       wordEnds.push(chars.length);
     }
-    const times = timings.slice(index, index + chars.length);
+    const sungTimes = timings.slice(index, index + chars.length);
     index += chars.length;
     if (!p.sung || chars.join("").trim() === "") continue;
-    const startMs = times[0][0];
+    const startMs = sungTimes[0][0];
     phrases.push({
       chars,
       wordEnds,
-      times,
+      times: capLatinWords(p.words, sungTimes),
       startMs,
-      endMs: times[times.length - 1][1],
+      endMs: sungTimes[sungTimes.length - 1][1],
       chorus: chorus.some((c) => startMs >= c.startMs && startMs < c.endMs),
     });
   }
   return { phrases, chorus };
+}
+
+// 英単語の文字の時刻を、単語の頭から MAX_LATIN_WORD_MS 以内に収める。長さが超えるときだけ、頭を基準に縮める
+function capLatinWords(words: Lyrics["phrases"][number]["words"], times: Timing[]): Timing[] {
+  const result = times.slice();
+  let i = 0;
+  for (const w of words) {
+    const to = i + w.chars.length;
+    if (/^[\x20-\x7e]+$/.test(w.chars.join("")) && to > i) {
+      const start = times[i][0];
+      const span = times[to - 1][1] - start;
+      if (span > MAX_LATIN_WORD_MS) {
+        const k = MAX_LATIN_WORD_MS / span;
+        for (let j = i; j < to; j++) result[j] = [start + (times[j][0] - start) * k, start + (times[j][1] - start) * k];
+      }
+    }
+    i = to;
+  }
+  return result;
 }
 
 export type Line = { from: number; to: number; width: number };
