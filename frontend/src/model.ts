@@ -5,11 +5,11 @@ export type Timing = [startMs: number, endMs: number];
 
 export type Lyrics = {
   phrases: {
-    // 歌でない行（クレジットなど）は AI 補正と書き出しの対象から外す
+    // 歌でない行（クレジットなど）は、見本タップと書き出しの対象から外す
     sung: boolean;
-    // 空行のあとの行（と最初の行）。サビやBメロの頭など、前に間奏があることが多く、時刻がずれやすい
+    // 空行のあとの行（と最初の行）
     blockStart?: boolean;
-    // reading（ひらがな）は、自動で付く読みを上書きする。Whisper との対応づけに使う
+    // reading（ひらがな）は、自動で付く読みを上書きする。強制アラインメントに使う
     words: { chars: string[]; reading?: string }[];
   }[];
 };
@@ -112,12 +112,12 @@ export type TapTarget = {
 };
 
 const NOT_SYLLABLE = "ゃゅょぁぃぅぇぉゎャュョァィゥェォヮっッー";
-const HAS_LETTER = /[\p{L}\p{N}]/u;
+export const HAS_LETTER = /[\p{L}\p{N}]/u;
 
 // 音節の頭になる文字。小さいかな・促音・長音・記号は、前の文字の中に入るので対象にしない
 export const startsSyllable = (c: string) => HAS_LETTER.test(c) && !NOT_SYLLABLE.includes(c);
 
-// 見本タップで打つ対象。歌でない行と、記号だけの単語（読みがなく対応づけに使われない）は除く。
+// 見本タップで打つ対象。歌でない行と、記号だけの単語（読みがなく強制アラインメントに使われない）は除く。
 // 単語のキーは "フレーズ番号-単語番号"。
 // chars: 単語を、音節の頭になる文字ごとの対象にする。最初の文字のキーは単語と同じ、2 つ目からは "単語のキー-単語内の文字番号"。
 //   英数字の単語は、文字ごとには打たない
@@ -142,18 +142,6 @@ export function tapTargets(lyrics: Lyrics, { chars = false, ends = false } = {})
     });
     return ends && words.length ? [...words, { key: `${pi}-end`, phrase: pi, text: "（フレーズの終わり）", end: true }] : words;
   });
-}
-
-// ブロックの頭（blockStart の行の、打つ対象の最初の単語）のキー
-export function blockHeads(lyrics: Lyrics): Set<string> {
-  const heads = new Set<string>();
-  const seen = new Set<number>();
-  for (const t of tapTargets(lyrics)) {
-    if (seen.has(t.phrase)) continue;
-    seen.add(t.phrase);
-    if (lyrics.phrases[t.phrase].blockStart) heads.add(t.key);
-  }
-  return heads;
 }
 
 export function applyAlignment(a: Alignment, ms: number): number {

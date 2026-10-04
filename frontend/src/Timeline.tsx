@@ -9,7 +9,7 @@ import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Timing } f
 import { notifyError } from "./notify";
 import { loadPeaks } from "./peaks";
 import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from "./SourceLanes";
-import { sourceGroups } from "./laneData";
+import { sourceGroups, type VoiceView } from "./laneData";
 import { CANVAS_H, drawWaveform } from "./waveform";
 
 const CHORUS_H = 14;
@@ -20,7 +20,7 @@ const ROWS = [
   { level: "word", top: CONFIRMED_TOP + LABEL_H + ROW_H, color: "#d6f0d0" },
   { level: "char", top: CONFIRMED_TOP + LABEL_H + ROW_H * 2, color: "#fbe6c2" },
 ] as const;
-// 出どころごとの段（TextAlive、見本タップ、AI 補正）は、確定値の下に並べる
+// 歌声、見本タップ、TextAlive の段は、確定値の下に並べる
 const SOURCES_TOP = CONFIRMED_TOP + LABEL_H + ROW_H * 3;
 
 // サビの帯で、この距離(px)未満の動きはクリック（削除）として扱う
@@ -50,6 +50,7 @@ export function Timeline({
   audioRef,
   selection,
   onSelect,
+  voice,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
@@ -57,6 +58,7 @@ export function Timeline({
   audioRef: RefObject<HTMLAudioElement | null>;
   selection: CharRange | null;
   onSelect: (range: CharRange) => void;
+  voice: VoiceView | null;
 }) {
   const lyrics = project.lyrics!;
   const confirmed = project.timings!.confirmed;
@@ -111,8 +113,8 @@ export function Timeline({
   }, [phraseUnits, lyrics]);
 
   const groups = useMemo(
-    () => sourceGroups(project),
-    [project.lyrics, project.timings?.original, project.alignment, project.taps, project.ai],
+    () => sourceGroups(project, voice),
+    [project.lyrics, project.timings?.original, project.alignment, project.taps, voice],
   );
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
@@ -239,7 +241,8 @@ export function Timeline({
     const startX = e.clientX;
     const [startMs, endMs] = rangeSpan(base, target);
     const nowMs = (audioRef.current?.currentTime ?? 0) * 1000;
-    const points = [...neighborBounds(base, target), nowMs];
+    // 隣の境界、再生位置のほか、歌声の立ち上がりにも吸着する
+    const points = [...neighborBounds(base, target), nowMs, ...(voice?.vocal.onsets.map(([ms]) => ms) ?? [])];
     const threshold = SNAP_PX / pxPerMs;
     let result: Timing[] | null = null;
 

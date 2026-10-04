@@ -3,7 +3,7 @@
 プロジェクトは workspace/projects/<id>/ 以下に置く。
   project.json  自動保存の最新版
   assets/       コピーした音源
-workspace/cache/<音源の sha256>/  AI 補正の中間結果
+workspace/cache/<音源の sha256>/  歌声の確認の中間結果
 """
 
 import hashlib
@@ -14,7 +14,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path.cwd() / "workspace"))
 
@@ -24,7 +24,7 @@ def projects_dir() -> Path:
 
 
 def cache_dir(audio_sha256: str) -> Path:
-    # 音源のハッシュごとの中間結果（分離したボーカル、文字起こし）。プロジェクトを消しても再利用できる
+    # 音源のハッシュごとの中間結果（分離したボーカル、特徴量、立ち上がり）。プロジェクトを消しても再利用できる
     return WORKSPACE / "cache" / audio_sha256
 
 
@@ -38,7 +38,7 @@ def project_dir(project_id: str) -> Path:
 
 
 def _migrate(data: dict) -> dict:
-    # v1 の groundTruth（評価用の手打ち）は、v2 では AI 補正の入力と共通の taps になる。
+    # v1 の groundTruth（評価用の手打ち）は、v2 では taps になる。
     # v1 の歌詞はすべて TextAlive からの取り込み
     if data.get("schemaVersion", 1) < 2:
         if "groundTruth" in data:
@@ -46,12 +46,11 @@ def _migrate(data: dict) -> dict:
         if "lyrics" in data:
             data["lyricsSource"] = "textalive"
         data["schemaVersion"] = 2
-    # v2 の timings.candidate（AI の結果）は、v3 では確定値と別に ai.candidate として持つ。最新の結果だけを持つ
-    if data["schemaVersion"] < 3:
-        candidate = (data.get("timings") or {}).pop("candidate", None)
-        if candidate is not None and data.get("ai"):
-            data["ai"]["candidate"] = candidate
-        data["schemaVersion"] = 3
+    # AI 補正の結果（v2 の timings.candidate と v3 の ai）は、v4 で廃止した
+    if data["schemaVersion"] < 4:
+        (data.get("timings") or {}).pop("candidate", None)
+        data.pop("ai", None)
+        data["schemaVersion"] = 4
     return data
 
 

@@ -8,22 +8,21 @@ export type AudioInfo = {
   sha256: string;
 };
 
-// AI 補正の最新の結果。確定値とは別に持ち、再実行のたびに置き換える
-export type AiInfo = {
-  // 文字ごとの [開始, 終了]（ローカル音源の時刻）
-  candidate: Timing[];
-  confidence: Record<string, number>;
-  estimated: Alignment;
-  biasMs: number;
-  matched: number;
-  words: number;
+// 歌声で確認した結果（ローカル音源のミリ秒）。画面で持ち、プロジェクトには保存しない
+export type CheckResult = {
+  // [時刻, 強さ]
+  onsets: [number, number][];
+  // 発声区間の [開始, 終了]
+  segments: [number, number][];
+  // 単語の開始（キーは "フレーズ番号-単語番号"）を強制アラインメントで求めた位置
+  forced: Record<string, number>;
 };
 
 export type Job = {
   status: "running" | "done" | "failed" | "cancelled";
   stage: string;
   error: string | null;
-  result: AiInfo | null;
+  result: CheckResult | null;
 };
 
 export type Project = {
@@ -36,15 +35,13 @@ export type Project = {
   lyrics?: Lyrics;
   lyricsSource?: "textalive" | "text";
   // 歌詞の文字順（句読点・空白を含む）のタイミング。original は変更しない。confirmed は編集・出力に使う
-  // original は TextAlive から取り込んだ歌詞にだけある。テキストの歌詞は、AI の結果を採用するまで持たない
+  // original は TextAlive から取り込んだ歌詞にだけある。テキストの歌詞は、見本タップから確定値を作るまで持たない
   timings?: { original?: Timing[]; confirmed: Timing[] };
-  // AI 補正の最新の結果。採用すると timings.confirmed に入る。confidence のキーは "フレーズ番号-単語番号"
-  ai?: AiInfo;
   video?: VideoSettings;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
-  // 手で打った時刻（ローカル音源のミリ秒）。キーは単語の開始が "フレーズ番号-単語番号"、フレーズの終わりが "フレーズ番号-end"。
-  // AI 補正の入力と精度の評価に使う
+  // 手で打った時刻（ローカル音源のミリ秒）。補正前の値。キーは単語の開始が "フレーズ番号-単語番号"、
+  // 単語の 2 つ目以降の文字の開始が "フレーズ番号-単語番号-文字番号"、フレーズの終わりが "フレーズ番号-end"
   taps?: Record<string, number>;
 };
 
@@ -80,8 +77,8 @@ export const api = {
     form.append("file", file);
     return request<Project>(`/api/projects/${id}/audio`, { method: "POST", body: form });
   },
-  startAlign: (id: string, biasMs: number) =>
-    request<{ jobId: string }>(`/api/projects/${id}/align`, json("POST", { biasMs })).then((r) => r.jobId),
+  startCheck: (id: string, taps: Record<string, number>) =>
+    request<{ jobId: string }>(`/api/projects/${id}/check`, json("POST", { taps })).then((r) => r.jobId),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
   cancelJob: (jobId: string) => request<unknown>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
   exportStatus: (id: string, signature: string) =>

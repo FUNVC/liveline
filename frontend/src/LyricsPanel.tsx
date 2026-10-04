@@ -50,7 +50,6 @@ export function LyricsPanel({
         lyrics,
         lyricsSource: "textalive",
         timings: { original, confirmed: original },
-        ai: undefined,
         alignment: IDENTITY,
         chorusSections,
       });
@@ -61,9 +60,9 @@ export function LyricsPanel({
     }
   };
 
-  // 歌詞を差し替えると、単語の番号で持つ taps や AI の結果は意味を失うので捨てる
+  // 歌詞を差し替えると、単語の番号で持つ taps は意味を失うので捨てる
   const fromText = async () => {
-    if (project.lyrics && !window.confirm("今の歌詞、打ったタイミング、AI 補正の結果を捨てて、歌詞を差し替えます。")) return;
+    if (project.lyrics && !window.confirm("今の歌詞と打ったタイミングを捨てて、歌詞を差し替えます。")) return;
     setBusy(true);
     try {
       const phrases = await api.splitLyrics(text);
@@ -73,7 +72,6 @@ export function LyricsPanel({
         lyrics: fromPhrases(phrases),
         lyricsSource: "text",
         timings: undefined,
-        ai: undefined,
         taps: undefined,
         alignment: IDENTITY,
         chorusSections: undefined,

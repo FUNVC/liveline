@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt, blockHeads } from "./model";
+import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt } from "./model";
 
 const ch = (char: string, startTime: number, endTime: number) => ({ char, startTime, endTime });
 
@@ -125,20 +125,6 @@ describe("サビ区間の追加と削除", () => {
     ];
     expect(removeChorusAt(sections, IDENTITY, 6000)).toEqual([{ startMs: 20000, endMs: 25000 }]);
     expect(removeChorusAt(sections, IDENTITY, 15000)).toEqual(sections);
-  });
-});
-
-describe("blockHeads", () => {
-  it("ブロックの頭の行の、打つ対象の最初の単語だけを返す", () => {
-    const lyrics = {
-      phrases: [
-        { sung: true, blockStart: true, words: [{ chars: ["!"] }, { chars: ["未", "来"] }, { chars: ["へ"] }] },
-        { sung: true, blockStart: false, words: [{ chars: ["進", "む"] }] },
-        { sung: false, blockStart: true, words: [{ chars: ["作", "詞"] }] },
-        { sung: true, blockStart: true, words: [{ chars: ["歌", "お"] }] },
-      ],
-    };
-    expect([...blockHeads(lyrics)]).toEqual(["0-1", "3-0"]);
   });
 });
 

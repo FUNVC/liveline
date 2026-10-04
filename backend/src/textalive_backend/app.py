@@ -19,9 +19,9 @@ class CreateProject(BaseModel):
     name: str
 
 
-class AlignRequest(BaseModel):
-    # Whisper の単語開始が実際より早く出る分（ms）。Phase 0 の 2 曲で 350〜520ms で、2 曲の正解で調整した値
-    biasMs: int = 340
+class CheckRequest(BaseModel):
+    # 確認する見本タップ。キーは単語の開始が "フレーズ番号-単語番号"
+    taps: dict[str, float]
 
 
 class LyricsText(BaseModel):
@@ -39,7 +39,7 @@ def split_lyrics(body: LyricsText):
 
 @app.post("/api/lyrics/readings")
 def readings(body: Words):
-    # Whisper との対応づけに使う読み。単語ごとの上書きがないときの値を、画面に見せるために返す
+    # 強制アラインメントに使う読み。単語ごとの上書きがないときの値を、画面に見せるために返す
     return {"readings": [lyrics_text.reading(w) for w in body.words]}
 
 
@@ -110,14 +110,14 @@ def get_audio(project_id: str):
     return FileResponse(storage.project_dir(project_id) / audio["path"])
 
 
-@app.post("/api/projects/{project_id}/align")
-def start_align(project_id: str, body: AlignRequest):
+@app.post("/api/projects/{project_id}/check")
+def start_check(project_id: str, body: CheckRequest):
     try:
         storage.read_project(project_id)
     except KeyError:
         raise HTTPException(404) from None
     try:
-        job = jobs.start(project_id, body.biasMs)
+        job = jobs.start(project_id, body.taps)
     except RuntimeError as e:
         raise HTTPException(409, str(e)) from None
     return {"jobId": job.id}

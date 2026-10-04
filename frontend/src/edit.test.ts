@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveRange, neighborBounds, resizeRange, snap, units } from "./edit";
+import { moveRange, neighborBounds, replaceRange, resizeRange, snap, units } from "./edit";
 import { toLrc, toSrt, toTextAliveJson, lrcTime, srtTime } from "./exportFormats";
 import { emptyHistory, record, redo, undo } from "./history";
 import { normalize, spans, type Lyrics, type Timing } from "./model";
@@ -117,5 +117,13 @@ describe("computePeaks", () => {
     b[12] = 0.75;
     const p = computePeaks([a, b], 1000, 10);
     expect(Array.from(p)).toEqual([0.5, 0.75, 0]);
+  });
+});
+
+describe("replaceRange", () => {
+  it("範囲の外の値は base のまま、中だけ from の値になる", () => {
+    const base: Timing[] = [[0, 1], [1, 2], [2, 3], [3, 4]];
+    const from: Timing[] = [[10, 11], [11, 12], [12, 13], [13, 14]];
+    expect(replaceRange(base, from, { from: 1, to: 3 })).toEqual([[0, 1], [11, 12], [12, 13], [3, 4]]);
   });
 });

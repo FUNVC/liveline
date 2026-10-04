@@ -2,7 +2,7 @@ version: '3'
 
 tasks:
   setup:
-    desc: 依存をインストールし、AI 補正のモデルを取得する（初回だけ。モデルは数 GB）
+    desc: 依存をインストールし、歌声の確認に使うモデルを取得する（初回だけ。モデルは数 GB）
     cmds:
       - task: setup:frontend
       - task: setup:backend
@@ -19,7 +19,7 @@ tasks:
       - uv sync
 
   models:
-    desc: Demucs と Whisper のモデルを取得する。取得後の AI 補正はネットワークなしで動く
+    desc: Demucs と MMS のモデルを取得する。取得後の歌声の確認はネットワークなしで動く
     dir: backend
     cmds:
       - uv run python -m textalive_backend.ml prefetch

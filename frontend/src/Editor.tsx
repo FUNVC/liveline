@@ -1,22 +1,24 @@
-import { Tabs } from "@mantine/core";
-import { IconDownload, IconFileText, IconHandFinger, IconMovie, IconSparkles } from "@tabler/icons-react";
-import { useEffect, useRef, useState } from "react";
-import { AiPanel } from "./AiPanel";
+import { Tabs, Text } from "@mantine/core";
+import { IconAdjustments, IconDownload, IconFileText, IconHandFinger, IconMovie } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "./api";
+import { CheckPanel } from "./CheckPanel";
+import { correctTaps, type Check } from "./correct";
 import type { CharRange } from "./edit";
 import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "./history";
 import { LyricsPanel } from "./LyricsPanel";
+import type { VoiceView } from "./laneData";
 import { TapTimeline } from "./TapTimeline";
 import { Timeline } from "./Timeline";
 import { VideoPanel } from "./VideoPanel";
 import { TransportBar } from "./TransportBar";
 import { seekTarget, transportAction } from "./shortcuts";
-import { useAlignJob } from "./useAlignJob";
+import { useCheckJob } from "./useCheckJob";
 
 // Undo / Redo の対象。打ったタイミング（taps）や音源情報は含めない
-const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections", "ai"] as const;
+const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections"] as const;
 type Snapshot = Pick<Project, (typeof EDITABLE)[number]>;
 
 const snapshotOf = (p: Project): Snapshot => ({
@@ -25,7 +27,6 @@ const snapshotOf = (p: Project): Snapshot => ({
   timings: p.timings,
   alignment: p.alignment,
   chorusSections: p.chorusSections,
-  ai: p.ai,
 });
 
 export function Editor({
@@ -39,7 +40,7 @@ export function Editor({
   const [rate, setRate] = useState(1);
   const [tab, setTab] = useState<string | null>("lyrics");
   const [selection, setSelection] = useState<CharRange | null>(null);
-  // AI 補正の要確認から見本タップに飛ぶときの、打つフレーズ。タブを直接開いたときは使わない
+  // 補正・確定の要確認から見本タップに飛ぶときの、打つフレーズ。タブを直接開いたときは使わない
   const [tapPhrase, setTapPhrase] = useState<number | null>(null);
   const [history, setHistory] = useState<History<Snapshot>>(emptyHistory);
 
@@ -56,8 +57,17 @@ export function Editor({
     commit(patch);
   };
 
-  // AI 補正の結果は、確定値とは別に最新のものだけを持つ。確定値にするのは、画面で採用したとき
-  const align = useAlignJob(project.id, (ai) => update({ ai }));
+  // 歌声で確認した結果は保存せず、画面で持つ。補正は、打ったタップと結果から毎回計算する
+  const [check, setCheck] = useState<Check | null>(null);
+  const job = useCheckJob(project.id, (vocal, taps) => setCheck({ vocal, taps }));
+  const correction = useMemo(
+    () => (check && project.lyrics ? correctTaps(project.lyrics, project.taps ?? {}, check.vocal) : null),
+    [check, project.lyrics, project.taps],
+  );
+  const voice = useMemo<VoiceView | null>(
+    () => (check && correction ? { vocal: check.vocal, correction } : null),
+    [check, correction],
+  );
 
   const step = (move: typeof undo) => {
     const result = move(history, snapshotOf(project));
@@ -114,6 +124,16 @@ export function Editor({
   };
 
   const ready = project.lyrics && project.timings;
+  const hasLyrics = !!project.lyrics;
+  const hasTaps = Object.keys(project.taps ?? {}).length > 0;
+  const blocked = {
+    annotate: "歌詞を取り込むと開けます",
+    check: "見本タップを 1 件以上打つと開けます",
+    video: "「補正・確定」で確定値を作ると開けます",
+    export: "「補正・確定」で確定値を作ると開けます",
+  };
+  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある
+  const nextStep = !hasLyrics ? blocked.annotate : !hasTaps && !ready ? blocked.check : !ready ? blocked.video : null;
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
@@ -129,7 +149,7 @@ export function Editor({
         onUndo={() => step(undo)}
         onRedo={() => step(redo)}
       />
-      {project.lyrics && !project.timings && <TapTimeline project={project} audioRef={audioRef} />}
+      {project.lyrics && !project.timings && <TapTimeline project={project} audioRef={audioRef} voice={voice} />}
       {ready && (
         <Timeline
           project={project}
@@ -138,6 +158,7 @@ export function Editor({
           audioRef={audioRef}
           selection={selection}
           onSelect={setSelection}
+          voice={voice}
         />
       )}
       <Tabs
@@ -149,27 +170,28 @@ export function Editor({
         keepMounted={false}
         style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
       >
-        {/* 作業の順に並べる */}
+        {/* 作業の順に並べる。前の作業が終わっていないタブは、無効にして理由を出す */}
         <Tabs.List px="md">
           <Tabs.Tab value="lyrics" leftSection={<IconFileText size={16} />}>
             歌詞・整列
           </Tabs.Tab>
-          {project.lyrics && (
-            <Tabs.Tab value="annotate" leftSection={<IconHandFinger size={16} />}>
-              見本タップ
-            </Tabs.Tab>
-          )}
-          <Tabs.Tab value="ai" leftSection={<IconSparkles size={16} />}>
-            AI 補正
+          <Tabs.Tab value="annotate" leftSection={<IconHandFinger size={16} />} disabled={!hasLyrics} title={hasLyrics ? undefined : blocked.annotate}>
+            見本タップ
           </Tabs.Tab>
-          {ready && (
-            <Tabs.Tab value="video" leftSection={<IconMovie size={16} />}>
-              映像
-            </Tabs.Tab>
-          )}
-          <Tabs.Tab value="export" leftSection={<IconDownload size={16} />}>
+          <Tabs.Tab value="check" leftSection={<IconAdjustments size={16} />} disabled={!hasTaps} title={hasTaps ? undefined : blocked.check}>
+            補正・確定
+          </Tabs.Tab>
+          <Tabs.Tab value="video" leftSection={<IconMovie size={16} />} disabled={!ready} title={ready ? undefined : blocked.video}>
+            映像
+          </Tabs.Tab>
+          <Tabs.Tab value="export" leftSection={<IconDownload size={16} />} disabled={!ready} title={ready ? undefined : blocked.export}>
             出力
           </Tabs.Tab>
+          {nextStep && (
+            <Text size="xs" c="dimmed" ml="auto" style={{ alignSelf: "center" }}>
+              {nextStep}
+            </Text>
+          )}
         </Tabs.List>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />
@@ -179,13 +201,14 @@ export function Editor({
             <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} initialPhrase={tapPhrase} />
           </Tabs.Panel>
         )}
-        <Tabs.Panel value="ai" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <AiPanel
+        <Tabs.Panel value="check" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <CheckPanel
             project={project}
             update={update}
-            align={align}
+            job={job}
+            check={check}
+            correction={correction}
             selection={selection}
-            onSelect={setSelection}
             playFrom={playFrom}
             onTap={(phrase) => {
               setTapPhrase(phrase);

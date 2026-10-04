@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOW_CONFIDENCE, tapLanes, timingLanes } from "./laneData";
+import { tapLanes, timingLanes } from "./laneData";
 
 const lyrics = {
   phrases: [
@@ -40,10 +40,10 @@ describe("timingLanes", () => {
     [0, 100], [100, 200], [200, 300], [300, 400], [500, 600], [600, 700],
   ];
 
-  it("フレーズ・単語・文字の 3 段を作り、信頼度が低い単語に印を付ける", () => {
-    const [phrase, word, char] = timingLanes(lyrics, timings, ["a", "b", "c"], { confidence: { "0-1": LOW_CONFIDENCE - 0.1, "0-2": 0.9 } });
+  it("フレーズ・単語・文字の 3 段を作る", () => {
+    const [phrase, word, char] = timingLanes(lyrics, timings, ["a", "b", "c"]);
     expect(phrase.blocks[0]).toMatchObject({ text: "あいうえ", startMs: 0, endMs: 400 });
-    expect(word.blocks.map((b) => [b.text, b.low])).toEqual([["あい", false], ["う", true], ["え", false], ["作詞", false]]);
+    expect(word.blocks.map((b) => b.text)).toEqual(["あい", "う", "え", "作詞"]);
     expect(char.blocks).toHaveLength(6);
   });
 
@@ -51,6 +51,13 @@ describe("timingLanes", () => {
     const [phrase, word] = timingLanes(lyrics, timings, ["a", "b", "c"], { onlySung: true });
     expect(phrase.blocks).toHaveLength(1);
     expect(word.blocks.map((b) => b.text)).toEqual(["あい", "う", "え"]);
+  });
+});
+
+describe("tapLanes の要確認", () => {
+  it("要確認のキーのタップだけに印を付ける", () => {
+    const [, word] = tapLanes(lyrics, { "0-0": 1000, "0-1": 2000 }, { low: new Set(["0-1"]) });
+    expect(word.blocks.map((b) => [b.text, b.low])).toEqual([["あい", false], ["う", true]]);
   });
 });
 
@@ -63,7 +70,7 @@ describe("tapLanes の文字の段", () => {
       ["と", 2000, 2600],
     ]);
     // 「ょ」は音節の頭ではないので、文字の段に出ない
-    expect(char.blocks.map((b) => [b.text, b.startMs, b.endMs, b.range.from])).toEqual([
+    expect(char.blocks.map((b) => [b.text, b.startMs, b.endMs, b.range?.from])).toEqual([
       ["き", 1000, 1400, 0],
       ["う", 1400, 2000, 2],
       ["と", 2000, 2600, 3],

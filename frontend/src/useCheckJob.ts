@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Job } from "./api";
+import { api, type CheckResult } from "./api";
 import { notifyError } from "./notify";
 
-export type AlignState = { running: boolean; stage: string };
-
-// AI 補正のジョブを開始し、完了まで 1 秒ごとに状態を確認する。
-// 完了の通知は最新の onDone で行う（待っている間に編集された内容を上書きしないため）
-export function useAlignJob(projectId: string, onDone: (result: NonNullable<Job["result"]>) => void) {
+// 歌声で確認するジョブを開始し、完了まで 1 秒ごとに状態を確認する。
+// 完了の通知は、確認を始めたときのタップと一緒に行う（待っている間に打ち直されたかを、あとで見分けるため）
+export function useCheckJob(
+  projectId: string,
+  onDone: (result: CheckResult, taps: Record<string, number>) => void,
+) {
   const [jobId, setJobId] = useState<string | null>(null);
   const [stage, setStage] = useState("");
+  const tapsRef = useRef<Record<string, number>>({});
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
@@ -21,8 +23,8 @@ export function useAlignJob(projectId: string, onDone: (result: NonNullable<Job[
         if (job.status === "running") return;
         clearInterval(timer);
         setJobId(null);
-        if (job.status === "done" && job.result) onDoneRef.current(job.result);
-        else if (job.status === "failed") notifyError(job.error ?? "AI 補正に失敗しました");
+        if (job.status === "done" && job.result) onDoneRef.current(job.result, tapsRef.current);
+        else if (job.status === "failed") notifyError(job.error ?? "歌声の確認に失敗しました");
       } catch (e) {
         clearInterval(timer);
         setJobId(null);
@@ -35,10 +37,11 @@ export function useAlignJob(projectId: string, onDone: (result: NonNullable<Job[
   return {
     running: jobId !== null,
     stage,
-    start: async (biasMs: number) => {
+    start: async (taps: Record<string, number>) => {
       try {
         setStage("開始中");
-        setJobId(await api.startAlign(projectId, biasMs));
+        tapsRef.current = taps;
+        setJobId(await api.startCheck(projectId, taps));
       } catch (e) {
         notifyError(e);
       }

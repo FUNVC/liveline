@@ -80,3 +80,7 @@ export function neighborBounds(timings: Timing[], r: CharRange): number[] {
   const { lo, hi } = limits(timings, r);
   return Number.isFinite(hi) ? [lo, hi] : [lo];
 }
+
+// base のうち範囲 r の外は変えず、中だけ from の値にする
+export const replaceRange = (base: Timing[], from: Timing[], r: CharRange): Timing[] =>
+  base.map((t, i) => (i >= r.from && i < r.to ? from[i] : t));

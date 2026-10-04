@@ -62,10 +62,10 @@ def test_トークンは環境変数から返し未設定なら404(client, monke
     assert client.get("/api/textalive-token").json() == {"token": "abc"}
 
 
-def test_歌詞を取り込む前のAI補正は失敗として理由を返す(client, wav):
+def test_歌詞を取り込む前の確認は失敗として理由を返す(client, wav):
     project = client.post("/api/projects", json={"name": "t"}).json()
     client.post(f"/api/projects/{project['id']}/audio", files={"file": ("a.wav", wav.read_bytes())})
-    job_id = client.post(f"/api/projects/{project['id']}/align", json={}).json()["jobId"]
+    job_id = client.post(f"/api/projects/{project['id']}/check", json={"taps": {}}).json()["jobId"]
     for _ in range(50):
         job = client.get(f"/api/jobs/{job_id}").json()
         if job["status"] != "running":
@@ -141,20 +141,21 @@ def test_v1のプロジェクトはgroundTruthがtapsに移り歌詞の出どこ
     assert loaded["taps"] == {"0-0": 1200}
     assert "groundTruth" not in loaded
     assert loaded["lyricsSource"] == "textalive"
-    assert loaded["schemaVersion"] == 3
+    assert loaded["schemaVersion"] == 4
 
 
-def test_v2のtimings_candidateはai_candidateに移る(client):
+def test_v3までのAI補正の結果は捨てられる(client):
     project = client.post("/api/projects", json={"name": "t"}).json()
     old = {
         **project,
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "timings": {"confirmed": [[0, 1]], "candidate": [[2, 3]]},
-        "ai": {"confidence": {}},
+        "ai": {"candidate": [[2, 3]], "confidence": {}},
     }
     storage.write_project(project["id"], old)
 
     loaded = client.get(f"/api/projects/{project['id']}").json()
 
-    assert loaded["ai"]["candidate"] == [[2, 3]]
+    assert "ai" not in loaded
     assert loaded["timings"] == {"confirmed": [[0, 1]]}
+    assert loaded["schemaVersion"] == 4

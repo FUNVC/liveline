@@ -1,15 +1,15 @@
-import { ActionIcon, Badge, Button, Checkbox, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { IconPlayerPlay } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Project } from "./api";
 import { rangeSpan, units } from "./edit";
 import { formatTime } from "./format";
-import { applyAlignment, blockHeads, spans, tapTargets } from "./model";
+import { applyAlignment, spans, tapTargets } from "./model";
 
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
 const LEAD_IN_SEC = 2;
 
-// AI 補正の入力にする、手による単語の開始の打ち込み。Enter で単語の開始位置を打つ
+// 曲を聴きながら、Enter で音節の頭と各フレーズの終わりを打つ。歌声に合わせた補正と確定値の作成は「補正・確定」で行う
 export function Annotator({
   project,
   update,
@@ -23,13 +23,10 @@ export function Annotator({
   audioRef: RefObject<HTMLAudioElement | null>;
   initialPhrase: number | null;
 }) {
-  const [latencyMs, setLatencyMs] = useState(0);
-  const [headsOnly, setHeadsOnly] = useState(false);
-
   const { lyrics, timings, alignment } = project;
   const taps = project.taps ?? {};
   const wordUnits = useMemo(() => units(lyrics!), [lyrics]);
-  // 音節の頭になる文字ごとに打つ。各フレーズの最後に「フレーズの終わり」も入れる（最後の音の長さを AI に推測させない）
+  // 音節の頭になる文字ごとに打つ。各フレーズの最後に「フレーズの終わり」も入れる
   const targets = useMemo(() => tapTargets(lyrics!, { chars: true, ends: true }), [lyrics]);
   // 原本があるときだけ、TextAlive の時刻と、整列後の期待位置との差を見せる
   const original = useMemo(
@@ -53,11 +50,7 @@ export function Annotator({
   const initial = Math.max(phrases.findIndex((p) => p.pi === initialPhrase), 0);
   const [from, setFrom] = useState(initial);
   const [to, setTo] = useState(initial);
-  const heads = useMemo(() => blockHeads(lyrics!), [lyrics]);
-  const range = headsOnly
-    ? targets.filter((t) => heads.has(t.key))
-    : targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
-  const untappedHeads = [...heads].filter((k) => taps[k] === undefined).length;
+  const range = targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
   const next = range.find((t) => taps[t.key] === undefined);
 
   // 再生中の文字: 打った時刻が再生位置より前で、一番遅く始まる対象。フレーズの終わりを過ぎていれば、どれでもない
@@ -92,7 +85,7 @@ export function Annotator({
       // 再生・一時停止（Space）は Editor で扱う
       if (e.code === "Enter") {
         e.preventDefault();
-        if (next) setTap(next.key, audio.currentTime * 1000 - latencyMs);
+        if (next) setTap(next.key, audio.currentTime * 1000);
       } else if (e.code === "Backspace") {
         e.preventDefault();
         // 次に打つ単語の 1 つ前を消す。全部打ち終えていれば範囲の最後を消す
@@ -105,7 +98,7 @@ export function Annotator({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // 起点の目安: 原本があれば整列後の位置、AI 補正の結果があればその位置、なければ起点より前で最後に打った単語。どれもなければ曲の頭
+  // 起点の目安: 原本があれば整列後の位置、確定値があればその位置、なければ起点より前で最後に打った単語。どれもなければ曲の頭
   const startSec = () => {
     if (!range[0]) return 0;
     const expected = expectedMs(range[0].key);
@@ -125,29 +118,14 @@ export function Annotator({
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
         曲を聴きながら、音節の頭になる文字（小さいかな・っ・ー・記号は前の文字に含め、英数字の単語は頭だけ）の開始を打ちます。
-        打った時刻は AI 補正の基準点になります。<Kbd>Enter</Kbd> 次の単語の開始に印 /{" "}
+        打った時刻を歌声に合わせて補正し、確定値を作ります。<Kbd>Enter</Kbd> 次の単語の開始に印 /{" "}
         <Kbd>Backspace</Kbd> 直前の印を取り消す / <Kbd>Space</Kbd> 再生・一時停止。打った数: {tapped} / {range.length}
       </Text>
-      {heads.size > 0 && (
-        <Group>
-          <Text size="sm">
-            ブロックの頭（空行のあとの行の最初の単語）: {heads.size - untappedHeads} / {heads.size} 打った。
-            前に間奏があることが多く、打つと AI 補正の精度が上がります（打っていないと要確認に出ます）。
-          </Text>
-          <Checkbox
-            size="xs"
-            label="ブロックの頭だけを打つ"
-            checked={headsOnly}
-            onChange={(e) => setHeadsOnly(e.currentTarget.checked)}
-          />
-        </Group>
-      )}
       <Group align="flex-end">
         <Select
           size="xs"
           w={320}
           label="起点（開始フレーズ）"
-          disabled={headsOnly}
           data={options}
           value={String(from)}
           allowDeselect={false}
@@ -162,21 +140,11 @@ export function Annotator({
           size="xs"
           w={320}
           label="終了フレーズ"
-          disabled={headsOnly}
           data={options.filter((_, i) => i >= from)}
           value={String(to)}
           allowDeselect={false}
           searchable
           onChange={(v) => setTo(Number(v))}
-        />
-        <NumberInput
-          size="xs"
-          w={140}
-          label="タップの遅れ補正"
-          suffix=" ms"
-          step={10}
-          value={latencyMs}
-          onChange={(v) => setLatencyMs(Number(v) || 0)}
         />
         <Button size="xs" onClick={() => playFrom(startSec() - LEAD_IN_SEC)}>
           起点から再生
@@ -214,11 +182,6 @@ export function Annotator({
                     <Text span size="xs" c="dimmed" ml={6}>
                       {t.word}
                     </Text>
-                  )}
-                  {heads.has(t.key) && (
-                    <Badge size="xs" color="grape" ml={6}>
-                      頭
-                    </Badge>
                   )}
                 </Table.Td>
                 {original && <Table.Td ff="monospace">{originalMs(t.key) === undefined ? "" : formatTime(originalMs(t.key)!)}</Table.Td>}

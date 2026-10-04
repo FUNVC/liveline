@@ -1,32 +1,33 @@
 import type { Project } from "./api";
 import { rangeSpan, units, type CharRange } from "./edit";
+import type { Correction } from "./correct";
 import { applyAlignment, tapTargets, type Lyrics, type TapTarget, type Timing } from "./model";
-
-// この信頼度未満の単語は要確認
-export const LOW_CONFIDENCE = 0.5;
+import type { CheckResult } from "./api";
 
 // タイムラインに、出どころごとに並べる段。確定値（編集・出力に使う値）とは別に、読み取り専用で出す
 export type LaneBlock = {
   key: string;
-  range: CharRange;
+  // 確定値の範囲。ブロックをクリックしたときの選択に使う
+  range?: CharRange;
   text: string;
   startMs: number;
   endMs: number;
   sung: boolean;
-  low?: boolean; // 信頼度が低い（要確認）
+  low?: boolean; // 要確認
+  mark?: boolean; // 幅のない印（時刻だけを示す）。text は印の横に出す
 };
 
 export type Lane = { id: string; label: string; color: string; blocks: LaneBlock[] };
 
-export type GroupId = "textalive" | "taps" | "ai";
+export type GroupId = "textalive" | "taps" | "vocal" | "corrected";
 
 export type LaneGroup = { id: GroupId; label: string; lanes: Lane[] };
 
 type Colors = [phrase: string, word: string, char: string];
 
 const TEXTALIVE_COLORS: Colors = ["#d0ebff", "#c5f6fa", "#e3fafc"];
-const AI_COLORS: Colors = ["#e5dbff", "#d0bfff", "#e9e0ff"];
-const TAP_COLORS = ["#ffe8cc", "#ffd8a8", "#fff0db"];
+const TAP_COLORS: Colors = ["#ffe8cc", "#ffd8a8", "#fff0db"];
+const CORRECTED_COLORS: Colors = ["#d3f9d8", "#b2f2bb", "#ebfbee"];
 export const LOW_COLOR = "#ffb3b3";
 
 // 文字ごとのタイミングから、フレーズ・単語・文字の 3 段を作る。onlySung なら歌でない行は出さない
@@ -34,7 +35,7 @@ export function timingLanes(
   lyrics: Lyrics,
   timings: Timing[],
   colors: Colors,
-  options: { onlySung?: boolean; confidence?: Record<string, number> } = {},
+  options: { onlySung?: boolean } = {},
 ): Lane[] {
   const lanes: Lane[] = [
     { id: "phrase", label: "フレーズ", color: colors[0], blocks: [] },
@@ -45,16 +46,15 @@ export function timingLanes(
     const phrase = lyrics.phrases[pi];
     if (options.onlySung && !phrase.sung) return;
     const chars = phrase.words.flatMap((w) => w.chars);
-    const block = (key: string, range: CharRange, low?: boolean): LaneBlock => {
+    const block = (key: string, range: CharRange): LaneBlock => {
       const [startMs, endMs] = rangeSpan(timings, range);
       const text = chars.slice(range.from - p.range.from, range.to - p.range.from).join("");
-      return { key, range, text, startMs, endMs, sung: phrase.sung, low };
+      return { key, range, text, startMs, endMs, sung: phrase.sung };
     };
     lanes[0].blocks.push(block(`${pi}`, p.range));
     p.words.forEach((range, wi) => {
       const key = `${pi}-${wi}`;
-      const confidence = options.confidence?.[key];
-      lanes[1].blocks.push(block(key, range, confidence !== undefined && confidence < LOW_CONFIDENCE));
+      lanes[1].blocks.push(block(key, range));
       for (let i = range.from; i < range.to; i++) lanes[2].blocks.push(block(`${key}-${i}`, { from: i, to: i + 1 }));
     });
   });
@@ -62,12 +62,16 @@ export function timingLanes(
 }
 
 // 見本タップのフレーズ・単語・文字の 3 段。終わりは、単語と文字が次の対象の開始、フレーズの最後の単語（とその最後の文字）が
-// 「フレーズの終わり」のタップ。次がまだ打たれていなければ、開始だけの印にする
-export function tapLanes(lyrics: Lyrics, taps: Record<string, number>): Lane[] {
+// 「フレーズの終わり」のタップ。次がまだ打たれていなければ、開始だけの印にする。low のキーのタップは要確認の色にする
+export function tapLanes(
+  lyrics: Lyrics,
+  taps: Record<string, number>,
+  { colors = TAP_COLORS, low = new Set<string>() }: { colors?: Colors; low?: Set<string> } = {},
+): Lane[] {
   const lanes: Lane[] = [
-    { id: "phrase", label: "フレーズ", color: TAP_COLORS[0], blocks: [] },
-    { id: "word", label: "単語", color: TAP_COLORS[1], blocks: [] },
-    { id: "char", label: "文字", color: TAP_COLORS[2], blocks: [] },
+    { id: "phrase", label: "フレーズ", color: colors[0], blocks: [] },
+    { id: "word", label: "単語", color: colors[1], blocks: [] },
+    { id: "char", label: "文字", color: colors[2], blocks: [] },
   ];
   const us = units(lyrics);
   const targets = tapTargets(lyrics, { chars: true });
@@ -97,6 +101,7 @@ export function tapLanes(lyrics: Lyrics, taps: Record<string, number>): Lane[] {
         startMs: start,
         endMs,
         sung: true,
+        low: low.has(wordKey),
       });
       own.forEach((t, j) => {
         const charStart = taps[t.key];
@@ -111,6 +116,7 @@ export function tapLanes(lyrics: Lyrics, taps: Record<string, number>): Lane[] {
           startMs: charStart,
           endMs: Math.max(charEnd ?? charStart, charStart),
           sung: true,
+          low: low.has(t.key),
         });
       });
     });
@@ -129,25 +135,57 @@ export function tapLanes(lyrics: Lyrics, taps: Record<string, number>): Lane[] {
   return lanes;
 }
 
-export function sourceGroups(project: Project): LaneGroup[] {
-  const { lyrics, timings, alignment, taps, ai } = project;
+// 歌声の段: 発声区間、立ち上がり、強制アラインメントで求めた単語の位置
+function vocalLanes(lyrics: Lyrics, vocal: CheckResult): Lane[] {
+  const base = { sung: true };
+  return [
+    {
+      id: "segments",
+      label: "発声区間",
+      color: "#d0ebff",
+      blocks: vocal.segments.map(([startMs, endMs], i) => ({ ...base, key: `${i}`, text: "", startMs, endMs })),
+    },
+    {
+      id: "onsets",
+      label: "立ち上がり",
+      color: "#ffd43b",
+      blocks: vocal.onsets.map(([ms]) => ({ ...base, key: `${ms}`, text: "", startMs: ms, endMs: ms, mark: true })),
+    },
+    {
+      id: "forced",
+      label: "強制アラインメント",
+      color: "#cc5de8",
+      blocks: Object.entries(vocal.forced).map(([key, ms]) => {
+        const [pi, wi] = key.split("-").map(Number);
+        return { ...base, key, text: lyrics.phrases[pi]?.words[wi]?.chars.join("") ?? "", startMs: ms, endMs: ms, mark: true };
+      }),
+    },
+  ];
+}
+
+export type VoiceView = { vocal: CheckResult; correction: Correction };
+
+export function sourceGroups(project: Project, voice: VoiceView | null): LaneGroup[] {
+  const { lyrics, timings, alignment, taps } = project;
   if (!lyrics) return [];
   const groups: LaneGroup[] = [];
+  if (voice) groups.push({ id: "vocal", label: "歌声", lanes: vocalLanes(lyrics, voice.vocal) });
+  const tapCount = Object.keys(taps ?? {}).length;
+  if (taps && tapCount) {
+    groups.push({ id: "taps", label: `見本タップ（打った値 ${tapCount}）`, lanes: tapLanes(lyrics, taps) });
+  }
+  if (voice) {
+    const low = new Set(voice.correction.review.map((r) => r.key));
+    groups.push({
+      id: "corrected",
+      label: `見本タップ（補正後。赤は要確認 ${low.size}）`,
+      lanes: tapLanes(lyrics, voice.correction.taps, { colors: CORRECTED_COLORS, low }),
+    });
+  }
   if (timings?.original) {
     // 原本は TextAlive の時刻なので、確定値と見比べられるよう、整列をかけたローカル時刻で出す
     const local = timings.original.map(([s, e]): Timing => [applyAlignment(alignment, s), applyAlignment(alignment, e)]);
     groups.push({ id: "textalive", label: "TextAlive（原本）", lanes: timingLanes(lyrics, local, TEXTALIVE_COLORS) });
-  }
-  const tapCount = Object.keys(taps ?? {}).length;
-  if (taps && tapCount) {
-    groups.push({ id: "taps", label: `見本タップ（${tapCount}）`, lanes: tapLanes(lyrics, taps) });
-  }
-  if (ai) {
-    groups.push({
-      id: "ai",
-      label: "AI 補正（最新）",
-      lanes: timingLanes(lyrics, ai.candidate, AI_COLORS, { onlySung: true, confidence: ai.confidence }),
-    });
   }
   return groups;
 }

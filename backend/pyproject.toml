@@ -9,7 +9,6 @@ requires-python = ">=3.12"
 dependencies = [
     "demucs>=4.1.0",
     "fastapi>=0.142.2",
-    "mlx-whisper>=0.4.3",
     "numpy>=1.26.4",
     "pykakasi>=2.3.0",
     "python-multipart>=0.0.32",

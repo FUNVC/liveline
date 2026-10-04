@@ -2,7 +2,7 @@ import { ActionIcon, Group, Text } from "@mantine/core";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "./api";
-import { sourceGroups } from "./laneData";
+import { sourceGroups, type VoiceView } from "./laneData";
 import { notifyError } from "./notify";
 import { loadPeaks } from "./peaks";
 import { LaneToggles, lanesHeight, SourceLanes } from "./SourceLanes";
@@ -13,14 +13,16 @@ const MAX_ZOOM = 800;
 // コマ送りの 1 コマ（30fps）
 const FRAME_MS = 1000 / 30;
 
-// 確定値がまだない歌詞（テキストで取り込んで、AI の結果を採用する前）で使う簡易なタイムライン。
-// 波形のクリックで再生位置を動かし、見本タップと AI 補正の結果を出どころごとに見られる
+// 確定値がまだない歌詞（テキストで取り込んで、見本タップから確定値を作る前）で使う簡易なタイムライン。
+// 波形のクリックで再生位置を動かし、見本タップと歌声の確認の結果を段ごとに見られる
 export function TapTimeline({
   project,
   audioRef,
+  voice,
 }: {
   project: Project;
   audioRef: RefObject<HTMLAudioElement | null>;
+  voice: VoiceView | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -30,7 +32,7 @@ export function TapTimeline({
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewWidth, setViewWidth] = useState(800);
 
-  const groups = useMemo(() => sourceGroups(project), [project.lyrics, project.taps, project.ai]);
+  const groups = useMemo(() => sourceGroups(project, voice), [project.lyrics, project.taps, voice]);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
 

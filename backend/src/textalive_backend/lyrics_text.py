@@ -12,9 +12,10 @@ import re
 import unicodedata
 from functools import cache
 
+import pykakasi
 from sudachipy import dictionary, tokenizer
 
-from .align import kana
+_kks = pykakasi.kakasi()
 
 KANJI = re.compile(r"[\u4e00-\u9fff々〆]")
 # 読みを持たない記号や空白
@@ -28,6 +29,12 @@ def _tokenizer():
 
 def _hiragana(katakana: str) -> str:
     return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in katakana)
+
+
+def kana(text: str) -> str:
+    # 漢字・英字を問わず読み（ひらがな）に揃え、記号と空白は捨てる
+    out = "".join(item["hira"] for item in _kks.convert(text))
+    return "".join(c for c in out if c.isalnum())
 
 
 def reading(text: str) -> str:

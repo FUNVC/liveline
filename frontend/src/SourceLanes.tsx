@@ -31,7 +31,7 @@ export function LaneLabel({ top, label }: { top: number; label: string }) {
   );
 }
 
-// 出どころごとの時刻を、確定値の下に読み取り専用で並べる。ブロックをクリックすると、その範囲を選択する
+// 出どころごとの時刻や歌声の検出結果を、確定値の下に読み取り専用で並べる。ブロックをクリックすると、その範囲を選択する
 export function SourceLanes({
   groups,
   top,
@@ -61,10 +61,32 @@ export function SourceLanes({
               y += ROW_H;
               return lane.blocks.map((b) => {
                 if (b.endMs < visibleFrom || b.startMs > visibleTo) return null;
+                if (b.mark) {
+                  return (
+                    <div
+                      key={`${group.id}-${lane.id}-${b.key}`}
+                      title={`${group.label}: ${b.text} ${formatTime(b.startMs)}`}
+                      style={{
+                        position: "absolute",
+                        top: laneTop,
+                        height: ROW_H - 2,
+                        left: b.startMs * pxPerMs,
+                        width: 2,
+                        background: lane.color,
+                        fontSize: 11,
+                        color: "#c1c2c5",
+                        whiteSpace: "nowrap",
+                        pointerEvents: "none",
+                      }}
+                    >
+                      <span style={{ position: "absolute", left: 4 }}>{b.text}</span>
+                    </div>
+                  );
+                }
                 return (
                   <div
                     key={`${group.id}-${lane.id}-${b.key}`}
-                    onClick={onSelect ? () => onSelect(b.range) : undefined}
+                    onClick={onSelect && b.range ? () => onSelect(b.range!) : undefined}
                     title={`${group.label} ${lane.label}: ${b.text}  ${formatTime(b.startMs)}〜${formatTime(b.endMs)}`}
                     style={{
                       position: "absolute",
@@ -82,7 +104,7 @@ export function SourceLanes({
                       overflow: "hidden",
                       whiteSpace: "nowrap",
                       userSelect: "none",
-                      cursor: onSelect ? "pointer" : "default",
+                      cursor: onSelect && b.range ? "pointer" : "default",
                     }}
                   >
                     {b.text}
