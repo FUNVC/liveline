@@ -9,10 +9,11 @@ export const ROW_H = 28;
 export const lanesHeight = (groups: LaneGroup[]) =>
   groups.reduce((height, g) => height + LABEL_H + g.lanes.length * ROW_H, 0);
 
-// 段ごとの見出し。横スクロールしても、見出しは表示領域の左端に残る
+// 段ごとの見出し。横スクロールしても、見出しは表示領域の左端に残る。
+// 下の段の内容と半分被らないよう、見出しの高さの半分だけ上にずらす
 export function LaneLabel({ top, label }: { top: number; label: string }) {
   return (
-    <div style={{ position: "absolute", top, left: 0, right: 0, height: LABEL_H, pointerEvents: "none" }}>
+    <div style={{ position: "absolute", top: top - LABEL_H / 2, left: 0, right: 0, height: LABEL_H, pointerEvents: "none" }}>
       <span
         style={{
           position: "sticky",
