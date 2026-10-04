@@ -36,6 +36,8 @@ export function Editor({
   const [rate, setRate] = useState(1);
   const [tab, setTab] = useState<string | null>("lyrics");
   const [selection, setSelection] = useState<CharRange | null>(null);
+  // AI 補正の要確認から見本タップに飛ぶときの、打つフレーズ。タブを直接開いたときは使わない
+  const [tapPhrase, setTapPhrase] = useState<number | null>(null);
   const [history, setHistory] = useState<History<Snapshot>>(emptyHistory);
 
   const commit = (patch: Partial<Project>) => {
@@ -124,7 +126,10 @@ export function Editor({
       )}
       <Tabs
         value={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          setTab(next);
+          setTapPhrase(null);
+        }}
         keepMounted={false}
         style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
       >
@@ -146,6 +151,10 @@ export function Editor({
             selection={selection}
             onSelect={setSelection}
             playFrom={playFrom}
+            onTap={(phrase) => {
+              setTapPhrase(phrase);
+              setTab("annotate");
+            }}
           />
         </Tabs.Panel>
         {ready && (
@@ -158,7 +167,7 @@ export function Editor({
         </Tabs.Panel>
         {project.lyrics && (
           <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-            <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} />
+            <Annotator project={project} update={update} playFrom={playFrom} audioRef={audioRef} initialPhrase={tapPhrase} />
           </Tabs.Panel>
         )}
       </Tabs>

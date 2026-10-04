@@ -20,6 +20,7 @@ export function AiPanel({
   selection,
   onSelect,
   playFrom,
+  onTap,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
@@ -27,6 +28,7 @@ export function AiPanel({
   selection: CharRange | null;
   onSelect: (range: CharRange) => void;
   playFrom: (sec: number) => void;
+  onTap: (phrase: number) => void;
 }) {
   const [bias, setBias] = useState<number | string>(project.ai?.biasMs ?? DEFAULT_BIAS_MS);
   const { lyrics, timings, ai } = project;
@@ -149,6 +151,7 @@ export function AiPanel({
                 <Table.Th>単語</Table.Th>
                 <Table.Th w={80}>信頼度</Table.Th>
                 <Table.Th w={50} />
+                {project.lyricsSource === "text" && <Table.Th w={80} />}
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -170,6 +173,20 @@ export function AiPanel({
                       ▶
                     </ActionIcon>
                   </Table.Td>
+                  {project.lyricsSource === "text" && (
+                    <Table.Td>
+                      <Button
+                        size="compact-xs"
+                        variant="light"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onTap(w.pi);
+                        }}
+                      >
+                        打つ
+                      </Button>
+                    </Table.Td>
+                  )}
                 </Table.Tr>
               ))}
             </Table.Tbody>

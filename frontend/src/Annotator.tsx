@@ -1,6 +1,7 @@
 import { ActionIcon, Button, Group, Kbd, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Project } from "./api";
+import { rangeSpan, units } from "./edit";
 import { formatTime } from "./format";
 import { applyAlignment, spans, tapTargets } from "./model";
 
@@ -13,18 +14,19 @@ export function Annotator({
   update,
   playFrom,
   audioRef,
+  initialPhrase,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
   playFrom: (sec: number) => void;
   audioRef: RefObject<HTMLAudioElement | null>;
+  initialPhrase: number | null;
 }) {
   const [latencyMs, setLatencyMs] = useState(0);
-  const [from, setFrom] = useState(0);
-  const [to, setTo] = useState(0);
 
   const { lyrics, timings, alignment } = project;
   const taps = project.taps ?? {};
+  const wordUnits = useMemo(() => units(lyrics!), [lyrics]);
   const targets = useMemo(() => tapTargets(lyrics!), [lyrics]);
   // 原本があるときだけ、TextAlive の時刻と、整列後の期待位置との差を見せる
   const original = useMemo(
@@ -45,6 +47,9 @@ export function Annotator({
       })),
     [targets, lyrics],
   );
+  const initial = Math.max(phrases.findIndex((p) => p.pi === initialPhrase), 0);
+  const [from, setFrom] = useState(initial);
+  const [to, setTo] = useState(initial);
   const range = targets.filter((t) => t.phrase >= phrases[from]?.pi && t.phrase <= phrases[to]?.pi);
   const next = range.find((t) => taps[t.key] === undefined);
 
@@ -75,11 +80,15 @@ export function Annotator({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // 起点の目安: 原本があれば整列後の位置、なければ起点より前で最後に打った単語。どちらもなければ曲の頭
+  // 起点の目安: 原本があれば整列後の位置、AI 補正の結果があればその位置、なければ起点より前で最後に打った単語。どれもなければ曲の頭
   const startSec = () => {
     if (!range[0]) return 0;
     const expected = expectedMs(range[0].key);
     if (expected !== undefined) return expected / 1000;
+    if (timings) {
+      const [pi, wi] = range[0].key.split("-").map(Number);
+      return rangeSpan(timings.confirmed, wordUnits[pi].words[wi])[0] / 1000;
+    }
     const before = targets.filter((t) => t.phrase < range[0].phrase && taps[t.key] !== undefined);
     return before.length ? taps[before[before.length - 1].key] / 1000 : 0;
   };
