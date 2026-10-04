@@ -7,7 +7,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import exports, jobs, storage
+from . import exports, jobs, lyrics_text, storage
+from .align import kana
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -22,6 +23,25 @@ class CreateProject(BaseModel):
 class AlignRequest(BaseModel):
     # Whisper の単語開始が実際より早く出る分（ms）。Phase 0 の 2 曲で 350〜520ms で、2 曲の正解で調整した値
     biasMs: int = 340
+
+
+class LyricsText(BaseModel):
+    text: str
+
+
+class Words(BaseModel):
+    words: list[str]
+
+
+@app.post("/api/lyrics/split")
+def split_lyrics(body: LyricsText):
+    return {"phrases": lyrics_text.split_phrases(body.text)}
+
+
+@app.post("/api/lyrics/readings")
+def readings(body: Words):
+    # Whisper との対応づけに使う読み。単語ごとの上書きがないときの値を、画面に見せるために返す
+    return {"readings": [kana(w) for w in body.words]}
 
 
 @app.get("/api/textalive-token")

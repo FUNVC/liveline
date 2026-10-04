@@ -1,9 +1,11 @@
-import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, Text, TextInput, Textarea } from "@mantine/core";
 import { useMemo, useState } from "react";
-import type { Project } from "./api";
+import { api, type Project } from "./api";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "./CommitNumber";
 import { formatTime } from "./format";
+import { fromPhrases } from "./lyricsText";
+import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "./notify";
 import { applyAlignment, IDENTITY, mergeChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "./model";
 
@@ -21,6 +23,7 @@ export function LyricsPanel({
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
   const { alignment, lyrics, timings } = project;
 
   const phrases = useMemo(
@@ -50,6 +53,31 @@ export function LyricsPanel({
         alignment: IDENTITY,
         chorusSections,
       });
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 歌詞を差し替えると、単語の番号で持つ taps や AI の結果は意味を失うので捨てる
+  const fromText = async () => {
+    if (project.lyrics && !window.confirm("今の歌詞、打ったタイミング、AI 補正の結果を捨てて、歌詞を差し替えます。")) return;
+    setBusy(true);
+    try {
+      const phrases = await api.splitLyrics(text);
+      if (!phrases.length) throw new Error("歌詞が空です");
+      update({
+        textalive: undefined,
+        lyrics: fromPhrases(phrases),
+        lyricsSource: "text",
+        timings: undefined,
+        ai: undefined,
+        taps: undefined,
+        alignment: IDENTITY,
+        chorusSections: undefined,
+      });
+      setText("");
     } catch (e) {
       notifyError(e);
     } finally {
@@ -95,6 +123,22 @@ export function LyricsPanel({
           )}
         </FileButton>
       </Group>
+      <Group align="flex-end">
+        <Textarea
+          size="xs"
+          w={440}
+          label="歌詞のテキストから作る（1 行が 1 フレーズ）"
+          autosize
+          minRows={2}
+          maxRows={8}
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+        />
+        <Button size="xs" disabled={busy || !text.trim()} loading={busy} onClick={fromText}>
+          テキストから取り込む
+        </Button>
+      </Group>
+      {lyrics && project.lyricsSource === "text" && <TextLyricsEditor project={project} update={update} />}
       {lyrics && timings && (
         <>
           <Group align="flex-end">

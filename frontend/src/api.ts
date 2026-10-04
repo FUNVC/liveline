@@ -63,6 +63,10 @@ export const api = {
   listProjects: () => request<ProjectSummary[]>("/api/projects"),
   createProject: (name: string) => request<Project>("/api/projects", json("POST", { name })),
   textaliveToken: () => request<{ token: string }>("/api/textalive-token").then((r) => r.token),
+  splitLyrics: (text: string) =>
+    request<{ phrases: string[][] }>("/api/lyrics/split", json("POST", { text })).then((r) => r.phrases),
+  lyricsReadings: (words: string[]) =>
+    request<{ readings: string[] }>("/api/lyrics/readings", json("POST", { words })).then((r) => r.readings),
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
   saveProject: (project: Project) =>
     request<Project>(`/api/projects/${project.id}`, json("PUT", project)),

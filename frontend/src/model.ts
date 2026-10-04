@@ -7,7 +7,8 @@ export type Lyrics = {
   phrases: {
     // 歌でない行（クレジットなど）は AI 補正と書き出しの対象から外す
     sung: boolean;
-    words: { chars: string[] }[];
+    // reading（ひらがな）は、自動で付く読みを上書きする。Whisper との対応づけに使う
+    words: { chars: string[]; reading?: string }[];
   }[];
 };
 
