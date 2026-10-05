@@ -28,6 +28,10 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 
 楽曲は `workspace/` に保存される。場所は環境変数 `TEXTALIVE_WORKSPACE` で変えられる。
 
+## 配布用アプリの作成
+
+`task package` で、server・フロントエンド・FFmpeg を同梱したデスクトップアプリを `desktop/dist/` に作る（Mac は dmg、Windows は nsis のインストーラー）。FFmpeg は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する。署名はしていない。ai は同梱しないので、歌詞の分割と歌声の確認は使えない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/TextAlive/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
+
 ## テスト
 
 `task check`（ai の pytest と ruff、server とフロントエンドの vitest と型チェック）

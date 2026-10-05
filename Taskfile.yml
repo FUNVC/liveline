@@ -90,3 +90,10 @@ tasks:
     dir: desktop
     cmds:
       - nr start
+
+  package:
+    desc: 配布用のデスクトップアプリ（server・フロントエンド・FFmpeg を同梱、ai は同梱しない）を desktop/dist に作る。FFmpeg は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する
+    cmds:
+      - task: build
+      - cd backend/server && nr build
+      - cd desktop && nr build

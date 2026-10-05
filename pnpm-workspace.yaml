@@ -5,3 +5,7 @@ packages:
   - desktop
 allowBuilds:
   '@serialport/bindings-cpp': true
+  electron-winstaller: false
+  ffmpeg-static: true
+  esbuild: true
+  '@ffprobe-installer/darwin-arm64': true
