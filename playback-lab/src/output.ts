@@ -7,8 +7,8 @@ const video = document.querySelector("video")!;
 video.src = params.get("src")!;
 video.muted = true;
 
-// 開始位置のシークと play() に時間がかかる分、少し先を狙う。残りのずれは補正ループが詰める
-const START_LEAD_SEC = 0.2;
+// シークが終わるまでの時間の初期値。実測値で更新する
+let seekLatencySec = 0.2;
 // 開始・シーク直後は追従途中なので、統計に入れない
 const SETTLE_MS = 2000;
 
@@ -20,18 +20,38 @@ let settleUntil = 0;
 let frameDurSec = 1 / 30;
 let lastMediaTime: number | null = null;
 
+// シーク中は古い位置のフレームが届き続けるので、その間は補正しない（補正すると連続でシークし直す）
+let seeking = false;
+
 function seekTo(sec: number): Promise<void> {
+  seeking = true;
   settleUntil = performance.now() + SETTLE_MS;
   lastMediaTime = null;
   return new Promise((resolve) => {
-    video.addEventListener("seeked", () => resolve(), { once: true });
+    video.addEventListener(
+      "seeked",
+      () => {
+        seeking = false;
+        settleUntil = performance.now() + SETTLE_MS;
+        resolve();
+      },
+      { once: true },
+    );
     video.currentTime = sec;
   });
 }
 
+// シークが終わる頃の期待位置へ飛ぶ。かかった時間を測って、次回以降の見込みに使う
+async function seekToExpected(a: Anchor) {
+  const issued = performance.now();
+  await seekTo(expectedPos(a, nowEpochMs() + seekLatencySec * 1000));
+  const took = (performance.now() - issued) / 1000;
+  seekLatencySec = (seekLatencySec + took) / 2;
+}
+
 async function start(next: Anchor) {
   anchor = next;
-  await seekTo(expectedPos(next, nowEpochMs()) + START_LEAD_SEC);
+  await seekToExpected(next);
   // 待っている間に別の操作が来ていたら何もしない
   if (anchor !== next) return;
   await video.play();
@@ -39,7 +59,7 @@ async function start(next: Anchor) {
 
 function onFrame(_now: number, meta: VideoFrameCallbackMetadata) {
   video.requestVideoFrameCallback(onFrame);
-  if (!anchor) return;
+  if (!anchor || seeking) return;
 
   if (lastMediaTime !== null) {
     const step = meta.mediaTime - lastMediaTime;
@@ -55,7 +75,7 @@ function onFrame(_now: number, meta: VideoFrameCallbackMetadata) {
   const c = correct(drift, frameDurSec);
   if (c.kind === "seek") {
     seekCount++;
-    void seekTo(video.currentTime + c.bySec + START_LEAD_SEC);
+    void seekToExpected(anchor);
   } else {
     video.playbackRate = c.rate;
   }

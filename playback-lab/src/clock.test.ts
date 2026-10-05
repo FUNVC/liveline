@@ -27,8 +27,8 @@ describe("correct", () => {
   });
 
   it("100ms 以上ずれたらシークで戻す", () => {
-    expect(correct(0.2, frame)).toEqual({ kind: "seek", bySec: -0.2 });
-    expect(correct(-0.1, frame)).toEqual({ kind: "seek", bySec: 0.1 });
+    expect(correct(0.2, frame)).toEqual({ kind: "seek" });
+    expect(correct(-0.1, frame)).toEqual({ kind: "seek" });
   });
 });
 

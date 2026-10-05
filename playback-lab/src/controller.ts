@@ -75,11 +75,16 @@ $("reset").onclick = () => {
 // 出力先の割り当て
 const selects = new Map<Role, HTMLSelectElement>();
 $("launcherName").textContent = launcher.name;
-void launcher.listDisplays().then((displays) => {
+// Chrome の getScreenDetails は、クリックなどの操作の中でしか許可を求められない
+$("listDisplays").onclick = async () => {
+  const displays = await launcher.listDisplays();
+  $("assign").replaceChildren();
+  selects.clear();
   if (displays.length === 0) {
     $("displayNote").textContent =
-      "ディスプレイ一覧を取得できない。Chrome のアドレスバーで「ウィンドウの管理」を許可し、リロードする";
+      "ディスプレイ一覧を取得できない。Chrome のアドレスバーで「ウィンドウの管理」を許可し、もう一度押す";
     $("displayNote").className = "warn";
+    return;
   }
   ROLES.forEach((role, i) => {
     const label = document.createElement("label");
@@ -91,13 +96,19 @@ void launcher.listDisplays().then((displays) => {
     label.append(select, " ");
     $("assign").append(label);
   });
-});
+};
 
 $("open").onclick = async () => {
   const motion = $<HTMLSelectElement>("motion").value;
-  for (const [role, select] of selects) {
-    const src = role === "motion" ? motion : LYRIC_SRC;
-    await launcher.open(role, select.value, `/output.html?role=${role}&src=${encodeURIComponent(src)}`);
+  $("displayNote").textContent = "";
+  try {
+    for (const [role, select] of selects) {
+      const src = role === "motion" ? motion : LYRIC_SRC;
+      await launcher.open(role, select.value, `/output.html?role=${role}&src=${encodeURIComponent(src)}`);
+    }
+  } catch (e) {
+    $("displayNote").textContent = String(e);
+    $("displayNote").className = "warn";
   }
 };
 $("close").onclick = () => void launcher.closeAll();

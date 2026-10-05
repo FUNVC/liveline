@@ -14,13 +14,13 @@ const DEADBAND_FRAMES = 0.25;
 const MAX_RATE_DELTA = 0.05;
 
 export type Correction =
-  | { kind: "seek"; bySec: number }
+  | { kind: "seek" }
   | { kind: "rate"; rate: number };
 
 /** drift は 映像の位置 − 期待位置（秒）。正なら映像が進みすぎている */
 export function correct(driftSec: number, frameDurSec: number): Correction {
   if (Math.abs(driftSec) >= SEEK_THRESHOLD_SEC) {
-    return { kind: "seek", bySec: -driftSec };
+    return { kind: "seek" };
   }
   if (Math.abs(driftSec) < frameDurSec * DEADBAND_FRAMES) {
     return { kind: "rate", rate: 1 };

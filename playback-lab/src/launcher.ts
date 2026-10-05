@@ -41,19 +41,21 @@ const electronLauncher = (api: NonNullable<Window["labElectron"]>): Launcher => 
 // Window Management API（getScreenDetails）で画面の位置を取り、window.open で置く
 function chromeLauncher(): Launcher {
   const opened: Window[] = [];
+  let screens: Awaited<ReturnType<NonNullable<Window["getScreenDetails"]>>>["screens"] = [];
   return {
     name: "Chrome",
     async listDisplays() {
       if (!window.getScreenDetails) return [];
-      const { screens } = await window.getScreenDetails();
+      ({ screens } = await window.getScreenDetails());
       return screens.map((s, i) => ({ id: String(i), label: s.label || `画面 ${i + 1}`, isPrimary: s.isPrimary }));
     },
     async open(role, displayId, url) {
-      const { screens } = await window.getScreenDetails!();
+      // ポップアップは操作（クリック）の直後でないとブロックされるので、await を挟まずに開く
       const s = screens[Number(displayId)];
       const features = `popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`;
       const w = window.open(url, `output-${role}`, features);
-      if (w) opened.push(w);
+      if (!w) throw new Error("ポップアップがブロックされた。アドレスバーで localhost:5174 のポップアップを許可する");
+      opened.push(w);
     },
     async closeAll() {
       for (const w of opened.splice(0)) w.close();
