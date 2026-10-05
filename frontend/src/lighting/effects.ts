@@ -7,7 +7,6 @@ import type { Effect, EffectName, Rgb } from "@textalive/shared";
 export const EFFECT_LABELS: Record<EffectName, string> = {
   solid: "全台同色",
   flash: "点滅",
-  blackout: "ブラックアウト",
   chase: "チェイス",
   wave: "ウェーブ",
   rainbow: "レインボー",
@@ -30,7 +29,6 @@ const mod = (x: number, n: number) => ((x % n) + n) % n;
 const RENDERERS: Record<EffectName, (effect: Effect, t: number, i: number, n: number) => Rgb> = {
   solid: ({ color }) => color,
   flash: ({ color, speed }, t) => (Math.floor(t * speed * 2) % 2 === 0 ? color : BLACK),
-  blackout: () => BLACK,
   // 光が端から端へ流れ、後ろに尾を引く
   chase: ({ color, speed }, t, i, n) => scale(color, Math.max(0, 1 - mod(t * speed * n - i, n) / 3)),
   // 明るさの波が器具の並びに沿って流れる

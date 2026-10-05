@@ -118,6 +118,9 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
         <>
           <LightEmulator track={draft.track!} audioRef={audioRef} />
           <Group gap="xs" align="flex-end">
+            <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
+              削除
+            </Button>
             {EFFECT_NAMES.map((name) => (
               <Button
                 key={name}
@@ -128,9 +131,6 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
                 {EFFECT_LABELS[name]}
               </Button>
             ))}
-            <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
-              消す
-            </Button>
             <Button size="xs" color="gray" variant={mode === "bar" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "bar" })}>
               小節の頭を指定
             </Button>
@@ -171,7 +171,7 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
             </Text>
           </Group>
           <Text size="xs" c="dimmed">
-            演出を選んで、上のタイムラインの「照明」の行をなぞると、なぞった拍にその演出が入ります。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
+            演出を選んで、上のタイムラインの「照明」の行をなぞると、なぞった拍にその演出が入ります。「削除」を選んでなぞるか、右クリックしながらなぞると、演出を消せます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
             黄色の線は小節の頭で、「小節の頭を指定」のあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。照明の出力を開いて音源を再生すると、いまの位置の演出が器具に出ます。
           </Text>
 

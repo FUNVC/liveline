@@ -72,7 +72,7 @@ export type AssetVersion = LyricVersion | MotionVersion | LightingVersion;
 
 export type Rgb = [number, number, number];
 
-export const EFFECT_NAMES = ["solid", "flash", "blackout", "chase", "wave", "rainbow"] as const;
+export const EFFECT_NAMES = ["solid", "flash", "chase", "wave", "rainbow"] as const;
 export type EffectName = (typeof EFFECT_NAMES)[number];
 
 // 照明器具に出す色の作り方。speed は「渡す時刻の単位あたりの回数」で、演出テストでは回/秒、演出データでは回/拍
