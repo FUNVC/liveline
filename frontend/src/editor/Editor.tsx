@@ -1,5 +1,5 @@
 import { Tabs, Text } from "@mantine/core";
-import { IconAdjustments, IconFileText, IconHandFinger, IconMovie, IconSettings } from "@tabler/icons-react";
+import { IconAdjustments, IconBulb, IconFileText, IconHandFinger, IconMovie, IconSettings } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "../shared/api";
@@ -7,6 +7,7 @@ import { CheckPanel } from "./CheckPanel";
 import { correctTaps, type Check } from "../timing/correct";
 import type { CharRange } from "../timing/edit";
 import { emptyHistory, record, redo, undo, type History } from "../timing/history";
+import { LightingEditor } from "../lighting/LightingEditor";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
 import type { VoiceView } from "../timing/laneData";
 import { TapTimeline } from "./TapTimeline";
@@ -28,7 +29,7 @@ const snapshotOf = (p: Project): Snapshot => ({
   chorusSections: p.chorusSections,
 });
 
-export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video"] as const;
+export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video", "lighting"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export function Editor({
@@ -160,7 +161,7 @@ export function Editor({
   };
   // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある
   // URL で、まだ開けないタブ（歌詞がない・確定値がないなど）を指していたら、最初のタブへ戻す
-  const allowed = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready }[tab];
+  const allowed = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, lighting: true }[tab];
   useEffect(() => {
     if (!allowed) onTabChange("lyrics", { replace: true });
   });
@@ -220,6 +221,9 @@ export function Editor({
           <Tabs.Tab value="video" leftSection={<IconMovie size={16} />} disabled={!ready} title={ready ? undefined : blocked.video}>
             映像
           </Tabs.Tab>
+          <Tabs.Tab value="lighting" leftSection={<IconBulb size={16} />}>
+            照明
+          </Tabs.Tab>
           {nextStep && (
             <Text size="xs" c="dimmed" ml="auto" style={{ alignSelf: "center" }}>
               {nextStep}
@@ -258,6 +262,9 @@ export function Editor({
             <VideoPanel project={project} update={update} audioRef={audioRef} />
           </Tabs.Panel>
         )}
+        <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <LightingEditor project={project} audioRef={audioRef} />
+        </Tabs.Panel>
       </Tabs>
     </div>
   );
