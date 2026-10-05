@@ -71,7 +71,21 @@ ipcMain.handle("desktop:close-outputs", () => {
   for (const role of [...outputs.keys()]) closeOutput(role);
 });
 
-app.whenReady().then(() => {
+// dev では Vite と同時に起動するので、APP_URL が応答するまで待つ
+async function waitForApp() {
+  for (let i = 0; i < 120; i++) {
+    try {
+      await fetch(APP_URL);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  throw new Error(`${APP_URL} に接続できません`);
+}
+
+app.whenReady().then(async () => {
+  await waitForApp();
   control = new BrowserWindow({
     width: 1400,
     height: 900,

@@ -33,12 +33,9 @@ tasks:
       - cd playback-lab && nr test && nr typecheck
 
   dev:
-    desc: server、ai、Vite dev server を同時に起動する（Vite は http://localhost:5173）
-    deps: [dev:server, dev:ai, dev:frontend]
-
-  dev:no-ai:
-    desc: ai（Python）なしで server と Vite dev server を起動する
-    deps: [dev:server, dev:frontend]
+    desc: server、ai、Vite dev server、デスクトップアプリ（Electron）を mprocs のペインで同時に起動する（Vite は http://localhost:5173。ブラウザでも開ける）。mprocs は brew install mprocs（0.10 以降のコマンド名は dekit）
+    cmds:
+      - dekit mprocs
 
   dev:server:
     dir: backend/server
@@ -54,6 +51,13 @@ tasks:
     dir: frontend
     cmds:
       - nr dev
+
+  dev:desktop:
+    dir: desktop
+    env:
+      APP_URL: http://localhost:5173
+    cmds:
+      - nr start
 
   build:
     desc: フロントエンドをビルドする
@@ -75,7 +79,7 @@ tasks:
       - uv run uvicorn textalive_backend.app:app --port 8001
 
   desktop:
-    desc: デスクトップアプリ（Electron）で開く。別画面への出力はこちらでだけ使える。先に start（または dev と APP_URL=http://localhost:5173）を起動しておく
+    desc: デスクトップアプリ（Electron）で開く。別画面への出力はこちらでだけ使える。先に start を起動しておく（開発中は task dev が Electron も起動する）
     dir: desktop
     cmds:
       - nr start

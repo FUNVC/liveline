@@ -1,0 +1,11 @@
+# task dev から起動する。プロセスごとにペインが分かれる（↑↓/j,k で切り替え、r で再起動、q で終了）
+procs:
+  server:
+    cmd: [task, dev:server]
+  ai:
+    # Python 環境がない場合はこのペインだけが失敗する。ほかは動く
+    cmd: [task, dev:ai]
+  frontend:
+    cmd: [task, dev:frontend]
+  desktop:
+    cmd: [task, dev:desktop]

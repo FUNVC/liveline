@@ -17,13 +17,13 @@ Apple Silicon の macOS で動かす。次のものが必要。
 - `backend/ai/`: 歌詞の分割・読みの付与と、歌声の確認（Python、FastAPI。Apple Silicon 専用）
 - `packages/shared/`: frontend と server が共有する型
 
-ai は Python 環境が要るので、なくても server と frontend だけで動く（`task setup:node`、`task dev:no-ai`）。そのとき、歌詞のテキスト分割と歌声の確認だけが 503 になり、それ以外の編集・再生・書き出しは使える。
+ai は Python 環境が要るので、なくても server と frontend だけで動く（`task setup:node`。`task dev` の ai ペインは失敗するが無視してよい）。そのとき、歌詞のテキスト分割と歌声の確認だけが 503 になり、それ以外の編集・再生・書き出しは使える。
 
 `task setup` で、フロントエンドとバックエンドの依存のインストールと、歌声の確認に使うモデルの取得（Demucs、MMS。数 GB）を行う。モデルは初回だけ取得し、以降の歌声の確認・編集・書き出しはネットワークなしで動く（TextAlive の URL から歌詞を取り込むときだけ通信する）。モデルだけ取り直すなら `task models`。
 
 ## 起動
 
-- 開発: `task dev`（Vite は http://localhost:5173。ai なしなら `task dev:no-ai`）
+- 開発: `task dev`（[mprocs](https://github.com/pvolok/mprocs) のペインで server・ai・Vite・デスクトップアプリを同時に起動する。ブラウザなら http://localhost:5173）。mprocs は `brew install mprocs` で入れる
 - ビルド済みを配信: `task start`（http://localhost:8000。歌詞の分割と歌声の確認も使うなら、別のターミナルで `task start:ai`）
 
 プロジェクトは `workspace/` に保存される。場所は環境変数 `TEXTALIVE_WORKSPACE` で変えられる。
@@ -102,7 +102,7 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 
 ### 出力
 
-別画面への出力（リリックA・リリックB・モーション）はデスクトップアプリでだけ使える。`task build` のあと、`task start` を起動して `task desktop` で開く（開発中は `task dev` を起動し、`APP_URL=http://localhost:5173 task desktop`）。初回は `ni` のあとに Electron 本体の取得が要る（pnpm のビルドスクリプトの承認が必要）。
+別画面への出力（リリックA・リリックB・モーション）はデスクトップアプリでだけ使える。`task build` のあと、`task start` を起動して `task desktop` で開く（開発中は `task dev` がデスクトップアプリも起動する）。初回は `ni` のあとに Electron 本体の取得が要る（pnpm のビルドスクリプトの承認が必要）。
 
 「出力」で、OS が認識しているディスプレイを各出力に割り当て、音声の出力先を選び、「出力ウィンドウを開く」を押す。割り当てと、各出力の映像のタイミング補正（ms。プラスで映像を進める。既定 0）は、このPCの設定として保存し、ライブには入らない。補正は開始・再開・シーク・曲切り替えでも維持される。「同期確認のテスト再生」は、選んだ音声出力から 1 秒おきに 5 回の音を鳴らし、同じ時刻に 3 出力を白く点滅させる。実際の機器を見聞きして補正を合わせる。「この画面でプレビューする」で、リリックとモーションの出力を操作画面の中にも出せる（ブラウザで開いた場合も使える）。
 
