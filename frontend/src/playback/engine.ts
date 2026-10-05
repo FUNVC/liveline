@@ -117,6 +117,11 @@ class PlaybackEngine {
     return this.session.position();
   }
 
+  /** 同期確認のテスト再生中の基準。照明の点滅が、音・映像と同じ時刻に出るために使う。テスト中でなければ null */
+  syncTestAnchor(): Anchor | null {
+    return this.syncAnchor;
+  }
+
   private update(patch: Partial<EngineSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
     for (const listener of this.listeners) listener();

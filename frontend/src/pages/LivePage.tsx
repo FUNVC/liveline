@@ -2,6 +2,7 @@ import { Anchor, Stack, Tabs, Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Live, ProjectSummary } from "@textalive/shared";
+import { DmxPanel } from "../lighting/DmxPanel";
 import { usePageTitle } from "../pageTitle";
 import { engine, useEngine } from "../playback/engine";
 import { PlaybackPanel } from "../playback/PlaybackPanel";
@@ -81,6 +82,7 @@ export function LivePage() {
         <Tabs.Tab value="setlist">セットリスト</Tabs.Tab>
         <Tabs.Tab value="versions">素材・バージョン</Tabs.Tab>
         <Tabs.Tab value="playback">通し確認・本番再生</Tabs.Tab>
+        <Tabs.Tab value="dmx">DMX</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} onChange={setLive} />
@@ -91,6 +93,9 @@ export function LivePage() {
       {/* 再生は操作と状態の表示だけ。再生そのものは engine が行う */}
       <Tabs.Panel value="playback" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <PlaybackPanel />
+      </Tabs.Panel>
+      <Tabs.Panel value="dmx" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <DmxPanel />
       </Tabs.Panel>
     </Tabs>
   );
