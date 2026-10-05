@@ -23,7 +23,19 @@ export function probeMedia(url: string, kind: "audio" | "video"): Promise<string
   });
 }
 
-/** itemIds の曲の音源・動画を読み込めるか確かめる。選択済みの素材だけが対象 */
+/** 演出データを取得できるか。取得できなければ理由を返す */
+export async function probeLighting(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return `読み込めません（${res.status}）`;
+    await res.json();
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : "読み込めません";
+  }
+}
+
+/** itemIds の曲の音源・動画・演出データを読み込めるか確かめる。選択済みの素材だけが対象 */
 export async function probeProblems(plan: Plan, itemIds: ReadonlySet<string>): Promise<Problem[]> {
   const checks = plan.songs
     .filter((song) => itemIds.has(song.itemId))
@@ -33,11 +45,12 @@ export async function probeProblems(plan: Plan, itemIds: ReadonlySet<string>): P
           ["音源", song.audioUrl, "audio"],
           ["リリック映像", song.lyricUrl, "video"],
           ["モーション映像", song.motionUrl, "video"],
+          ["照明の演出データ", song.lightingUrl, "lighting"],
         ] as const
       )
         .filter(([, url]) => url !== "")
         .map(async ([asset, url, kind]): Promise<Problem | null> => {
-          const reason = await probeMedia(url, kind);
+          const reason = kind === "lighting" ? await probeLighting(url) : await probeMedia(url, kind);
           return reason ? { itemId: song.itemId, songName: song.name, asset, reason } : null;
         }),
     );

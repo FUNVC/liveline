@@ -9,12 +9,12 @@ export type SongSource = { name: string; audio: AudioInfo | null; versions: Asse
 export type Problem = {
   itemId: string;
   songName: string;
-  asset: "音源" | "リリック映像" | "モーション映像";
+  asset: "音源" | "リリック映像" | "モーション映像" | "照明の演出データ";
   reason: string;
 };
 
 /**
- * 各曲の音源・選択したリリック映像・選択したモーション映像は、すべて必須。
+ * 各曲の音源・選択したリリック映像・選択したモーション映像は、すべて必須。照明の演出データは選んだ場合だけ。
  * 不足があっても曲の並びと尺は作る（不足した素材の URL は空）。再生できるのは problems が空のときだけ
  */
 export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource>): { plan: Plan; problems: Problem[] } {
@@ -25,7 +25,7 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
     const problem = (asset: Problem["asset"], reason: string) => problems.push({ itemId: item.id, songName, asset, reason });
     if (!source) {
       problem("音源", "曲を読み込めません");
-      return { itemId: item.id, songId: item.songId, name: songName, durationSec: 0, audioUrl: "", lyricUrl: "", motionUrl: "" };
+      return { itemId: item.id, songId: item.songId, name: songName, durationSec: 0, audioUrl: "", lyricUrl: "", motionUrl: "", lightingUrl: "" };
     }
     if (!source.audio) problem("音源", "音源がありません");
     const videoUrl = (kind: AssetVersion["kind"], versionId: string | null, asset: Problem["asset"]) => {
@@ -39,6 +39,15 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
       }
       return api.versionVideoUrl(item.songId, versionId);
     };
+    // 照明は必須ではない。選ばれていなければ消灯、選ばれたのに見つからなければ問題にする
+    const lightingUrl = () => {
+      if (!item.lightingVersionId) return "";
+      if (!source.versions.some((v) => v.id === item.lightingVersionId && v.kind === "lighting")) {
+        problem("照明の演出データ", "選ばれたバージョンが見つかりません");
+        return "";
+      }
+      return api.versionLightingUrl(item.songId, item.lightingVersionId);
+    };
     return {
       itemId: item.id,
       songId: item.songId,
@@ -47,6 +56,7 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
       audioUrl: source.audio ? api.audioUrl(item.songId) : "",
       lyricUrl: videoUrl("lyric", item.lyricVersionId, "リリック映像"),
       motionUrl: videoUrl("motion", item.motionVersionId, "モーション映像"),
+      lightingUrl: lightingUrl(),
     };
   });
   if (songs.length === 0) problems.push({ itemId: "", songName: "セットリスト", asset: "音源", reason: "曲がありません" });

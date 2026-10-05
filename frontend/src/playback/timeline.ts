@@ -9,6 +9,8 @@ export type PlanSong = Span & {
   audioUrl: string;
   lyricUrl: string;
   motionUrl: string;
+  // 照明の演出データ。選ばれていなければ空
+  lightingUrl: string;
 };
 
 export type Plan = { songs: PlanSong[]; totalSec: number };

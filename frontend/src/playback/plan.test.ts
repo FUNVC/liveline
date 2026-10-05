@@ -35,6 +35,18 @@ describe("planFromLive", () => {
     ]);
   });
 
+  it("照明の演出データは必須ではない。選んだ場合だけ URL になり、見つからなければ問題にする", () => {
+    const lighting: AssetVersion = { id: "li", kind: "lighting", name: "", createdAt: "", file: "", audioSha256: "" };
+    const withLighting = new Map<string, SongSource>([["a", { name: "曲A", audio: audio(100_000), versions: [version("la", "lyric"), version("ma", "motion"), lighting] }]]);
+    const lit = (id: string | null) => planFromLive(live([{ ...item("1", "a", "la", "ma"), lightingVersionId: id }]), withLighting);
+
+    expect(lit(null)).toMatchObject({ problems: [], plan: { songs: [{ lightingUrl: "" }] } });
+    expect(lit("li")).toMatchObject({ problems: [], plan: { songs: [{ lightingUrl: "/api/projects/a/versions/li/lighting" }] } });
+    expect(lit("missing").problems).toEqual([{ itemId: "1", songName: "曲A", asset: "照明の演出データ", reason: "選ばれたバージョンが見つかりません" }]);
+    // 映像のバージョンは、照明には選べない
+    expect(lit("la").problems).toHaveLength(1);
+  });
+
   it("種類の違うバージョンや存在しないバージョンは見つからない扱い", () => {
     const { problems } = planFromLive(live([item("1", "a", "ma", "missing")]), sources);
     expect(problems.map((p) => [p.asset, p.reason])).toEqual([

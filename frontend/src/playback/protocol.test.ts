@@ -4,7 +4,7 @@ import { buildOutputState } from "./protocol";
 import type { SessionState } from "./session";
 import { buildPlan } from "./timeline";
 
-const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", durationSec: 10 }]);
+const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lightingUrl: "", durationSec: 10 }]);
 const session = (patch: Partial<SessionState>): SessionState => ({
   status: "standby",
   mode: null,

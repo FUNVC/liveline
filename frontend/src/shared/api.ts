@@ -96,6 +96,7 @@ export const api = {
       body: file,
     }),
   versionVideoUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/video`,
+  versionLightingUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/lighting`,
   listLives: () => request<LiveSummary[]>("/api/lives"),
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),

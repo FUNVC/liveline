@@ -5,10 +5,13 @@ import { notifications } from "@mantine/notifications";
 import { useSyncExternalStore } from "react";
 import { expectedPos } from "../playback/clock";
 import { engine as playback } from "../playback/engine";
+import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
+import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
-import { EFFECT_NAMES, type Effect, type EffectName } from "@textalive/shared";
+import { EFFECT_NAMES, type Effect, type EffectName, type LightingData } from "@textalive/shared";
 import { composeFrame, type Scene } from "./frame";
+import { compileTrack, type Track } from "./track";
 
 export type LightingStatus = "closed" | "opening" | "open" | "error";
 
@@ -41,6 +44,8 @@ class LightingEngine {
 
   constructor() {
     playback.subscribe(this.warnIfClosed);
+    playback.subscribe(this.loadTracks);
+    this.loadTracks();
     window.desktop?.onDmxError((message) => {
       this.stopLoop();
       this.update({ status: "error", error: message });
@@ -65,17 +70,46 @@ class LightingEngine {
     this.timer = null;
   }
 
-  // 曲ごとの演出データができるまで、再生の開始後は消灯のままにする。待機中だけ、DMX タブの場面と同期確認を出す
+  // 待機中は、同期確認と DMX タブの場面を出す。再生の開始後は、再生位置にある曲の演出データを引く
   private tick = () => {
-    const { settings, session } = playback.getSnapshot();
+    const { settings, session, plan } = playback.getSnapshot();
+    const { fixtures } = settings;
     const anchor = playback.syncTestAnchor();
-    const frame =
-      session.status !== "standby"
-        ? composeFrame(settings.fixtures, OFF, 0)
-        : anchor
-          ? composeFrame(settings.fixtures, SYNC, expectedPos(anchor, nowEpochMs()))
-          : composeFrame(settings.fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000);
+    let frame: Uint8Array;
+    if (session.status === "standby") {
+      frame = anchor
+        ? composeFrame(fixtures, SYNC, expectedPos(anchor, nowEpochMs()))
+        : composeFrame(fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000);
+    } else if (session.status === "ended") {
+      frame = composeFrame(fixtures, OFF, 0);
+    } else {
+      // 再生中・一時停止・致命的エラーは、どれも再生位置から決まる。停止位置の状態が保たれる
+      const pos = playback.position();
+      const song = plan.songs[songIndexAt(plan.songs, pos)];
+      const track = song && this.tracks.get(song.lightingUrl);
+      frame = track ? composeFrame(fixtures, { kind: "track", track }, pos - song.startSec) : composeFrame(fixtures, OFF, 0);
+    }
     window.desktop?.dmxFrame(frame);
+  };
+
+  // 曲の演出データ。URL にバージョンの id が入っていて内容は変わらないので、読み込んだものを使い回す
+  private tracks = new Map<string, Track>();
+  private loading = new Set<string>();
+  private lastPlan: Plan | null = null;
+
+  private loadTracks = () => {
+    const { plan } = playback.getSnapshot();
+    if (plan === this.lastPlan) return;
+    this.lastPlan = plan;
+    for (const { lightingUrl: url, name } of plan.songs) {
+      if (!url || this.tracks.has(url) || this.loading.has(url)) continue;
+      this.loading.add(url);
+      fetch(url)
+        .then((res) => (res.ok ? (res.json() as Promise<LightingData>) : Promise.reject(new Error(`${res.status}`))))
+        .then((data) => this.tracks.set(url, compileTrack(data)))
+        .catch((e) => notifications.show({ color: "red", title: `${name}の演出データを読み込めません`, message: `${errorMessage(e)}。この曲の照明は消灯します` }))
+        .finally(() => this.loading.delete(url));
+    }
   };
 
   // 照明を使う設定なのにケーブルが開いていないまま再生を始めたら、警告する（再生は止めない）
