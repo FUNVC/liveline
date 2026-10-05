@@ -1,12 +1,11 @@
 import { Tabs, Text } from "@mantine/core";
-import { IconAdjustments, IconDownload, IconFileText, IconHandFinger, IconMovie } from "@tabler/icons-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { IconAdjustments, IconFileText, IconHandFinger, IconMovie, IconSettings } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "../shared/api";
 import { CheckPanel } from "./CheckPanel";
 import { correctTaps, type Check } from "../timing/correct";
 import type { CharRange } from "../timing/edit";
-import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "../timing/history";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
 import type { VoiceView } from "../timing/laneData";
@@ -29,7 +28,7 @@ const snapshotOf = (p: Project): Snapshot => ({
   chorusSections: p.chorusSections,
 });
 
-export const EDITOR_TABS = ["lyrics", "annotate", "check", "video", "export"] as const;
+export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export function Editor({
@@ -37,12 +36,15 @@ export function Editor({
   tab,
   onTabChange,
   onChange,
+  general,
 }: {
   project: Project;
   // 開いているタブは URL で持つ
   tab: EditorTab;
   onTabChange: (tab: EditorTab, options?: { replace?: boolean }) => void;
   onChange: (project: Project) => void;
+  // 「一般」タブの中身。音源がなくても開けるので、Editor の外（SongPage）で作る
+  general: ReactNode;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [rate, setRate] = useState(1);
@@ -155,11 +157,10 @@ export function Editor({
     annotate: "歌詞を取り込むと開けます",
     check: "見本タップを 1 件以上打つと開けます",
     video: "「補正・確定」で確定値を作ると開けます",
-    export: "「補正・確定」で確定値を作ると開けます",
   };
   // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある
   // URL で、まだ開けないタブ（歌詞がない・確定値がないなど）を指していたら、最初のタブへ戻す
-  const allowed = { lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, export: !!ready }[tab];
+  const allowed = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready }[tab];
   useEffect(() => {
     if (!allowed) onTabChange("lyrics", { replace: true });
   });
@@ -204,6 +205,9 @@ export function Editor({
       >
         {/* 作業の順に並べる。前の作業が終わっていないタブは、無効にして理由を出す */}
         <Tabs.List px="md">
+          <Tabs.Tab value="general" leftSection={<IconSettings size={16} />}>
+            一般
+          </Tabs.Tab>
           <Tabs.Tab value="lyrics" leftSection={<IconFileText size={16} />}>
             歌詞・整列
           </Tabs.Tab>
@@ -216,15 +220,15 @@ export function Editor({
           <Tabs.Tab value="video" leftSection={<IconMovie size={16} />} disabled={!ready} title={ready ? undefined : blocked.video}>
             映像
           </Tabs.Tab>
-          <Tabs.Tab value="export" leftSection={<IconDownload size={16} />} disabled={!ready} title={ready ? undefined : blocked.export}>
-            出力
-          </Tabs.Tab>
           {nextStep && (
             <Text size="xs" c="dimmed" ml="auto" style={{ alignSelf: "center" }}>
               {nextStep}
             </Text>
           )}
         </Tabs.List>
+        <Tabs.Panel value="general" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          {general}
+        </Tabs.Panel>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />
         </Tabs.Panel>
@@ -254,9 +258,6 @@ export function Editor({
             <VideoPanel project={project} update={update} audioRef={audioRef} />
           </Tabs.Panel>
         )}
-        <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <ExportPanel project={project} />
-        </Tabs.Panel>
       </Tabs>
     </div>
   );

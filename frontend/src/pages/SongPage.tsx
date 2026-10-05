@@ -1,6 +1,8 @@
-import { Button, FileButton, Group, Text } from "@mantine/core";
+import { Button, Divider, FileButton, Stack, Tabs, Text, Title } from "@mantine/core";
+import { IconSettings } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
+import { ExportPanel } from "../editor/ExportPanel";
 import { Editor, EDITOR_TABS, type EditorTab } from "../editor/Editor";
 import { usePageTitle } from "../pageTitle";
 import { songPath } from "../routes";
@@ -12,7 +14,6 @@ export function SongPage() {
   const navigate = useNavigate();
   const [song, setSong] = useState<Project | null>(null);
   const [notFound, setNotFound] = useState(false);
-
   usePageTitle("楽曲", song?.name ?? null);
 
   useEffect(() => {
@@ -45,9 +46,10 @@ export function SongPage() {
   if (notFound) return <Text p="md" c="dimmed">楽曲が見つかりません。</Text>;
   if (!song) return null;
 
-  return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-      <Group px="md" py="xs" gap="md">
+  const general = (
+    <Stack gap="lg">
+      <Stack gap="xs" align="flex-start">
+        <Title order={5}>設定</Title>
         <FileButton accept="audio/*" onChange={pickAudio}>
           {(props) => (
             <Button size="xs" variant="light" {...props}>
@@ -55,27 +57,47 @@ export function SongPage() {
             </Button>
           )}
         </FileButton>
-        {song.audio && (
-          <Text size="sm" c="dimmed">
-            {song.audio.originalName}、{(song.audio.durationMs / 1000).toFixed(1)} 秒
-          </Text>
-        )}
-      </Group>
-      <div style={{ flex: 1, minHeight: 0 }}>
-        {song.audio ? (
-          <Editor
-            project={song}
-            tab={tab as EditorTab}
-            onTabChange={(next, options) => navigate(songPath(song.id, next), options)}
-            onChange={setSong}
-            key={song.id + song.audio.sha256}
-          />
-        ) : (
-          <Text p="md" c="dimmed">
-            音源を選んでください（音声ファイルのみ）。
-          </Text>
-        )}
-      </div>
+        <Text size="sm" c="dimmed">
+          {song.audio
+            ? `${song.audio.originalName}、${(song.audio.durationMs / 1000).toFixed(1)} 秒`
+            : "音源を選ぶと、歌詞などのタブが開きます（音声ファイルのみ）。"}
+        </Text>
+      </Stack>
+      <Divider />
+      <Stack gap="xs">
+        <Title order={5}>歌詞タイミング出力</Title>
+        <ExportPanel project={song} />
+      </Stack>
+    </Stack>
+  );
+
+  // 音源がないうちは、歌詞などの作業ができないので、「一般」だけを出す
+  if (!song.audio) {
+    if (tab !== "general") return <Navigate to={songPath(song.id, "general")} replace />;
+    return (
+      <Tabs value="general" style={{ flex: 1, minHeight: 0 }}>
+        <Tabs.List px="md">
+          <Tabs.Tab value="general" leftSection={<IconSettings size={16} />}>
+            一般
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="general" p="md">
+          {general}
+        </Tabs.Panel>
+      </Tabs>
+    );
+  }
+
+  return (
+    <div style={{ flex: 1, minHeight: 0 }}>
+      <Editor
+        project={song}
+        tab={tab as EditorTab}
+        onTabChange={(next, options) => navigate(songPath(song.id, next), options)}
+        onChange={setSong}
+        general={general}
+        key={song.id + song.audio.sha256}
+      />
     </div>
   );
 }
