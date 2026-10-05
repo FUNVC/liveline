@@ -3,15 +3,16 @@
 
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { MOTION_SIZES, type LyricVersion, type MotionVersion } from "@textalive/shared";
-import { Hono } from "hono";
+import { MOTION_SIZES, type LightingVersion, type LyricVersion, type MotionVersion } from "@textalive/shared";
+import { Hono, type Context } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
+import { parseLightingData } from "./lighting.ts";
 import { probeVideo, SHA256, type Storage } from "./storage.ts";
 
 // ブラウザ（Chromium）で再生できるコンテナ
@@ -107,12 +108,40 @@ export function versionsRoutes(storage: Storage) {
     }
   });
 
-  app.get("/api/projects/:id/versions/:versionId/video", async (c) => {
+  // 照明の演出データを、新しいバージョンとして登録する。保存のたびに別のバージョンになる
+  app.post("/api/projects/:id/versions/lighting", async (c) => {
     const songId = c.req.param("id");
-    const version = (await storage.readVersions(songId)).find((v) => v.id === c.req.param("versionId"));
-    if (!version) throw new HttpError(404);
-    return serveFile(c.req.raw, path.join(storage.projectDir(songId), version.file));
+    await storage.readProject(songId);
+    const body = await c.req.json().catch(() => null);
+    const data = parseLightingData(body?.data);
+    const name = typeof body?.name === "string" && body.name.trim() !== "" ? body.name.trim() : "演出";
+    const id = randomUUID();
+    const { version } = await storage.addVersion(songId, async () => {
+      const dir = storage.versionDir(songId, id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, "lighting.json"), JSON.stringify(data), "utf-8");
+      const version: LightingVersion = {
+        id,
+        kind: "lighting",
+        name,
+        createdAt: new Date().toISOString(),
+        file: `assets/versions/${id}/lighting.json`,
+        audioSha256: data.audioSha256,
+      };
+      return { version, created: true };
+    });
+    return c.json(version);
   });
+
+  // 映像と演出データは別の API で配信する（種類が違うバージョンは見つからない扱い）
+  const serveVersion = async (c: Context, kind: "video" | "lighting") => {
+    const songId = c.req.param("id")!;
+    const version = (await storage.readVersions(songId)).find((v) => v.id === c.req.param("versionId"));
+    if (!version || (version.kind === "lighting") !== (kind === "lighting")) throw new HttpError(404);
+    return serveFile(c.req.raw, path.join(storage.projectDir(songId), version.file));
+  };
+  app.get("/api/projects/:id/versions/:versionId/video", (c) => serveVersion(c, "video"));
+  app.get("/api/projects/:id/versions/:versionId/lighting", (c) => serveVersion(c, "lighting"));
 
   return app;
 }

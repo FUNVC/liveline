@@ -31,7 +31,7 @@ async function parseSetlist(storage: Storage, value: unknown): Promise<SetlistIt
   const ledgers = new Map<string, AssetVersion[]>();
   const items: SetlistItem[] = [];
   for (const raw of value) {
-    const { id, songId, lyricVersionId = null, motionVersionId = null } = raw ?? {};
+    const { id, songId, lyricVersionId = null, motionVersionId = null, lightingVersionId = null } = raw ?? {};
     if (!isId(id) || !isId(songId)) throw new HttpError(422, "セットリストの項目に id と songId が必要です");
     if (items.some((item) => item.id === id)) throw new HttpError(422, "セットリストの項目 id が重複しています");
     if (!ledgers.has(songId)) {
@@ -50,7 +50,13 @@ async function parseSetlist(storage: Storage, value: unknown): Promise<SetlistIt
       }
       return versionId as string;
     };
-    items.push({ id, songId, lyricVersionId: check(lyricVersionId, "lyric"), motionVersionId: check(motionVersionId, "motion") });
+    items.push({
+      id,
+      songId,
+      lyricVersionId: check(lyricVersionId, "lyric"),
+      motionVersionId: check(motionVersionId, "motion"),
+      lightingVersionId: check(lightingVersionId, "lighting"),
+    });
   }
   return items;
 }

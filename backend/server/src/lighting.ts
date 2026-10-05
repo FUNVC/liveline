@@ -1,0 +1,34 @@
+// 照明の演出データ（LightingData）の検査。保存した JSON を再生側がそのまま信じて使うので、登録のときに形を確かめる。
+
+import { EFFECT_NAMES, LIGHTING_SCHEMA_VERSION, type Effect, type LightingData } from "@textalive/shared";
+import { HttpError } from "./errors.ts";
+import { SHA256 } from "./storage.ts";
+
+const MAX_BEATS_PER_BAR = 16;
+
+const bad = (reason: string) => new HttpError(422, `演出データが不正です: ${reason}`);
+
+const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+function parseEffect(value: any): Effect {
+  const { name, speed, color, brightness } = value ?? {};
+  if (!(EFFECT_NAMES as readonly string[]).includes(name)) throw bad("演出の種類が不正です");
+  if (typeof speed !== "number" || !(speed >= 0) || !Number.isFinite(speed)) throw bad("速さが不正です");
+  if (!Array.isArray(color) || color.length !== 3 || !color.every((v) => isInt(v, 0, 255))) throw bad("色が不正です");
+  if (typeof brightness !== "number" || !(brightness >= 0 && brightness <= 1)) throw bad("明るさが不正です");
+  return { name, speed, color: color as Effect["color"], brightness };
+}
+
+/** 余計な項目は捨てて、LightingData の項目だけを返す */
+export function parseLightingData(value: any): LightingData {
+  if (value?.schemaVersion !== LIGHTING_SCHEMA_VERSION) throw bad("schemaVersion が合いません");
+  const { audioSha256, beats, beatsPerBar, firstBarBeat, steps } = value;
+  if (typeof audioSha256 !== "string" || !SHA256.test(audioSha256)) throw bad("audioSha256 が必要です");
+  if (!Array.isArray(beats) || !beats.every((t, i) => typeof t === "number" && t >= 0 && Number.isFinite(t) && (i === 0 || t > beats[i - 1]))) {
+    throw bad("beats は 0 以上の昇順の数値にしてください");
+  }
+  if (!isInt(beatsPerBar, 1, MAX_BEATS_PER_BAR)) throw bad("beatsPerBar が不正です");
+  if (!isInt(firstBarBeat, 0, Math.max(0, beats.length - 1))) throw bad("firstBarBeat が範囲外です");
+  if (!Array.isArray(steps) || steps.length !== beats.length) throw bad("steps は beats と同じ長さにしてください");
+  return { schemaVersion: LIGHTING_SCHEMA_VERSION, audioSha256, beats, beatsPerBar, firstBarBeat, steps: steps.map((s) => (s === null ? null : parseEffect(s))) };
+}

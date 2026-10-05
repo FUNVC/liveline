@@ -250,7 +250,8 @@ export function createStorage(workspace: string) {
   async function readLive(liveId: string): Promise<Live> {
     const live = await readJson<Live | null>(liveFile(liveId), null);
     if (!live) throw new HttpError(404);
-    return live;
+    // 照明の選択を持たない保存も読めるようにする
+    return { ...live, setlist: live.setlist.map((item) => ({ ...item, lightingVersionId: item.lightingVersionId ?? null })) };
   }
 
   function writeLive(live: Live): Promise<void> {

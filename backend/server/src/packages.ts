@@ -96,12 +96,14 @@ async function plan(src: Storage, dst: Storage, live: Live) {
       }
     }
 
-    for (const [kind, asset, versionId] of [
-      ["lyric", "リリック映像", item.lyricVersionId],
-      ["motion", "モーション映像", item.motionVersionId],
+    for (const [kind, asset, versionId, required] of [
+      ["lyric", "リリック映像", item.lyricVersionId, true],
+      ["motion", "モーション映像", item.motionVersionId, true],
+      // 照明は必須ではない。選ばれていなければ入れない
+      ["lighting", "照明の演出データ", item.lightingVersionId, false],
     ] as const) {
       if (!versionId) {
-        problem(asset, "バージョンが選ばれていません");
+        if (required) problem(asset, "バージョンが選ばれていません");
         continue;
       }
       const version = song.ledger.find((v) => v.id === versionId && v.kind === kind);
