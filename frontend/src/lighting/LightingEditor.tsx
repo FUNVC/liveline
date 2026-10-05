@@ -2,10 +2,13 @@
 
 import { Badge, Button, ColorInput, Group, NativeSelect, NumberInput, Slider, Stack, Text, TextInput } from "@mantine/core";
 import { EFFECT_NAMES, type LightingVersion, type Rgb } from "@textalive/shared";
+import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
 import { EFFECT_LABELS } from "./effects";
-import { lighting, useLighting } from "./engine";
+import { useEngine } from "../playback/engine";
+import { lighting, liveHoldsLighting, useLighting } from "./engine";
+import { LightEmulator } from "./LightEmulator";
 import type { LightingDraft } from "./useLightingDraft";
 
 const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
@@ -13,9 +16,10 @@ const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i,
 
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
-export function LightingEditor({ draft }: { draft: LightingDraft }) {
+export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audioRef: RefObject<HTMLAudioElement | null> }) {
   const { data, tool, setTool } = draft;
   const { status } = useLighting();
+  const { session } = useEngine();
   const { confirm, element } = useConfirm();
   const { mode, brush } = tool;
 
@@ -77,6 +81,11 @@ export function LightingEditor({ draft }: { draft: LightingDraft }) {
           </Button>
         )}
       </Group>
+      {liveHoldsLighting(session.status) && (
+        <Text size="xs" c="yellow">
+          ライブの再生中・一時停止中は、照明はライブの再生位置の演出を出すので、ここでの確認は器具に出ません。ライブを停止すると出ます。
+        </Text>
+      )}
       {data && data.audioSha256 !== draft.audioSha256 && (
         <Text size="xs" c="yellow">
           このバージョンの拍は、いまの音源とは別の音源で検出したものです。拍がずれているときは、「拍を検出」でやり直してください。
@@ -90,6 +99,7 @@ export function LightingEditor({ draft }: { draft: LightingDraft }) {
         </Text>
       ) : (
         <>
+          <LightEmulator track={draft.track!} audioRef={audioRef} />
           <Group gap="xs" align="flex-end">
             {EFFECT_NAMES.map((name) => (
               <Button

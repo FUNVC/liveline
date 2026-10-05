@@ -271,7 +271,7 @@ export function Editor({
           </Tabs.Panel>
         )}
         <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <LightingEditor draft={lightingDraft} />
+          <LightingEditor draft={lightingDraft} audioRef={audioRef} />
         </Tabs.Panel>
       </Tabs>
     </div>

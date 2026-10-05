@@ -1,5 +1,6 @@
 import { Badge, Button, ColorInput, Group, Slider, Stack, Switch, Table, Text } from "@mantine/core";
 import { engine as playback, useEngine } from "../playback/engine";
+import { liveHoldsLighting } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { EFFECT_NAMES, type Rgb } from "@textalive/shared";
 import { EFFECT_LABELS } from "./effects";
@@ -17,7 +18,7 @@ const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")
 const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
 export function DmxPanel() {
-  const { settings } = useEngine();
+  const { settings, session } = useEngine();
   const { status, error, scene, effect } = useLighting();
   const desktop = window.desktop;
   const open = status === "open";
@@ -49,6 +50,11 @@ export function DmxPanel() {
       {!desktop && (
         <Text size="xs" c="yellow">
           照明の出力は、デスクトップアプリ（Electron）で開いたときだけ使えます。
+        </Text>
+      )}
+      {liveHoldsLighting(session.status) && (
+        <Text size="xs" c="yellow">
+          ライブの再生中・一時停止中は、照明は再生位置の演出を出します。演出テストと 1 台ずつの点灯は、ライブを停止すると出ます。
         </Text>
       )}
       {error && (

@@ -160,6 +160,7 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
 
   return {
     data,
+    track,
     versions,
     selectedVersion,
     setSelectedVersion,

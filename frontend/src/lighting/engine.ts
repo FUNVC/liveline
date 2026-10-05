@@ -5,6 +5,7 @@ import { notifications } from "@mantine/notifications";
 import { useSyncExternalStore } from "react";
 import { expectedPos } from "../playback/clock";
 import { engine as playback } from "../playback/engine";
+import type { Status as SessionStatus } from "../playback/session";
 import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
 import { errorMessage } from "../shared/format";
@@ -26,6 +27,9 @@ export type LightingSnapshot = {
 const FRAME_INTERVAL_MS = 25;
 
 const OFF: Scene = { kind: "off" };
+
+/** ライブが照明を使っている状態か。このときは、演出テストやプレビューより、再生位置の演出を優先する */
+export const liveHoldsLighting = (status: SessionStatus) => status === "playing" || status === "paused" || status === "fatal";
 const SYNC: Scene = { kind: "sync" };
 
 const DEFAULT_EFFECT: Effect = { name: EFFECT_NAMES[0], speed: 0.5, color: [255, 0, 0], brightness: 1 };
@@ -70,7 +74,6 @@ class LightingEngine {
     this.timer = null;
   }
 
-  // 待機中は、同期確認と DMX タブの場面を出す。再生の開始後は、再生位置にある曲の演出データを引く
   // 曲の編集画面が、音源の再生位置にある演出を確かめるためのプレビュー。待機中の DMX タブの場面より優先する
   private preview: { track: Track; position: () => number } | null = null;
 
@@ -78,17 +81,17 @@ class LightingEngine {
     this.preview = preview;
   }
 
+  // ライブの再生中・一時停止中・致命的エラーは、再生位置にある曲の演出データを引く。
+  // それ以外（待機・終了）は、同期確認、曲の編集画面のプレビュー、DMX タブの場面の順に出す
   private tick = () => {
     const { settings, session, plan } = playback.getSnapshot();
     const { fixtures } = settings;
     const anchor = playback.syncTestAnchor();
     let frame: Uint8Array;
-    if (session.status === "standby") {
+    if (!liveHoldsLighting(session.status)) {
       if (anchor) frame = composeFrame(fixtures, SYNC, expectedPos(anchor, nowEpochMs()));
       else if (this.preview) frame = composeFrame(fixtures, { kind: "track", track: this.preview.track }, this.preview.position());
       else frame = composeFrame(fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000);
-    } else if (session.status === "ended") {
-      frame = composeFrame(fixtures, OFF, 0);
     } else {
       // 再生中・一時停止・致命的エラーは、どれも再生位置から決まる。停止位置の状態が保たれる
       const pos = playback.position();
