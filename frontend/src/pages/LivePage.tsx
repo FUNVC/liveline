@@ -1,4 +1,5 @@
 import { Anchor, Stack, Tabs, Text } from "@mantine/core";
+import { IconBulb, IconListNumbers, IconPlayerPlay, IconSettings } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Live, ProjectSummary } from "@textalive/shared";
@@ -80,10 +81,18 @@ export function LivePage() {
       style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
     >
       <Tabs.List px="md">
-        <Tabs.Tab value="settings">ライブ設定</Tabs.Tab>
-        <Tabs.Tab value="setlist">セットリスト</Tabs.Tab>
-        <Tabs.Tab value="lighting">照明プロファイル</Tabs.Tab>
-        <Tabs.Tab value="playback">本番再生</Tabs.Tab>
+        <Tabs.Tab value="settings" leftSection={<IconSettings size={16} />}>
+          ライブ設定
+        </Tabs.Tab>
+        <Tabs.Tab value="setlist" leftSection={<IconListNumbers size={16} />}>
+          セットリスト
+        </Tabs.Tab>
+        <Tabs.Tab value="lighting" leftSection={<IconBulb size={16} />}>
+          照明プロファイル
+        </Tabs.Tab>
+        <Tabs.Tab value="playback" leftSection={<IconPlayerPlay size={16} />}>
+          本番再生
+        </Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
