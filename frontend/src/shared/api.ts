@@ -104,5 +104,16 @@ export const api = {
     }
     return body as { dir: string; songs: number; files: number; bytes: number };
   },
+  // 同じライブがすでにあるときは、置き換えの確認ができるよう exists: true を返す
+  importPackage: async (dir: string, replaceLive: boolean) => {
+    const res = await fetch("/api/packages/import", json("POST", { dir, replaceLive }));
+    const body = await res.json().catch(() => null);
+    if (res.status === 409 && body?.code === "live-exists") return { exists: true as const, name: body.name as string };
+    if (!res.ok) {
+      const lines = (body?.problems ?? []).map((p: PackageProblem) => `${p.songName}: ${p.asset}（${p.reason}）`);
+      throw new Error([body?.detail ?? `${res.status}`, ...lines].join("\n"));
+    }
+    return { exists: false as const, ...(body as { liveId: string; name: string; songs: number; files: number; bytes: number }) };
+  },
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
 };

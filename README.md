@@ -124,8 +124,9 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 ffmpeg、uv、ai は要らない。Node.js 24、pnpm、[Task](https://taskfile.dev) を入れて、このリポジトリで次を行う。
 
 1. `ni` のあと `task build`
-2. パッケージのフォルダを `TEXTALIVE_WORKSPACE` に指定して、server を起動する（PowerShell なら `$env:TEXTALIVE_WORKSPACE="D:\live"; task start`）。`.env` はなくてよい
+2. `task start` で server を起動する。`.env` はなくてよい
 3. 別のターミナルで `task desktop`
+4. 画面上部の「再生パッケージを読み込む」で、移したパッケージのフォルダを選ぶ。選んだバージョンの素材とライブが、このPCの workspace へコピーされ、ライブが開く
 
 「出力」の割り当てと映像の補正は、このPC（Electron）の設定で、パッケージを入れ替えても変わらない。
 

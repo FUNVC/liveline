@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -412,6 +412,103 @@ describe("素材バージョンとライブ", () => {
       // フォーム送信など、プリフライトなしで送れる形式は受け付けない
       const simple = await ctx.app.request(`/api/lives/${live.id}/package`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ dir: newDir() }) });
       expect(simple.status).toBe(415);
+    });
+
+    describe("読み込み", () => {
+      const playbackApp = (workspace: string) => createApp({ workspace, aiUrl: "http://127.0.0.1:1", frontendDist: path.join(dir, "no-dist") });
+      const importTo = (app: ReturnType<typeof createApp>, body: unknown) =>
+        app.request("/api/packages/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+      // 1 曲・2 回配置のライブを作って書き出す
+      async function exported() {
+        const ctx = setup();
+        const song = await ctx.createProject("曲");
+        await ctx.upload(song.id);
+        await exportOne(ctx, song.id, SIGNATURE);
+        const lyric = ((await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any).version;
+        const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+        let live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+        live = await (await ctx.app.request(`/api/lives/${live.id}/images/endLyric?name=end.png`, { method: "PUT", body: "img" })).json();
+        const item = (id: string) => ({ id, songId: song.id, lyricVersionId: lyric.id, motionVersionId: motion.id });
+        await putLive(ctx, live, [item("a"), item("b")]);
+        const pkg = newDir();
+        expect((await packageTo(ctx, live, pkg)).status).toBe(200);
+        return { ctx, song, lyric, motion, live, pkg };
+      }
+
+      test("空の workspace へ取り込むと、元の workspace なしで再生できる", async () => {
+        const { song, lyric, motion, live, pkg } = await exported();
+        const target = playbackApp(newDir());
+        const res = await importTo(target, { dir: pkg });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ liveId: live.id, name: "ライブ", songs: 1, files: 4 });
+
+        expect(((await (await target.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(2);
+        expect(((await (await target.request("/api/projects")).json()) as any[]).map((p) => p.id)).toEqual([song.id]);
+        expect((await target.request(`/api/projects/${song.id}/audio`)).status).toBe(200);
+        expect((await target.request(`/api/projects/${song.id}/versions/${lyric.id}/video`)).status).toBe(200);
+        expect((await target.request(`/api/projects/${song.id}/versions/${motion.id}/video`)).status).toBe(200);
+        expect((await target.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(200);
+      });
+
+      test("同じライブがあれば、置き換えを指定するまで取り込まず、制作側の歌詞は消さない", async () => {
+        const { ctx, song, live, pkg } = await exported();
+        await ctx.json("PUT", `/api/projects/${song.id}`, { ...song, lyrics: { phrases: [] } });
+
+        const refused = await importTo(ctx.app, { dir: pkg });
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ code: "live-exists", name: "ライブ" });
+
+        const res = await importTo(ctx.app, { dir: pkg, replaceLive: true });
+        expect(res.status).toBe(200);
+        // 素材は同じものなので、コピーし直さない
+        expect(await res.json()).toMatchObject({ liveId: live.id, files: 0 });
+        expect(await (await ctx.app.request(`/api/projects/${song.id}`)).json()).toHaveProperty("lyrics");
+      });
+
+      test("同じ曲で音源が違うと、何も書かずに止める", async () => {
+        const { song, live, pkg } = await exported();
+        // 同じ id で、音源が違う曲が取り込み先にある
+        const targetDir = newDir();
+        const target = playbackApp(targetDir);
+        mkdirSync(path.join(targetDir, "projects", song.id), { recursive: true });
+        writeFileSync(
+          path.join(targetDir, "projects", song.id, "project.json"),
+          JSON.stringify({ schemaVersion: 4, id: song.id, name: "曲", audio: { path: "assets/audio.wav", originalName: "a.wav", durationMs: 1, sha256: "0".repeat(64) }, alignment: { offsetMs: 0, scale: 1 } }),
+        );
+        const res = await importTo(target, { dir: pkg });
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as any).problems).toEqual([{ songName: "曲", asset: "音源", reason: "同じ曲ですが、音源が違います" }]);
+        expect((await target.request(`/api/lives/${live.id}`)).status).toBe(404);
+      });
+
+      test("素材が欠けたパッケージ・パスが外へ出る台帳・ライブのないフォルダは取り込まない", async () => {
+        const { song, lyric, pkg } = await exported();
+        const target = playbackApp(newDir());
+        expect((await importTo(target, { dir: dir })).status).toBe(422);
+
+        // 台帳の file が、曲のフォルダの外を指す
+        const ledgerFile = path.join(pkg, "projects", song.id, "versions.json");
+        const ledger = JSON.parse(readFileSync(ledgerFile, "utf-8"));
+        ledger.find((v: any) => v.id === lyric.id).file = "../../../escape.mp4";
+        writeFileSync(ledgerFile, JSON.stringify(ledger));
+        expect((await importTo(target, { dir: pkg })).status).toBe(422);
+
+        // 動画ファイルがない
+        ledger.find((v: any) => v.id === lyric.id).file = `assets/versions/${lyric.id}/missing.mp4`;
+        writeFileSync(ledgerFile, JSON.stringify(ledger));
+        const res = await importTo(target, { dir: pkg });
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as any).problems).toEqual([{ songName: "曲", asset: "リリック映像", reason: "ファイルが見つかりません" }]);
+        expect(((await (await target.request("/api/projects")).json()) as any[])).toEqual([]);
+      });
+
+      test("dir は絶対パスの JSON だけ", async () => {
+        const target = playbackApp(newDir());
+        expect((await importTo(target, { dir: "relative/pkg" })).status).toBe(422);
+        const simple = await target.request("/api/packages/import", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ dir: newDir() }) });
+        expect(simple.status).toBe(415);
+      });
     });
   });
 

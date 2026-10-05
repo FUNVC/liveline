@@ -7,6 +7,7 @@ import { runningCheckCount } from "./editor/useCheckJob";
 import { engine, useEngine } from "./playback/engine";
 import { PlaybackPanel } from "./playback/PlaybackPanel";
 import { SetlistPanel } from "./setlist/SetlistPanel";
+import { notifications } from "@mantine/notifications";
 import { notifyError } from "./shared/notify";
 import { runningExportCount, useRunningExports } from "./video/exportJobs";
 import { VersionsPanel } from "./versions/VersionsPanel";
@@ -64,6 +65,31 @@ export function App() {
     }
   };
 
+  // 書き出した再生パッケージを、この workspace へ取り込んで開く
+  const importPackage = async () => {
+    const dir = await window.desktop?.chooseFolder();
+    if (!dir) return;
+    try {
+      let result = await api.importPackage(dir, false);
+      if (result.exists) {
+        if (!window.confirm(`ライブ「${result.name}」はすでにあります。パッケージの内容で置き換えますか？`)) return;
+        result = await api.importPackage(dir, true);
+      }
+      if (result.exists) return;
+      setProjects(await api.listProjects());
+      setLives(await api.listLives());
+      setLive(await api.getLive(result.liveId));
+      notifications.show({
+        color: "green",
+        title: "再生パッケージを読み込みました",
+        message: `${result.name}（${result.songs} 曲、${result.files} ファイルをコピー、${(result.bytes / 1024 ** 3).toFixed(2)} GB）`,
+        autoClose: false,
+      });
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+
   const pickAudio = async (file: File | null) => {
     if (!project || !file) return;
     try {
@@ -100,6 +126,11 @@ export function App() {
         <Button size="xs" variant="light" disabled={playing} onClick={createLive}>
           新規ライブ
         </Button>
+        {window.desktop && (
+          <Button size="xs" variant="light" disabled={playing} onClick={importPackage}>
+            再生パッケージを読み込む
+          </Button>
+        )}
         {project && (
           <>
             <FileButton accept="audio/*" onChange={pickAudio}>

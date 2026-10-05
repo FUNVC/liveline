@@ -33,7 +33,7 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
     <Stack gap="md">
       <Title order={5}>再生パッケージ</Title>
       <Text size="sm" c="dimmed">
-        選んだバージョンの素材と音源だけを 1 つのフォルダに書き出します。移動先では、環境変数 TEXTALIVE_WORKSPACE にそのフォルダを指定して起動します。
+        選んだバージョンの素材と音源だけを 1 つのフォルダに書き出します。移動先のアプリで、上部の「再生パッケージを読み込む」からそのフォルダを選びます。
         {!desktop && " デスクトップアプリで使えます。"}
       </Text>
       <Button size="xs" variant="light" w="fit-content" disabled={!desktop || locked} loading={busy} onClick={run}>
