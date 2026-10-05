@@ -3,6 +3,9 @@
 // プロジェクトは workspace/projects/<id>/ 以下に置く。
 //   project.json  自動保存の最新版
 //   assets/       コピーした音源
+//   versions.json  素材バージョンの台帳（追記だけ）
+//   versions/<バージョン id>/  バージョンの動画
+// workspace/lives/<id>.json はライブ（セットリストと、曲ごとに選んだバージョン）
 // workspace/cache/<音源の sha256>/ は ai が使う、歌声の確認の中間結果
 
 import { createHash, randomUUID } from "node:crypto";
@@ -11,7 +14,7 @@ import { createReadStream } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { AudioInfo, ProjectCore, ProjectSummary } from "@textalive/shared";
+import type { AssetVersion, AudioInfo, Live, LiveSummary, ProjectCore, ProjectSummary } from "@textalive/shared";
 import { HttpError } from "./errors.ts";
 
 const execFileAsync = promisify(execFile);
@@ -57,6 +60,38 @@ export async function probeDurationMs(file: string): Promise<number> {
     file,
   ]);
   return Math.round(Number(stdout.trim()) * 1000);
+}
+
+export type VideoInfo = { width: number; height: number; fps: number; durationMs: number };
+
+// 動画の最初の映像ストリームの寸法とフレームレート。動画として読めなければ null
+export async function probeVideo(file: string): Promise<VideoInfo | null> {
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync("ffprobe", [
+      "-v", "error",
+      "-protocol_whitelist", "file",
+      "-select_streams", "v:0",
+      "-show_entries", "stream=width,height,r_frame_rate:format=duration",
+      "-of", "json",
+      file,
+    ]));
+  } catch {
+    return null;
+  }
+  const { streams, format } = JSON.parse(stdout);
+  const stream = streams?.[0];
+  if (!stream || !format?.duration) return null;
+  // r_frame_rate は "30000/1001" の形
+  const [num, den] = String(stream.r_frame_rate).split("/").map(Number);
+  const fps = num / (den || 1);
+  if (!(fps > 0)) return null;
+  return {
+    width: stream.width,
+    height: stream.height,
+    fps: Math.round(fps * 1000) / 1000,
+    durationMs: Math.round(Number(format.duration) * 1000),
+  };
 }
 
 export type Storage = ReturnType<typeof createStorage>;
@@ -155,5 +190,95 @@ export function createStorage(workspace: string) {
     return path.join(projectDir(projectId), "exports", signature);
   }
 
-  return { projectDir, readProject, writeProject, createProject, listProjects, registerAudio, exportDir };
+  // 台帳とライブの読み書きは、読んでから書くまでの間に別の書き込みが入って更新が消えないよう、順番に行う
+  let queue: Promise<unknown> = Promise.resolve();
+  function serialized<T>(task: () => Promise<T>): Promise<T> {
+    const run = queue.then(task);
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  async function readJson<T>(file: string, fallback: T): Promise<T> {
+    try {
+      return JSON.parse(await readFile(file, "utf-8"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+      throw e;
+    }
+  }
+
+  async function writeJson(file: string, data: unknown): Promise<void> {
+    await mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
+    await writeFile(tmp, JSON.stringify(data, null, 2), "utf-8");
+    await rename(tmp, file);
+  }
+
+  async function readVersions(songId: string): Promise<AssetVersion[]> {
+    return readJson(path.join(projectDir(songId), "versions.json"), []);
+  }
+
+  // 台帳に追記する。make が created: false を返したら追記しない（すでにあるバージョンを返す場合）
+  function addVersion(
+    songId: string,
+    make: (existing: AssetVersion[]) => Promise<{ version: AssetVersion; created: boolean }>,
+  ): Promise<{ version: AssetVersion; created: boolean }> {
+    return serialized(async () => {
+      const file = path.join(projectDir(songId), "versions.json");
+      const existing = await readJson<AssetVersion[]>(file, []);
+      const result = await make(existing);
+      if (result.created) await writeJson(file, [...existing, result.version]);
+      return result;
+    });
+  }
+
+  function versionDir(songId: string, versionId: string): string {
+    if (!UUID.test(versionId)) throw new HttpError(404);
+    return path.join(projectDir(songId), "versions", versionId);
+  }
+
+  function liveFile(liveId: string): string {
+    if (!UUID.test(liveId)) throw new HttpError(404);
+    return path.join(workspace, "lives", `${liveId}.json`);
+  }
+
+  async function readLive(liveId: string): Promise<Live> {
+    const live = await readJson<Live | null>(liveFile(liveId), null);
+    if (!live) throw new HttpError(404);
+    return live;
+  }
+
+  function writeLive(live: Live): Promise<void> {
+    return serialized(() => writeJson(liveFile(live.id), live));
+  }
+
+  async function listLives(): Promise<LiveSummary[]> {
+    let names: string[];
+    try {
+      names = await readdir(path.join(workspace, "lives"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw e;
+    }
+    const lives = await Promise.all(
+      names.filter((n) => n.endsWith(".json")).map((n) => readLive(n.slice(0, -".json".length))),
+    );
+    return lives.map(({ id, name }) => ({ id, name })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  return {
+    projectDir,
+    readProject,
+    writeProject,
+    createProject,
+    listProjects,
+    registerAudio,
+    exportDir,
+    readVersions,
+    addVersion,
+    versionDir,
+    readLive,
+    writeLive,
+    listLives,
+  };
 }

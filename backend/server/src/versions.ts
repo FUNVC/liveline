@@ -1,0 +1,119 @@
+// 素材のバージョン。リリック映像は書き出し結果から、モーション映像はアップロードから登録する。
+// バージョンは追記だけで、既存のものを上書き・削除しない。
+
+import { randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { MOTION_SIZES, type LyricVersion, type MotionVersion } from "@textalive/shared";
+import { Hono } from "hono";
+import { HttpError } from "./errors.ts";
+import { serveFile } from "./files.ts";
+import { probeVideo, type Storage } from "./storage.ts";
+
+const SHA256 = /^[0-9a-f]{64}$/;
+// ブラウザ（Chromium）で再生できるコンテナ
+const MOTION_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];
+
+export function versionsRoutes(storage: Storage) {
+  const app = new Hono();
+
+  app.get("/api/projects/:id/versions", async (c) => {
+    const id = c.req.param("id");
+    await storage.readProject(id);
+    return c.json(await storage.readVersions(id));
+  });
+
+  // 書き出し済みの動画を、新しいリリック映像のバージョンとして登録する。
+  // 同じ書き出し（signature が同じ）はすでに登録済みなら、新しく作らずそのバージョンを返す
+  app.post("/api/projects/:id/versions/lyric", async (c) => {
+    const songId = c.req.param("id");
+    const project = await storage.readProject(songId);
+    if (!project.audio) throw new HttpError(409, "音源がありません");
+    const body = await c.req.json().catch(() => null);
+    const { signature, sceneHash } = body ?? {};
+    if (!SHA256.test(signature) || !SHA256.test(sceneHash)) throw new HttpError(400, "signature と sceneHash が必要です");
+    const source = path.join(storage.exportDir(songId, signature), "video.mp4");
+    if (!(await stat(source).catch(() => null))?.isFile()) throw new HttpError(409, "書き出し済みの動画がありません");
+
+    const { audio } = project;
+    const result = await storage.addVersion(songId, async (existing) => {
+      const found = existing.find((v) => v.kind === "lyric" && v.signature === signature);
+      if (found) return { version: found, created: false };
+      const info = await probeVideo(source);
+      if (!info) throw new HttpError(500, "書き出した動画を読み込めません");
+      const id = randomUUID();
+      const dir = storage.versionDir(songId, id);
+      await mkdir(dir, { recursive: true });
+      await copyFile(source, path.join(dir, "video.mp4"));
+      const version: LyricVersion = {
+        id,
+        kind: "lyric",
+        name: `${info.width}×${info.height} ${info.fps}fps`,
+        createdAt: new Date().toISOString(),
+        file: `versions/${id}/video.mp4`,
+        ...info,
+        audioSha256: audio.sha256,
+        sceneHash,
+        signature,
+      };
+      return { version, created: true };
+    });
+    return c.json(result);
+  });
+
+  // 本体をそのまま受け取って保存する（数 GB になりうるので、メモリに載せない）
+  app.post("/api/projects/:id/versions/motion", async (c) => {
+    const songId = c.req.param("id");
+    await storage.readProject(songId);
+    const originalName = c.req.query("name") ?? "";
+    const ext = path.extname(originalName).toLowerCase();
+    if (!MOTION_EXTENSIONS.includes(ext)) {
+      throw new HttpError(422, `対応する形式は ${MOTION_EXTENSIONS.join(" ")} です`);
+    }
+    if (!c.req.raw.body) throw new HttpError(422, "動画が必要です");
+
+    const tmpRoot = await mkdtemp(path.join(tmpdir(), "textalive-"));
+    try {
+      const tmp = path.join(tmpRoot, `upload${ext}`);
+      await pipeline(Readable.fromWeb(c.req.raw.body as never), createWriteStream(tmp));
+      const info = await probeVideo(tmp);
+      if (!info) throw new HttpError(422, "動画として読み込めません");
+      if (!MOTION_SIZES.some(([w, h]) => w === info.width && h === info.height)) {
+        const allowed = MOTION_SIZES.map(([w, h]) => `${w}×${h}`).join("、");
+        throw new HttpError(422, `解像度は ${allowed} のいずれかにしてください（この動画は ${info.width}×${info.height}）`);
+      }
+      const id = randomUUID();
+      const { version } = await storage.addVersion(songId, async () => {
+        const dir = storage.versionDir(songId, id);
+        await mkdir(dir, { recursive: true });
+        // 一時ディレクトリは別のファイルシステムのことがあるので、移動ではなくコピーする
+        await copyFile(tmp, path.join(dir, `video${ext}`));
+        const version: MotionVersion = {
+          id,
+          kind: "motion",
+          name: originalName,
+          createdAt: new Date().toISOString(),
+          file: `versions/${id}/video${ext}`,
+          ...info,
+        };
+        return { version, created: true };
+      });
+      return c.json(version);
+    } finally {
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  app.get("/api/projects/:id/versions/:versionId/video", async (c) => {
+    const songId = c.req.param("id");
+    const version = (await storage.readVersions(songId)).find((v) => v.id === c.req.param("versionId"));
+    if (!version) throw new HttpError(404);
+    return serveFile(c.req.raw, path.join(storage.projectDir(songId), version.file));
+  });
+
+  return app;
+}

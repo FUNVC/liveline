@@ -171,6 +171,128 @@ describe("書き出し", () => {
   });
 });
 
+describe("素材バージョンとライブ", () => {
+  const SCENE_HASH = "b".repeat(64);
+  const makeVideo = (file: string, size: string) =>
+    ffmpeg("-f", "lavfi", "-i", `color=c=red:s=${size}:r=30:d=1`, "-c:v", "libx264", "-pix_fmt", "yuv420p", file);
+  const motionPath = path.join(dir, "motion.mp4");
+  beforeAll(() => makeVideo(motionPath, "1920x1080"));
+
+  // 書き出しを 1 つ完成させる（セグメント 1 つ）
+  async function exportOne(ctx: ReturnType<typeof setup>, songId: string, signature: string) {
+    const segment = path.join(dir, `seg-${songId}.mp4`);
+    makeVideo(segment, "320x180");
+    const base = `/api/projects/${songId}/exports/${signature}`;
+    await ctx.app.request(`${base}/segments/0`, { method: "PUT", body: readFileSync(segment) });
+    await ctx.json("POST", `${base}/finish`, { count: 1, durationMs: 1500 });
+  }
+
+  const registerLyric = (ctx: ReturnType<typeof setup>, songId: string, signature: string) =>
+    ctx.json("POST", `/api/projects/${songId}/versions/lyric`, { signature, sceneHash: SCENE_HASH });
+
+  const uploadMotion = (ctx: ReturnType<typeof setup>, songId: string, file: string, name = "motion.mp4") =>
+    ctx.app.request(`/api/projects/${songId}/versions/motion?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      body: readFileSync(file),
+    });
+
+  test("書き出しをリリック映像のバージョンに登録し、同じ書き出しは二重に登録しない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    await exportOne(ctx, song.id, SIGNATURE);
+
+    const first = (await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any;
+    expect(first.created).toBe(true);
+    expect(first.version).toMatchObject({ kind: "lyric", signature: SIGNATURE, sceneHash: SCENE_HASH, width: 320, height: 180, fps: 30 });
+    expect(first.version.audioSha256).toBeTruthy();
+
+    const again = (await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any;
+    expect(again).toEqual({ version: first.version, created: false });
+    expect(await (await ctx.app.request(`/api/projects/${song.id}/versions`)).json()).toEqual([first.version]);
+
+    // 書き出しの作業場所を消しても、登録したバージョンの動画は残る
+    await ctx.app.request(`/api/projects/${song.id}/exports/${SIGNATURE}`, { method: "DELETE" });
+    const video = await ctx.app.request(`/api/projects/${song.id}/versions/${first.version.id}/video`);
+    expect(video.status).toBe(200);
+  });
+
+  test("書き出しが済んでいない signature は登録できない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    expect((await registerLyric(ctx, song.id, SIGNATURE)).status).toBe(409);
+    expect((await ctx.json("POST", `/api/projects/${song.id}/versions/lyric`, { signature: "x", sceneHash: SCENE_HASH })).status).toBe(400);
+  });
+
+  test("モーション映像は対応する解像度だけ登録でき、同じ動画でも登録のたびに別のバージョンになる", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+
+    const ok = await uploadMotion(ctx, song.id, motionPath);
+    expect(ok.status).toBe(200);
+    const version = (await ok.json()) as any;
+    expect(version).toMatchObject({ kind: "motion", name: "motion.mp4", width: 1920, height: 1080, fps: 30 });
+    expect(Math.abs(version.durationMs - 1000)).toBeLessThan(100);
+
+    const small = path.join(dir, "small.mp4");
+    makeVideo(small, "1280x720");
+    const tooSmall = await uploadMotion(ctx, song.id, small);
+    expect(tooSmall.status).toBe(422);
+    expect(await tooSmall.json()).toEqual({ detail: expect.stringContaining("1280×720") });
+
+    expect((await uploadMotion(ctx, song.id, wavPath)).status).toBe(422);
+    expect((await uploadMotion(ctx, song.id, motionPath, "motion.txt")).status).toBe(422);
+
+    const second = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    expect(second.id).not.toBe(version.id);
+    const ids = ((await (await ctx.app.request(`/api/projects/${song.id}/versions`)).json()) as any[]).map((v) => v.id);
+    expect(ids).toEqual([version.id, second.id]);
+  });
+
+  test("ライブの使用バージョンは明示して選び、新しいバージョンを登録しても変わらない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+    const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+
+    const item = { id: "item-1", songId: song.id, lyricVersionId: null, motionVersionId: motion.id };
+    const saved = await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item] });
+    expect(saved.status).toBe(200);
+
+    await uploadMotion(ctx, song.id, motionPath);
+    await exportOne(ctx, song.id, SIGNATURE);
+    await registerLyric(ctx, song.id, SIGNATURE);
+
+    expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toEqual([item]);
+    expect(await (await ctx.app.request("/api/lives")).json()).toEqual([{ id: live.id, name: "ライブ" }]);
+  });
+
+  test("同じ曲を複数回配置できるが、存在しない曲・バージョン、種類違いのバージョンは保存できない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+    const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    const put = (setlist: unknown[]) => ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist });
+    const item = (id: string, extra = {}) => ({ id, songId: song.id, lyricVersionId: null, motionVersionId: null, ...extra });
+    const missing = "00000000-0000-4000-8000-000000000000";
+
+    expect((await put([item("a"), item("b")])).status).toBe(200);
+    expect((await put([item("a"), item("a")])).status).toBe(422);
+    expect((await put([item("a", { songId: missing })])).status).toBe(422);
+    expect((await put([item("a", { motionVersionId: missing })])).status).toBe(422);
+    // モーション映像のバージョンはリリック映像には選べない
+    expect((await put([item("a", { lyricVersionId: motion.id })])).status).toBe(422);
+    expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(2);
+  });
+
+  test("UUID 形式でないライブ id は 404", async () => {
+    const { app } = setup();
+    expect((await app.request("/api/lives/..%2Fx")).status).toBe(404);
+  });
+});
+
 describe("AI 環境への中継", () => {
   test("ai が起動していなければ 503", async () => {
     const { json } = setup();

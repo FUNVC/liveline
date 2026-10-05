@@ -90,12 +90,14 @@ export type PresetId = keyof typeof PRESETS;
 
 export const ASPECTS = {
   "16:9": { label: "16:9（横）", w: 16, h: 9 },
+  // リリック映像を投影するプロジェクター（1920×1200）の比率
+  "16:10": { label: "16:10（横）", w: 16, h: 10 },
   "9:16": { label: "9:16（縦）", w: 9, h: 16 },
   "1:1": { label: "1:1（正方形）", w: 1, h: 1 },
 } as const;
 
 export type AspectId = keyof typeof ASPECTS;
-export type Resolution = 720 | 1080;
+export type Resolution = 720 | 1080 | 1200;
 
 export type VideoSettings = {
   preset: PresetId;

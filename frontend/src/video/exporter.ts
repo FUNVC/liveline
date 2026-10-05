@@ -1,8 +1,10 @@
 // 映像の書き出し。時刻を固定してフレームを順に描き、WebCodecs で H.264 にエンコードし、
 // 一定の長さ（セグメント）ごとに MP4 にまとめてバックエンドへ送る。連結と音声の結合はバックエンドが行う。
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import type { LyricVersion } from "@textalive/shared";
 import { api, type Project } from "../shared/api";
 import { videoSize, type VideoSettings } from "../shared/presets";
+import { sceneHash, sha256 } from "./hash";
 import { LyricRenderer } from "./renderer";
 import type { Scene } from "./scene";
 
@@ -17,11 +19,6 @@ const CODECS = ["avc1.640033", "avc1.64002A", "avc1.640028"];
 const MAX_QUEUE = 8;
 
 export type ExportProgress = { segment: number; segments: number; resumed: number };
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 async function supportedConfig(width: number, height: number, fps: number): Promise<VideoEncoderConfig> {
   for (const codec of CODECS) {
@@ -91,7 +88,15 @@ async function encodeSegment(
   }
 }
 
-// 書き出しを行い、完成した動画をダウンロードできる URL を返す。
+export type ExportResult = {
+  // 完成した動画をダウンロードできる URL
+  url: string;
+  // 書き出しの結果を登録したリリック映像のバージョン。同じ内容がすでに登録済みなら created は false
+  version: LyricVersion;
+  created: boolean;
+};
+
+// 書き出しを行い、結果を project の曲の新しいリリック映像バージョンとして登録する。
 // 描画内容が同じ書き出しをやり直すと、送信済みのセグメントは再利用して続きから再開する
 export async function exportVideo(opts: {
   project: Project;
@@ -99,7 +104,7 @@ export async function exportVideo(opts: {
   settings: VideoSettings;
   signal: AbortSignal;
   onProgress: (progress: ExportProgress) => void;
-}): Promise<string> {
+}): Promise<ExportResult> {
   const { project, scene, settings, signal, onProgress } = opts;
   if (typeof VideoEncoder === "undefined") throw new Error("WebCodecs が使えません。Chrome で開いてください");
   const { width, height } = videoSize(settings.aspect, settings.resolution);
@@ -111,7 +116,11 @@ export async function exportVideo(opts: {
 
   const signature = await sha256(JSON.stringify({ scene, settings, durationMs, audio: project.audio!.sha256 }));
   const existing = await api.exportStatus(project.id, signature);
-  if (existing.done) return api.exportVideoUrl(project.id, signature);
+  const register = async (): Promise<ExportResult> => ({
+    url: api.exportVideoUrl(project.id, signature),
+    ...(await api.registerLyricVersion(project.id, signature, await sceneHash(scene))),
+  });
+  if (existing.done) return register();
 
   const have = new Set(existing.segments);
   const config = await supportedConfig(width, height, fps);
@@ -132,7 +141,7 @@ export async function exportVideo(opts: {
     }
     onProgress({ segment: segments, segments, resumed: have.size });
     await api.finishExport(project.id, signature, segments, durationMs);
-    return api.exportVideoUrl(project.id, signature);
+    return register();
   } finally {
     renderer.destroy();
   }

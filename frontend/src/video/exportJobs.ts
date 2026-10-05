@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import type { VideoSettings } from "../shared/presets";
-import { exportVideo, type ExportProgress } from "./exporter";
+import { exportVideo, type ExportProgress, type ExportResult } from "./exporter";
 import type { Scene } from "./scene";
 
 export type ExportJob = {
@@ -12,7 +12,7 @@ export type ExportJob = {
   projectName: string;
   running: boolean;
   progress: ExportProgress | null;
-  url: string | null;
+  result: ExportResult | null;
   controller: AbortController;
 };
 
@@ -34,7 +34,7 @@ const subscribe = (listener: () => void) => {
 export function startExport(project: Project, scene: Scene, settings: VideoSettings) {
   if (jobs.get(project.id)?.running) return;
   const controller = new AbortController();
-  set(project.id, { projectId: project.id, projectName: project.name, running: true, progress: null, url: null, controller });
+  set(project.id, { projectId: project.id, projectName: project.name, running: true, progress: null, result: null, controller });
   exportVideo({
     project,
     scene,
@@ -42,7 +42,7 @@ export function startExport(project: Project, scene: Scene, settings: VideoSetti
     signal: controller.signal,
     onProgress: (progress) => set(project.id, { progress }),
   })
-    .then((url) => set(project.id, { url }))
+    .then((result) => set(project.id, { result }))
     .catch((e) => {
       if (!(e instanceof DOMException && e.name === "AbortError")) notifyError(e);
     })

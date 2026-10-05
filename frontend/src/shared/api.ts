@@ -1,4 +1,14 @@
-import type { Job, ProjectCore, ProjectSummary, SplitPhrase } from "@textalive/shared";
+import type {
+  AssetVersion,
+  Job,
+  LyricVersion,
+  Live,
+  LiveSummary,
+  MotionVersion,
+  ProjectCore,
+  ProjectSummary,
+  SplitPhrase,
+} from "@textalive/shared";
 import type { VideoSettings } from "./presets";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 
@@ -57,5 +67,22 @@ export const api = {
   finishExport: (id: string, signature: string, count: number, durationMs: number) =>
     request<{ durationMs: number }>(`/api/projects/${id}/exports/${signature}/finish`, json("POST", { count, durationMs })),
   exportVideoUrl: (id: string, signature: string) => `/api/projects/${id}/exports/${signature}/video`,
+  listVersions: (songId: string) => request<AssetVersion[]>(`/api/projects/${songId}/versions`),
+  registerLyricVersion: (songId: string, signature: string, sceneHash: string) =>
+    request<{ version: LyricVersion; created: boolean }>(
+      `/api/projects/${songId}/versions/lyric`,
+      json("POST", { signature, sceneHash }),
+    ),
+  // 数 GB になりうるので、フォームにせず本体にそのまま載せる
+  uploadMotion: (songId: string, file: File) =>
+    request<MotionVersion>(`/api/projects/${songId}/versions/motion?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+    }),
+  versionVideoUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/video`,
+  listLives: () => request<LiveSummary[]>("/api/lives"),
+  createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
+  getLive: (id: string) => request<Live>(`/api/lives/${id}`),
+  saveLive: (live: Live) => request<Live>(`/api/lives/${live.id}`, json("PUT", live)),
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
 };

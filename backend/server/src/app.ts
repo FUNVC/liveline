@@ -9,7 +9,9 @@ import { aiRoutes } from "./ai.ts";
 import { HttpError } from "./errors.ts";
 import { exportsRoutes } from "./exports.ts";
 import { serveFile } from "./files.ts";
+import { livesRoutes } from "./lives.ts";
 import { createStorage } from "./storage.ts";
+import { versionsRoutes } from "./versions.ts";
 
 export type AppOptions = {
   workspace: string;
@@ -80,6 +82,8 @@ export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
   });
 
   app.route("/", exportsRoutes(storage));
+  app.route("/", versionsRoutes(storage));
+  app.route("/", livesRoutes(storage));
   app.route("/", aiRoutes(storage, aiUrl));
 
   // API ルートより後に登録して、/api を静的ファイルが覆わないようにする

@@ -1,18 +1,22 @@
-import { Button, FileButton, Group, Select, Text, Title } from "@mantine/core";
+import { Button, FileButton, Group, Select, Tabs, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
-import type { ProjectSummary } from "@textalive/shared";
+import type { Live, LiveSummary, ProjectSummary } from "@textalive/shared";
 import { api, type Project } from "./shared/api";
 import { Editor } from "./editor/Editor";
 import { notifyError } from "./shared/notify";
 import { useRunningExports } from "./video/exportJobs";
+import { VersionsPanel } from "./versions/VersionsPanel";
 
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState<Project | null>(null);
+  const [lives, setLives] = useState<LiveSummary[]>([]);
+  const [live, setLive] = useState<Live | null>(null);
   const exporting = useRunningExports();
 
   useEffect(() => {
     api.listProjects().then(setProjects).catch(notifyError);
+    api.listLives().then(setLives).catch(notifyError);
   }, []);
 
   const create = async () => {
@@ -21,6 +25,17 @@ export function App() {
     try {
       setProject(await api.createProject(name));
       setProjects(await api.listProjects());
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+
+  const createLive = async () => {
+    const name = window.prompt("ライブ名");
+    if (!name) return;
+    try {
+      setLive(await api.createLive(name));
+      setLives(await api.listLives());
     } catch (e) {
       notifyError(e);
     }
@@ -50,6 +65,17 @@ export function App() {
         <Button size="xs" variant="light" onClick={create}>
           新規プロジェクト
         </Button>
+        <Select
+          size="xs"
+          w={200}
+          placeholder="ライブを開く"
+          data={lives.map((l) => ({ value: l.id, label: l.name }))}
+          value={live?.id ?? null}
+          onChange={async (id) => id && setLive(await api.getLive(id))}
+        />
+        <Button size="xs" variant="light" onClick={createLive}>
+          新規ライブ
+        </Button>
         {project && (
           <>
             <FileButton accept="audio/*" onChange={pickAudio}>
@@ -72,15 +98,25 @@ export function App() {
           </Text>
         ))}
       </Group>
-      <div style={{ flex: 1, minHeight: 0 }}>
-        {project?.audio ? (
-          <Editor project={project} onChange={setProject} key={project.id + project.audio.sha256} />
-        ) : (
-          <Text p="md" c="dimmed">
-            {project ? "音源を選んでください（音声ファイルのみ）。" : "プロジェクトを開くか、新規に作成してください。"}
-          </Text>
-        )}
-      </div>
+      <Tabs defaultValue="production" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <Tabs.List px="md">
+          <Tabs.Tab value="production">歌詞・制作</Tabs.Tab>
+          <Tabs.Tab value="versions">素材・バージョン</Tabs.Tab>
+        </Tabs.List>
+        {/* 制作側は切り替えても状態（元に戻す履歴・再生位置）を保つ。素材側は開くたびに最新の台帳を読む */}
+        <Tabs.Panel value="production" keepMounted style={{ flex: 1, minHeight: 0 }}>
+          {project?.audio ? (
+            <Editor project={project} onChange={setProject} key={project.id + project.audio.sha256} />
+          ) : (
+            <Text p="md" c="dimmed">
+              {project ? "音源を選んでください（音声ファイルのみ）。" : "プロジェクトを開くか、新規に作成してください。"}
+            </Text>
+          )}
+        </Tabs.Panel>
+        <Tabs.Panel value="versions" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <VersionsPanel live={live} songs={projects} onChange={setLive} />
+        </Tabs.Panel>
+      </Tabs>
     </div>
   );
 }
