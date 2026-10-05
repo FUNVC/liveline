@@ -1,6 +1,7 @@
 """音源から拍（ビート）の時刻を検出する。時刻はすべて秒。
 
 立ち上がりの強さ（スペクトルフラックス）から、自己相関でテンポを求め、動的計画法で拍を並べる（Ellis 2007）。
+BPM が分かっているときは、テンポを求めず、立ち上がりに最も合う位置から等間隔に拍を並べる。
 拍子や小節の頭は求めない。小節の頭は、画面で手で決める。
 """
 
@@ -17,6 +18,10 @@ MIN_BPM, MAX_BPM = 60, 200
 PRIOR_BPM = 120
 # 拍の間隔が、求めたテンポの間隔からずれることへの罰の強さ。大きいほど、等間隔に近い並びを選ぶ
 TIGHTNESS = 100
+# BPM を渡したときの、拍の位置を探す細かさ（秒）と、立ち上がりの強さの山が音の立ち上がりより前にずれる量（秒）。
+# 窓の端で音を拾い始めるので、山は実際の立ち上がりより少し前に出る
+GRID_STEP = 0.002
+ONSET_LAG = -0.032
 # これより短い音源は、テンポを求められないので拍を検出しない（秒）
 MIN_SECONDS = 4
 # 立ち上がりの強さの計算を、この数のフレームずつ行う（メモリを抑えるため）
@@ -89,12 +94,26 @@ def track(env: np.ndarray, period: float) -> list[int]:
     return frames[::-1]
 
 
-def detect(audio: Path) -> dict:
-    """{"beats": 拍の時刻（秒）, "bpm": 平均のテンポ}。拍が見つからなければ beats は空。"""
+def grid(env: np.ndarray, bpm: float, duration: float) -> list[float]:
+    """BPM から決まる等間隔の拍のうち、立ち上がりの強さの合計が最も大きくなる位置を選んで、曲の最後まで並べる。"""
+    period = 60 / bpm
+    frame_sec = HOP / RATE
+    times = np.arange(len(env)) * frame_sec
+    # 山の位置を、実際の立ち上がりの位置に直して合わせる
+    offsets = np.arange(0, period, GRID_STEP)
+    scores = [np.interp(np.arange(offset + ONSET_LAG, duration, period), times, env, right=0).sum() for offset in offsets]
+    start = float(offsets[int(np.argmax(scores))])
+    return [round(float(t), 3) for t in np.arange(start, duration, period)]
+
+
+def detect(audio: Path, bpm: float | None = None) -> dict:
+    """{"beats": 拍の時刻（秒）, "bpm": テンポ}。拍が見つからなければ beats は空。bpm を渡すと、そのテンポの等間隔の拍にする。"""
     mono = load(audio)
     if len(mono) < RATE * MIN_SECONDS:
         return {"beats": [], "bpm": None}
     env = onset_strength(mono)
+    if bpm is not None:
+        return {"beats": grid(env, bpm, len(mono) / RATE), "bpm": bpm}
     frames = track(env, beat_period(env))
     if len(frames) < 2:
         return {"beats": [], "bpm": None}

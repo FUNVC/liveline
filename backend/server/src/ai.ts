@@ -53,7 +53,10 @@ export function aiRoutes(storage: Storage, aiUrl: string) {
     const projectId = c.req.param("id");
     const project = await storage.readProject(projectId);
     if (!project.audio) throw new HttpError(409, "音源を取り込んでから実行してください");
-    return forward(aiUrl, "/beats", post({ audio_path: path.join(storage.projectDir(projectId), project.audio.path) }));
+    const body = await c.req.json().catch(() => null);
+    const bpm = body?.bpm ?? null;
+    if (bpm !== null && !(typeof bpm === "number" && bpm >= 30 && bpm <= 300)) throw new HttpError(422, "bpm は 30〜300 の数値にしてください");
+    return forward(aiUrl, "/beats", post({ audio_path: path.join(storage.projectDir(projectId), project.audio.path), bpm }));
   });
 
   app.get("/api/jobs/:id", (c) => forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}`));

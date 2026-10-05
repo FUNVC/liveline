@@ -683,7 +683,19 @@ describe("AI 環境への中継", () => {
       const res = await json("POST", `/api/projects/${project.id}/beats`, {});
 
       expect(res.status).toBe(200);
-      expect(received).toEqual({ audio_path: path.join(workspace, "projects", project.id, "assets", "audio.wav") });
+      expect(received).toEqual({ audio_path: path.join(workspace, "projects", project.id, "assets", "audio.wav"), bpm: null });
+    });
+
+    test("拍の検出に BPM を渡せる。範囲外の BPM は ai に送らず 422", async () => {
+      const { workspace, json, createProject, upload } = setup(aiUrl);
+      const project = await createProject();
+      await upload(project.id);
+
+      expect((await json("POST", `/api/projects/${project.id}/beats`, { bpm: 128.5 })).status).toBe(200);
+      expect(received).toEqual({ audio_path: path.join(workspace, "projects", project.id, "assets", "audio.wav"), bpm: 128.5 });
+      for (const bpm of [0, 29, 301, "120"]) {
+        expect((await json("POST", `/api/projects/${project.id}/beats`, { bpm })).status).toBe(422);
+      }
     });
   });
 });
