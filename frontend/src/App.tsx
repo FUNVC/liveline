@@ -4,7 +4,6 @@ import { useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { runningCheckCount } from "./editor/useCheckJob";
 import { engine, useEngine } from "./playback/engine";
-import { migrateOutputSettings } from "./playback/migrateOutputSettings";
 import { HomePage } from "./pages/HomePage";
 import { PageTitleProvider } from "./pageTitle";
 import { LivePage } from "./pages/LivePage";
@@ -29,7 +28,6 @@ export function App() {
       if (runningCheckCount() > 0) return "歌声の確認（AI 解析）が動いています。完了または取り消してから始めてください";
       return null;
     });
-    void migrateOutputSettings();
   }, []);
 
   return (
