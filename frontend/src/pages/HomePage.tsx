@@ -30,20 +30,20 @@ export function HomePage() {
       }
     });
 
-  // 書き出した再生パッケージを、この workspace へ取り込んで開く
+  // エクスポートしたライブを、この workspace へ取り込んで開く
   const importPackage = async () => {
     const dir = await window.desktop?.chooseFolder();
     if (!dir) return;
     try {
       let result = await api.importPackage(dir, false);
       if (result.exists) {
-        if (!window.confirm(`ライブ「${result.name}」はすでにあります。パッケージの内容で置き換えますか？`)) return;
+        if (!window.confirm(`ライブ「${result.name}」はすでにあります。エクスポートした内容で置き換えますか？`)) return;
         result = await api.importPackage(dir, true);
       }
       if (result.exists) return;
       notifications.show({
         color: "green",
-        title: "再生パッケージを読み込みました",
+        title: "ライブをインポートしました",
         message: `${result.name}（${result.songs} 曲、${result.files} ファイルをコピー、${formatGB(result.bytes)}）`,
         autoClose: false,
       });
@@ -64,7 +64,7 @@ export function HomePage() {
           </Button>
           {window.desktop && (
             <Button size="xs" variant="light" disabled={playing} onClick={importPackage}>
-              再生パッケージを読み込む
+              ライブをインポート
             </Button>
           )}
         </Group>

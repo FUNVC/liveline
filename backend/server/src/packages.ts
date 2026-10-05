@@ -1,4 +1,4 @@
-// 再生パッケージ。ライブで選んだ素材だけを、workspace と同じ構成のフォルダへ書き出し、別の workspace へ読み込む。
+// ライブのエクスポートとインポート。ライブで選んだ素材だけを、workspace と同じ構成のフォルダへ書き出し、別の workspace へ読み込む。
 // 書き出しも読み込みも「元の Storage から、先の Storage へ、再生に要るものをコピーする」処理なので、plan と commit を共有する。
 
 import { copyFile, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
@@ -18,14 +18,14 @@ const isFile = async (file: string) => (await stat(file).catch(() => null))?.isF
 
 const inside = (base: string, file: string) => file.startsWith(base + path.sep);
 
-// パッケージ内の JSON が書いた相対パスで、base の外を触らせない
+// エクスポートしたフォルダ内の JSON が書いた相対パスで、base の外を触らせない
 function within(base: string, rel: string): string {
   const file = path.resolve(base, rel);
-  if (!inside(base, file)) throw new HttpError(422, "パッケージのファイルパスが不正です");
+  if (!inside(base, file)) throw new HttpError(422, "エクスポートしたフォルダのファイルパスが不正です");
   return file;
 }
 
-// コピー元として読めるファイルか。root は読み込み元の workspace（パッケージ）のルート。
+// コピー元として読めるファイルか。root は読み込み元の workspace（エクスポートしたフォルダ）のルート。
 // フォルダごとシンボリックリンクで外を指していても、実体が root の外なら読まない
 async function readable(root: string, file: string): Promise<boolean> {
   if (!(await isFile(file))) return false;
@@ -34,7 +34,7 @@ async function readable(root: string, file: string): Promise<boolean> {
 
 // 台帳・曲・ライブの JSON も、実体が root の外のファイルなら読まない（なければ何もしない）
 async function assertTrusted(root: string, file: string) {
-  if ((await stat(file).catch(() => null)) && !(await readable(root, file))) throw new HttpError(422, "パッケージのファイルパスが不正です");
+  if ((await stat(file).catch(() => null)) && !(await readable(root, file))) throw new HttpError(422, "エクスポートしたフォルダのファイルパスが不正です");
 }
 
 const AUDIO_PATH = /^assets\/audio\.[A-Za-z0-9]+$/;
@@ -117,7 +117,7 @@ async function plan(src: Storage, dst: Storage, live: Live) {
       // 動画は、そのバージョンのフォルダ（assets/versions/<id>/）の中だけ。id は uuid の形式だけ通る。
       // 先にある曲の台帳へ追記するので、project.json や音源など別のファイルを指させない
       const from = within(srcDir, version.file);
-      if (!inside(src.versionDir(live.id, item.songId, version.id), from)) throw new HttpError(422, "パッケージのファイルパスが不正です");
+      if (!inside(src.versionDir(live.id, item.songId, version.id), from)) throw new HttpError(422, "エクスポートしたフォルダのファイルパスが不正です");
       if (!(await readable(src.workspace, from))) problem(asset, "ファイルが見つかりません");
       else copies.push({ from, to: within(dstDir, version.file) });
     }
@@ -127,7 +127,7 @@ async function plan(src: Storage, dst: Storage, live: Live) {
   const dstImages = dst.liveImagesDir(live.id);
   for (const [slot, file] of Object.entries(live.settings.images)) {
     if (!file) continue;
-    if (!isPlainName(file)) throw new HttpError(422, "パッケージのファイルパスが不正です");
+    if (!isPlainName(file)) throw new HttpError(422, "エクスポートしたフォルダのファイルパスが不正です");
     const from = within(srcImages, file);
     if (!(await readable(src.workspace, from))) problems.push({ songName: "ライブの画像", asset: slot, reason: "ファイルが見つかりません" });
     else copies.push({ from, to: within(dstImages, file) });
@@ -168,7 +168,7 @@ async function commit(dst: Storage, live: Live, copies: Copy[], songs: Map<strin
   return { files, bytes };
 }
 
-// 先にある曲と、パッケージの曲が同じ音源か。違う音源が入ると再生位置がずれるので取り込まない
+// 先にある曲と、エクスポートした曲が同じ音源か。違う音源が入ると再生位置がずれるので取り込まない
 async function audioConflicts(dst: Storage, liveId: string, songs: Map<string, Song>): Promise<Problem[]> {
   const problems: Problem[] = [];
   for (const [songId, song] of songs) {
@@ -201,7 +201,7 @@ export function packagesRoutes(storage: Storage) {
     return c.json({ dir: body.dir, songs: songs.size, files, bytes });
   });
 
-  // 書き出した再生パッケージを、この workspace へ取り込む
+  // エクスポートしたライブを、この workspace へ取り込む
   app.post("/api/packages/import", async (c) => {
     assertJson(c.req.header("content-type"));
     const body = await c.req.json().catch(() => null);
@@ -209,12 +209,12 @@ export function packagesRoutes(storage: Storage) {
 
     const src = createStorage(body.dir);
     const lives = await src.listLives().catch(() => []);
-    if (lives.length !== 1) throw new HttpError(422, "再生パッケージではありません（ライブが 1 つ入ったフォルダを選んでください）");
+    if (lives.length !== 1) throw new HttpError(422, "エクスポートしたライブのフォルダではありません（ライブが 1 つ入ったフォルダを選んでください）");
     await assertTrusted(src.workspace, path.join(body.dir, "lives", lives[0].id, "live.json"));
     const live = await src.readLive(lives[0].id);
 
     const { problems, copies, songs } = await plan(src, storage, live);
-    if (problems.length > 0) return c.json({ detail: "パッケージに再生に必要な素材が足りません", problems }, 409);
+    if (problems.length > 0) return c.json({ detail: "エクスポートしたフォルダに再生に必要な素材が足りません", problems }, 409);
     const conflicts = await audioConflicts(storage, live.id, songs);
     if (conflicts.length > 0) return c.json({ detail: "取り込めない曲があります", problems: conflicts }, 409);
 

@@ -42,7 +42,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-// 再生パッケージ API の呼び出し。失敗時は不足の一覧を含むメッセージのエラーにする。
+// エクスポート・インポート API の呼び出し。失敗時は不足の一覧を含むメッセージのエラーにする。
 // 取り込みで同じライブがあるときの 409 は、置き換えの確認に使うのでエラーにせず exists で返す
 async function packageRequest(url: string, payload: unknown) {
   const res = await fetch(url, json("POST", payload));

@@ -432,7 +432,7 @@ describe("素材バージョンとライブ", () => {
     expect((await ctx.app.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(404);
   });
 
-  describe("再生パッケージ", () => {
+  describe("ライブのエクスポート", () => {
     const putLive = (ctx: ReturnType<typeof setup>, live: any, setlist: unknown[]) =>
       ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist, settings: live.settings });
     const packageTo = (ctx: ReturnType<typeof setup>, live: any, to: string) => ctx.json("POST", `/api/lives/${live.id}/package`, { dir: to });
@@ -442,7 +442,7 @@ describe("素材バージョンとライブ", () => {
       const ctx = setup();
       const song = await ctx.createProject("曲");
       await ctx.upload(song.id);
-      // 制作データは再生に要らないので、パッケージには入らない
+      // 制作データは再生に要らないので、エクスポートには入らない
       await ctx.json("PUT", `${SONGS}/${song.id}`, { ...song, lyrics: { phrases: [] } });
       await exportOne(ctx, song.id, SIGNATURE);
       const lyric = ((await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any).version;
@@ -573,7 +573,7 @@ describe("素材バージョンとライブ", () => {
         expect((await target.request(`/api/lives/${live.id}`)).status).toBe(404);
       });
 
-      test("素材が欠けたパッケージ・パスが外へ出る台帳・ライブのないフォルダは取り込まない", async () => {
+      test("素材が欠けたフォルダ・パスが外へ出る台帳・ライブのないフォルダは取り込まない", async () => {
         const { song, lyric, pkg } = await exported();
         const targetDir = newDir();
         const target = playbackApp(targetDir);
@@ -596,7 +596,7 @@ describe("素材バージョンとライブ", () => {
         expect(existsSync(path.join(targetDir, "lives"))).toBe(false);
       });
 
-      test("台帳が曲の別のファイルを指す・シンボリックリンクで外のファイルを指すパッケージは取り込まない", async () => {
+      test("台帳が曲の別のファイルを指す・シンボリックリンクで外のファイルを指すフォルダは取り込まない", async () => {
         const { song, lyric, pkg } = await exported();
         const targetDir = newDir();
         const target = playbackApp(targetDir);
@@ -610,7 +610,7 @@ describe("素材バージョンとライブ", () => {
         writeFileSync(ledgerFile, JSON.stringify(ledger));
         expect((await importTo(target, { dir: pkg })).status).toBe(422);
 
-        // 動画がパッケージの外のファイルへのシンボリックリンク
+        // 動画がエクスポートしたフォルダの外のファイルへのシンボリックリンク
         entry.file = original;
         writeFileSync(ledgerFile, JSON.stringify(ledger));
         const video = path.join(pkg, "lives", LIVE, "songs", song.id, original);
@@ -623,7 +623,7 @@ describe("素材バージョンとライブ", () => {
         expect(existsSync(path.join(targetDir, "lives"))).toBe(false);
       });
 
-      test("曲のフォルダごと、パッケージの外へのシンボリックリンクなら取り込まない", async () => {
+      test("曲のフォルダごと、エクスポートしたフォルダの外へのシンボリックリンクなら取り込まない", async () => {
         const { song, pkg } = await exported();
         const outside = path.join(path.dirname(pkg), "outside");
         renameSync(path.join(pkg, "lives", LIVE, "songs", song.id), outside);

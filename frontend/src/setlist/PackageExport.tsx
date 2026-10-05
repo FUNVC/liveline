@@ -19,7 +19,7 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
       const result = await api.exportPackage(live.id, dir);
       notifications.show({
         color: "green",
-        title: "再生パッケージを書き出しました",
+        title: "ライブをエクスポートしました",
         message: `${result.dir}（${result.songs} 曲、${result.files} ファイル、${formatGB(result.bytes)}）`,
         autoClose: false,
       });
@@ -32,13 +32,14 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
 
   return (
     <Stack gap="md">
-      <Title order={5}>再生パッケージ</Title>
+      <Title order={5}>ライブのエクスポート</Title>
       <Text size="sm" c="dimmed">
-        選んだバージョンの素材と音源だけを 1 つのフォルダに書き出します。移動先のアプリで、上部の「再生パッケージを読み込む」からそのフォルダを選びます。
+        別の PC でこのライブを再生するために、ライブで選んだバージョンの素材・音源・セットリスト・設定を 1 つのフォルダに書き出します。過去のバージョンは含みません。
+        移動先のアプリで、ホーム画面の「ライブをインポート」からそのフォルダを選びます。
         {!desktop && " デスクトップアプリで使えます。"}
       </Text>
       <Button size="xs" variant="light" w="fit-content" disabled={!desktop || locked} loading={busy} onClick={run}>
-        再生パッケージを書き出す
+        ライブをエクスポート
       </Button>
     </Stack>
   );
