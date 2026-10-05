@@ -12,7 +12,6 @@ import { SetlistPanel } from "../setlist/SetlistPanel";
 import { LiveSettingsForm } from "../setlist/LiveSettingsForm";
 import { PackageExport } from "../setlist/PackageExport";
 import { LightingProfile } from "../lighting/LightingProfile";
-import { VersionsPanel } from "../versions/VersionsPanel";
 
 export function LivePage() {
   const { liveId = "", tab } = useParams();
@@ -82,16 +81,12 @@ export function LivePage() {
     >
       <Tabs.List px="md">
         <Tabs.Tab value="setlist">セットリスト</Tabs.Tab>
-        <Tabs.Tab value="versions">素材・バージョン</Tabs.Tab>
         <Tabs.Tab value="lighting">照明プロファイル</Tabs.Tab>
         <Tabs.Tab value="settings">ライブ設定</Tabs.Tab>
         <Tabs.Tab value="playback">通し確認・本番再生</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
-      </Tabs.Panel>
-      <Tabs.Panel value="versions" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <VersionsPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
       </Tabs.Panel>
       <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <LightingProfile />
