@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Button, Group, NativeSelect, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Button, Group, NativeSelect, Stack, Table, Text } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -28,6 +28,8 @@ export function SetlistPanel({
     [next[index], next[index + delta]] = [next[index + delta], next[index]];
     onSave({ setlist: next });
   };
+  // セットリストにない曲。再生には使われないが、編集は開ける
+  const unused = songs.filter((s) => !setlist.some((item) => item.songId === s.id));
   const itemOf = (songId: string): SetlistItem => ({ id: crypto.randomUUID(), songId, lyricVersionId: null, motionVersionId: null, lightingVersionId: null });
 
   // 曲はライブごとに作って使うので、作った曲はセットリストの最後に入れてから開く
@@ -46,7 +48,7 @@ export function SetlistPanel({
   return (
     <Stack gap="md">
       <Text size="sm" c="dimmed">
-        ライブで演奏する曲を、順番に並べます。同じ曲を複数回入れられます。曲名から曲の編集を開けます。使う素材のバージョンは「素材・バージョン」で選びます。
+        ライブで演奏する曲を、順番に並べます。同じ曲を複数回入れられます。曲名から曲の編集を開けます。セットリストにない曲も表の最後に出ますが、素材は選べず、再生にも使われません。使う素材のバージョンは「素材・バージョン」で選びます。
         {locked ? " 本番再生中は変更できません。一時停止してから変更してください。" : " 変更すると、一時停止中の再生は待機に戻ります。"}
       </Text>
       <Table verticalSpacing="xs" maw={640}>
@@ -81,6 +83,21 @@ export function SetlistPanel({
                     <IconTrash size={16} />
                   </ActionIcon>
                 </Group>
+              </Table.Td>
+            </Table.Tr>
+          ))}
+          {unused.map((song) => (
+            <Table.Tr key={song.id}>
+              <Table.Td w={40} />
+              <Table.Td>
+                <Anchor component={Link} to={songPath(live.id, song.id)}>
+                  {song.name}
+                </Anchor>
+              </Table.Td>
+              <Table.Td w={130}>
+                <Badge variant="light" color="gray">
+                  セットリスト外
+                </Badge>
               </Table.Td>
             </Table.Tr>
           ))}
