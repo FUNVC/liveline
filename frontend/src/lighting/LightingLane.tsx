@@ -4,16 +4,18 @@
 import type { Effect } from "@textalive/shared";
 import { type MouseEvent } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
-import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, paintRange } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, paintRange, resizeBlock, type LightingBlock } from "./editing";
 import { EFFECT_LABELS } from "./effects";
 import type { LightingDraft } from "./useLightingDraft";
 
 // 見出しと行の高さ
+// ブロックの端を掴める幅
+const EDGE_PX = 6;
+
 export const LIGHTING_LANE_H = LABEL_H + ROW_H;
 
 function background(effect: Effect): string {
   if (effect.name === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
-  if (effect.name === "blackout") return "#333";
   const [r, g, b] = effect.color.map((v) => Math.round(v * effect.brightness));
   return `rgb(${r}, ${g}, ${b})`;
 }
@@ -47,14 +49,33 @@ export function LightingLane({
     e.preventDefault();
     const left = e.currentTarget.getBoundingClientRect().left;
     const anchor = beatAt(e, left);
-    if (tool.mode === "bar") {
+    // 右クリックは、選んでいるツールにかかわらず消す
+    const erasing = e.button === 2;
+    if (tool.mode === "bar" && !erasing) {
       draft.setFirstBarBeat(anchor);
       return;
     }
-    const value = tool.mode === "erase" ? null : tool.brush;
+    const value = erasing || tool.mode === "erase" ? null : tool.brush;
     const base = steps;
     draft.paint(paintRange(base, anchor, anchor, value));
     const onMove = (m: globalThis.MouseEvent) => draft.paint(paintRange(base, anchor, beatAt(m, left), value));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      draft.commitPaint(base);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  // ブロックの端を掴んで伸ばす縮める。行の paint は始めない
+  const startResize = (e: MouseEvent<HTMLElement>, block: LightingBlock, edge: "start" | "end") => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const left = e.currentTarget.parentElement!.parentElement!.getBoundingClientRect().left;
+    const base = steps;
+    const onMove = (m: globalThis.MouseEvent) => draft.paint(resizeBlock(base, block, edge, beatAt(m, left)));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -69,6 +90,7 @@ export function LightingLane({
       <LaneLabel top={top} label={editing ? "照明（なぞって編集）" : "照明"} />
       <div
         onMouseDown={startPaint}
+        onContextMenu={(e) => editing && e.preventDefault()}
         style={{
           position: "absolute",
           top: rowTop,
@@ -106,6 +128,22 @@ export function LightingLane({
                 pointerEvents: "none",
               }}
             >
+              {editing &&
+                (["start", "end"] as const).map((edge) => (
+                  <span
+                    key={edge}
+                    onMouseDown={(e) => startResize(e, block, edge)}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      bottom: 0,
+                      [edge === "start" ? "left" : "right"]: 0,
+                      width: Math.min(EDGE_PX, (endMs - startMs) * pxPerMs / 3),
+                      cursor: "ew-resize",
+                      pointerEvents: "auto",
+                    }}
+                  />
+                ))}
               {EFFECT_LABELS[block.effect.name]}
             </div>
           );

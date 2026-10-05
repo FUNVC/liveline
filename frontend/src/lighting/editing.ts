@@ -65,6 +65,29 @@ export function lightingBlocks(steps: readonly (Effect | null)[]): LightingBlock
 }
 
 /**
+ * ブロックの端を拍 beat まで動かした新しい配列。縮めた拍は消灯になり、伸ばした拍はブロックの動作になる。
+ * 隣のブロックには食い込まない。反対側の端は越えられず、ブロックは 1 拍より短くならない
+ */
+export function resizeBlock(steps: readonly (Effect | null)[], block: LightingBlock, edge: "start" | "end", beat: number): (Effect | null)[] {
+  let from = block.from;
+  let to = block.to;
+  if (edge === "start") {
+    let limit = block.from;
+    while (limit > 0 && steps[limit - 1] === null) limit--;
+    from = Math.min(Math.max(beat, limit), block.to);
+  } else {
+    let limit = block.to;
+    while (limit < steps.length - 1 && steps[limit + 1] === null) limit++;
+    to = Math.max(Math.min(beat, limit), block.from);
+  }
+  return steps.map((step, i) => {
+    if (i >= from && i <= to) return block.effect;
+    if (i >= block.from && i <= block.to) return null;
+    return step;
+  });
+}
+
+/**
  * すべての拍を deltaSec だけずらす（プラスで後ろへ）。0 秒より前に出る拍は、その拍の動作ごと捨てる。
  * 小節の 1 拍目は同じ拍のまま保つ。捨てた拍がそれより前なら、番号が詰まるので追従する
  */

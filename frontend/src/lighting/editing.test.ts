@@ -1,6 +1,6 @@
 import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBeat, paintRange, shiftBeats } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBeat, paintRange, resizeBlock, shiftBeats } from "./editing";
 
 const red: Effect = { name: "solid", speed: 1, color: [255, 0, 0], brightness: 1 };
 
@@ -116,5 +116,29 @@ describe("nearestBeat", () => {
   it("両端の外でも端の拍を返す", () => {
     expect(nearestBeat([1, 2, 4], 0)).toBe(0);
     expect(nearestBeat([1, 2, 4], 9)).toBe(2);
+  });
+});
+
+describe("resizeBlock", () => {
+  const A = red;
+  const B: Effect = { ...red, color: [0, 0, 255] };
+  const block = { from: 2, to: 3, effect: A };
+
+  it("終わりを伸ばすと動作が広がり、縮めると消灯になる", () => {
+    const steps = [null, null, A, A, null, null];
+    expect(resizeBlock(steps, block, "end", 5)).toEqual([null, null, A, A, A, A]);
+    expect(resizeBlock(steps, block, "end", 2)).toEqual([null, null, A, null, null, null]);
+  });
+
+  it("始まりを伸ばすと前へ広がる", () => {
+    expect(resizeBlock([null, null, A, A, null], block, "start", 0)).toEqual([A, A, A, A, null]);
+  });
+
+  it("隣のブロックには食い込まず、反対側の端も越えない", () => {
+    const steps = [B, null, A, A, null, B];
+    expect(resizeBlock(steps, block, "start", 0)).toEqual([B, A, A, A, null, B]);
+    expect(resizeBlock(steps, block, "end", 5)).toEqual([B, null, A, A, A, B]);
+    expect(resizeBlock(steps, block, "start", 9)).toEqual([B, null, null, A, null, B]);
+    expect(resizeBlock(steps, block, "end", 0)).toEqual([B, null, A, null, null, B]);
   });
 });
