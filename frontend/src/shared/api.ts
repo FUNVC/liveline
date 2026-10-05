@@ -104,9 +104,9 @@ export const api = {
   // 保存のたびに新しいバージョンになる
   saveLighting: (songId: string, name: string, data: LightingData) =>
     request<LightingVersion>(`/api/projects/${songId}/versions/lighting`, json("POST", { name, data })),
-  // 音源から拍を検出する（AI 環境が要る）。検出できなければ beats は空
-  detectBeats: (songId: string) =>
-    request<{ beats: number[]; bpm: number | null }>(`/api/projects/${songId}/beats`, json("POST", {})),
+  // 音源から拍を検出する（AI 環境が要る）。bpm を渡すと、そのテンポの等間隔の拍にする。検出できなければ beats は空
+  detectBeats: (songId: string, bpm: number | null) =>
+    request<{ beats: number[]; bpm: number | null }>(`/api/projects/${songId}/beats`, json("POST", { bpm })),
   listLives: () => request<LiveSummary[]>("/api/lives"),
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),

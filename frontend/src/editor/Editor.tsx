@@ -8,6 +8,7 @@ import { correctTaps, type Check } from "../timing/correct";
 import type { CharRange } from "../timing/edit";
 import { emptyHistory, record, redo, undo, type History } from "../timing/history";
 import { LightingEditor } from "../lighting/LightingEditor";
+import { useLightingDraft } from "../lighting/useLightingDraft";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
 import type { VoiceView } from "../timing/laneData";
 import { TapTimeline } from "./TapTimeline";
@@ -48,6 +49,7 @@ export function Editor({
   general: ReactNode;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const lightingDraft = useLightingDraft(project, audioRef);
   const [rate, setRate] = useState(1);
   const [returnOnPause, setReturnOnPause] = useState(false);
   // 再生を始めた位置。Space で一時停止したときの巻き戻し先
@@ -183,8 +185,9 @@ export function Editor({
         onUndo={() => step(undo)}
         onRedo={() => step(redo)}
       />
-      {project.lyrics && !project.timings && <TapTimeline project={project} audioRef={audioRef} voice={voice} />}
-      {ready && (
+      {project.lyrics && !project.timings && tab !== "lighting" && <TapTimeline project={project} audioRef={audioRef} voice={voice} />}
+      {/* 照明は歌詞がなくても作れるので、照明タブでは歌詞なしでもタイムラインを出す。なぞって編集できるのも照明タブだけ */}
+      {(ready || tab === "lighting") && (
         <Timeline
           project={project}
           update={update}
@@ -193,6 +196,8 @@ export function Editor({
           selection={selection}
           onSelect={setSelection}
           voice={voice}
+          lighting={lightingDraft}
+          editingLighting={tab === "lighting"}
         />
       )}
       <Tabs
@@ -263,7 +268,7 @@ export function Editor({
           </Tabs.Panel>
         )}
         <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <LightingEditor project={project} audioRef={audioRef} />
+          <LightingEditor draft={lightingDraft} />
         </Tabs.Panel>
       </Tabs>
     </div>

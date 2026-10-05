@@ -1,6 +1,7 @@
 // 演出データの編集で使う、状態を持たない計算。
 
 import { LIGHTING_SCHEMA_VERSION, type Effect, type LightingData } from "@textalive/shared";
+import { sameEffect } from "./track";
 
 const BEATS_PER_BAR = 4;
 
@@ -28,4 +29,36 @@ export function barPosition(index: number, firstBarBeat: number, beatsPerBar: nu
   if (index < firstBarBeat) return null;
   const offset = index - firstBarBeat;
   return { bar: Math.floor(offset / beatsPerBar) + 1, beat: offset % beatsPerBar };
+}
+
+/** 時刻 sec を含む拍の番号。最初の拍より前は 0、最後の拍より後は最後の拍にする */
+export function beatIndexAt(beats: readonly number[], sec: number): number {
+  let lo = 0;
+  let hi = beats.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (beats[mid] <= sec) lo = mid;
+    else hi = mid - 1;
+  }
+  return Math.max(0, lo);
+}
+
+/** 拍 index が終わる時刻（秒）。最後の拍は、直前の拍と同じ長さとみなす */
+export function beatEndSec(beats: readonly number[], index: number): number {
+  if (index + 1 < beats.length) return beats[index + 1];
+  return beats[index] + (index > 0 ? beats[index] - beats[index - 1] : 0);
+}
+
+export type LightingBlock = { from: number; to: number; effect: Effect };
+
+/** 同じ動作が続く拍の範囲（to を含む）。消灯の拍は含めない */
+export function lightingBlocks(steps: readonly (Effect | null)[]): LightingBlock[] {
+  const blocks: LightingBlock[] = [];
+  steps.forEach((effect, i) => {
+    if (!effect) return;
+    const last = blocks[blocks.length - 1];
+    if (last && last.to === i - 1 && sameEffect(last.effect, effect)) last.to = i;
+    else blocks.push({ from: i, to: i, effect });
+  });
+  return blocks;
 }

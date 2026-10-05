@@ -1,6 +1,6 @@
 import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
-import { barPosition, emptyLightingData, paintRange } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, paintRange } from "./editing";
 
 const red: Effect = { name: "solid", speed: 1, color: [255, 0, 0], brightness: 1 };
 
@@ -35,5 +35,44 @@ describe("barPosition", () => {
 describe("emptyLightingData", () => {
   it("拍と同じ長さのすべて消灯の演出データを作る", () => {
     expect(emptyLightingData("a".repeat(64), [0.5, 1])).toMatchObject({ beats: [0.5, 1], steps: [null, null], firstBarBeat: 0, beatsPerBar: 4 });
+  });
+});
+
+describe("beatIndexAt", () => {
+  const beats = [1, 2, 4];
+
+  it("時刻を含む拍の番号を返す。拍の境界ちょうどは次の拍", () => {
+    expect(beatIndexAt(beats, 1.5)).toBe(0);
+    expect(beatIndexAt(beats, 2)).toBe(1);
+    expect(beatIndexAt(beats, 3.9)).toBe(1);
+  });
+
+  it("最初の拍より前は 0、最後の拍より後は最後の拍", () => {
+    expect(beatIndexAt(beats, 0)).toBe(0);
+    expect(beatIndexAt(beats, 99)).toBe(2);
+    expect(beatIndexAt([], 1)).toBe(0);
+  });
+});
+
+describe("beatEndSec", () => {
+  it("次の拍の時刻。最後の拍は直前の拍と同じ長さ", () => {
+    expect(beatEndSec([1, 2, 4], 0)).toBe(2);
+    expect(beatEndSec([1, 2, 4], 2)).toBe(6);
+  });
+});
+
+describe("lightingBlocks", () => {
+  const blue: Effect = { ...red, color: [0, 0, 255] };
+
+  it("同じ動作が続く拍をまとめ、消灯の拍で区切る", () => {
+    expect(lightingBlocks([red, red, null, red, blue, blue])).toEqual([
+      { from: 0, to: 1, effect: red },
+      { from: 3, to: 3, effect: red },
+      { from: 4, to: 5, effect: blue },
+    ]);
+  });
+
+  it("すべて消灯ならブロックはない", () => {
+    expect(lightingBlocks([null, null])).toEqual([]);
   });
 });

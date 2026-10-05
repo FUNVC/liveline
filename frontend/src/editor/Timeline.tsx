@@ -1,13 +1,15 @@
-import { ActionIcon, Button, Group, Text } from "@mantine/core";
+import { ActionIcon, Button, Checkbox, Group, Text } from "@mantine/core";
 import { IconMinus, IconPlayerPlay, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { CommitNumber } from "../shared/CommitNumber";
 import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type CharRange } from "../timing/edit";
 import { formatTime } from "../shared/format";
-import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Timing } from "../shared/model";
+import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
 import { notifyError } from "../shared/notify";
 import { loadPeaks } from "../timing/peaks";
+import { BeatLines, LIGHTING_LANE_H, LightingLane } from "../lighting/LightingLane";
+import type { LightingDraft } from "../lighting/useLightingDraft";
 import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from "./SourceLanes";
 import { sourceGroups, type VoiceView } from "../timing/laneData";
 import { CANVAS_H, drawWaveform } from "../timing/waveform";
@@ -34,6 +36,9 @@ const MAX_ZOOM = 800;
 // コマ送りの 1 コマ（30fps）
 const FRAME_MS = 1000 / 30;
 
+const EMPTY_LYRICS: Lyrics = { phrases: [] };
+const EMPTY_TIMINGS: Timing[] = [];
+
 type Block = { level: (typeof ROWS)[number]["level"]; range: CharRange; text: string; sung: boolean };
 
 const sameRange = (a: CharRange, b: CharRange) => a.from === b.from && a.to === b.to;
@@ -51,6 +56,8 @@ export function Timeline({
   selection,
   onSelect,
   voice,
+  lighting,
+  editingLighting,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
@@ -59,9 +66,14 @@ export function Timeline({
   selection: CharRange | null;
   onSelect: (range: CharRange) => void;
   voice: VoiceView | null;
+  // 曲の照明。行と拍の線を出す
+  lighting: LightingDraft;
+  // 照明の行をなぞって編集できるか。照明タブのときだけ
+  editingLighting: boolean;
 }) {
-  const lyrics = project.lyrics!;
-  const confirmed = project.timings!.confirmed;
+  // 歌詞がなくても、照明は作れる。そのときは、歌詞の段は空にする
+  const lyrics = project.lyrics ?? EMPTY_LYRICS;
+  const confirmed = project.timings?.confirmed ?? EMPTY_TIMINGS;
   const durationMs = project.audio!.durationMs;
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -118,7 +130,9 @@ export function Timeline({
   // 打った値は、補正前として「補正・確定」の表で見られるので、段は最初は隠す
   const [hidden, setHidden] = useState<Set<string>>(new Set(["taps"]));
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
-  const totalH = SOURCES_TOP + lanesHeight(shownGroups);
+  const [showBeats, setShowBeats] = useState(true);
+  const lightingTop = SOURCES_TOP + lanesHeight(shownGroups);
+  const totalH = lightingTop + (lighting.data ? LIGHTING_LANE_H : 0);
 
   const chorus = useMemo(
     () =>
@@ -287,6 +301,7 @@ export function Timeline({
             })
           }
         />
+        {lighting.data && <Checkbox size="xs" label="拍の線" checked={showBeats} onChange={(e) => setShowBeats(e.currentTarget.checked)} />}
         {selection && selectionSpan && (
           <>
             <CommitNumber
@@ -413,6 +428,15 @@ export function Timeline({
             visibleTo={visibleTo}
             onSelect={onSelect}
           />
+          <LightingLane
+            draft={lighting}
+            top={lightingTop}
+            pxPerMs={pxPerMs}
+            visibleFrom={visibleFrom}
+            visibleTo={visibleTo}
+            editing={editingLighting}
+          />
+          {showBeats && <BeatLines draft={lighting} height={totalH} pxPerMs={pxPerMs} visibleFrom={visibleFrom} visibleTo={visibleTo} />}
           <div
             ref={playheadRef}
             style={{ position: "absolute", top: 0, left: 0, width: 1, height: totalH, background: "#e22", pointerEvents: "none" }}
