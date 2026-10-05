@@ -7,7 +7,7 @@ import { expectedPos } from "../playback/clock";
 import { engine as playback } from "../playback/engine";
 import { nowEpochMs } from "../playback/protocol";
 import { notifyError } from "../shared/notify";
-import { EFFECT_NAMES, type Effect, type EffectName } from "./effects";
+import { EFFECT_NAMES, type Effect, type EffectName } from "@textalive/shared";
 import { composeFrame, type Scene } from "./frame";
 
 export type LightingStatus = "closed" | "opening" | "open" | "error";

@@ -157,7 +157,7 @@ function VersionSelect({
   videoUrl,
 }: {
   disabled: boolean;
-  versions: AssetVersion[];
+  versions: (LyricVersion | MotionVersion)[];
   selected: string | null;
   onSelect: (id: string | null) => void;
   videoUrl: (id: string) => string;

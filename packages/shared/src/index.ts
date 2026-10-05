@@ -45,6 +45,9 @@ type VersionBase = {
   createdAt: string;
   // 曲のディレクトリからの相対パス
   file: string;
+};
+
+type VideoVersionBase = VersionBase & {
   durationMs: number;
   width: number;
   height: number;
@@ -52,7 +55,7 @@ type VersionBase = {
 };
 
 // 書き出したリリック映像。制作元との差を見つけるため、書き出し時点の音源と歌詞の内容のハッシュを持つ
-export type LyricVersion = VersionBase & {
+export type LyricVersion = VideoVersionBase & {
   kind: "lyric";
   audioSha256: string;
   sceneHash: string;
@@ -60,9 +63,42 @@ export type LyricVersion = VersionBase & {
   signature: string;
 };
 
-export type MotionVersion = VersionBase & { kind: "motion" };
+export type MotionVersion = VideoVersionBase & { kind: "motion" };
 
-export type AssetVersion = LyricVersion | MotionVersion;
+// 照明の演出データ（file は LightingData の JSON）。拍を検出した音源が、曲の音源と違うと警告するため audioSha256 を持つ
+export type LightingVersion = VersionBase & { kind: "lighting"; audioSha256: string };
+
+export type AssetVersion = LyricVersion | MotionVersion | LightingVersion;
+
+export type Rgb = [number, number, number];
+
+export const EFFECT_NAMES = ["solid", "flash", "blackout", "chase", "wave", "rainbow"] as const;
+export type EffectName = (typeof EFFECT_NAMES)[number];
+
+// 照明器具に出す色の作り方。speed は「渡す時刻の単位あたりの回数」で、演出テストでは回/秒、演出データでは回/拍
+export type Effect = {
+  name: EffectName;
+  speed: number;
+  color: Rgb;
+  // 0〜1
+  brightness: number;
+};
+
+export const LIGHTING_SCHEMA_VERSION = 1;
+
+// 曲ごとの照明の演出。拍を検出し、拍ごとに演出を割り当てる
+export type LightingData = {
+  schemaVersion: typeof LIGHTING_SCHEMA_VERSION;
+  // 拍を検出した音源
+  audioSha256: string;
+  // 各拍の時刻（秒）。昇順
+  beats: number[];
+  beatsPerBar: number;
+  // 小節の 1 拍目にあたる拍の番号（表示用）
+  firstBarBeat: number;
+  // 拍ごとの演出。beats と同じ長さで、null は消灯
+  steps: (Effect | null)[];
+};
 
 // モーション映像に使える解像度（16:9 の 1080p・1440p・2160p）
 export const MOTION_SIZES: readonly (readonly [width: number, height: number])[] = [
@@ -80,6 +116,8 @@ export type SetlistItem = {
   songId: string;
   lyricVersionId: string | null;
   motionVersionId: string | null;
+  // 照明は必須ではない。未選択の曲は消灯
+  lightingVersionId: string | null;
 };
 
 // 曲間の映像の切り替え方式。音声は方式によらず、通常の音量で最後まで再生して次曲へつなぐ

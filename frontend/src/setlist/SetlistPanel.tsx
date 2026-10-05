@@ -80,7 +80,7 @@ export function SetlistPanel({
             disabled={locked || !adding}
             onClick={() =>
               adding &&
-              onSave({ setlist: [...setlist, { id: crypto.randomUUID(), songId: adding, lyricVersionId: null, motionVersionId: null }] })
+              onSave({ setlist: [...setlist, { id: crypto.randomUUID(), songId: adding, lyricVersionId: null, motionVersionId: null, lightingVersionId: null }] })
             }
           >
             追加

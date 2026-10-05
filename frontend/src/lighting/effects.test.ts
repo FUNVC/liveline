@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { renderEffect, type Effect } from "./effects";
+import type { Effect } from "@textalive/shared";
+import { renderEffect } from "./effects";
 
 const base: Effect = { name: "solid", speed: 1, color: [200, 100, 50], brightness: 1 };
 const at = (effect: Partial<Effect>, t: number, i: number, n: number) => renderEffect({ ...base, ...effect }, t, i, n);

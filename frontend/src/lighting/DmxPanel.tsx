@@ -1,7 +1,8 @@
 import { Badge, Button, ColorInput, Group, Slider, Stack, Switch, Table, Text } from "@mantine/core";
 import { engine as playback, useEngine } from "../playback/engine";
 import { CommitNumber } from "../shared/CommitNumber";
-import { EFFECT_LABELS, EFFECT_NAMES, type Rgb } from "./effects";
+import { EFFECT_NAMES, type Rgb } from "@textalive/shared";
+import { EFFECT_LABELS } from "./effects";
 import { duplicateAddresses, FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "./fixtures";
 import { lighting, useLighting } from "./engine";
 

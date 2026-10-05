@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Effect } from "./effects";
+import type { Effect } from "@textalive/shared";
 import { DEFAULT_FIXTURES } from "./fixtures";
 import { composeFrame, DMX_SLOTS } from "./frame";
 

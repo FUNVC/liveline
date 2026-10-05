@@ -1,11 +1,8 @@
 // 器具 1 台ぶんの色を、時刻 t（秒）と器具の位置 i から返す純関数。
 // CH1〜4（明るさ・R・G・B）だけで表せるので、CH5 以降の挙動が違う器具でも共通で動く。
-// speed は「1 秒あたりの回数」（点滅の Hz、チェイスの周回数、虹の周期数）。
+// speed は「渡す時刻 t の単位あたりの回数」（点滅の Hz、チェイスの周回数、虹の周期数）。
 
-export type Rgb = [number, number, number];
-
-export const EFFECT_NAMES = ["solid", "flash", "blackout", "chase", "wave", "rainbow"] as const;
-export type EffectName = (typeof EFFECT_NAMES)[number];
+import type { Effect, EffectName, Rgb } from "@textalive/shared";
 
 export const EFFECT_LABELS: Record<EffectName, string> = {
   solid: "全台同色",
@@ -14,14 +11,6 @@ export const EFFECT_LABELS: Record<EffectName, string> = {
   chase: "チェイス",
   wave: "ウェーブ",
   rainbow: "レインボー",
-};
-
-export type Effect = {
-  name: EffectName;
-  speed: number;
-  color: Rgb;
-  // 0〜1
-  brightness: number;
 };
 
 const BLACK: Rgb = [0, 0, 0];
