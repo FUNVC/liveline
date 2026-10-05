@@ -34,7 +34,7 @@ describe("barPosition", () => {
 
 describe("emptyLightingData", () => {
   it("拍と同じ長さのすべて消灯の演出データを作る", () => {
-    expect(emptyLightingData("a".repeat(64), [0.5, 1])).toMatchObject({ beats: [0.5, 1], steps: [null, null], firstBarBeat: 0, beatsPerBar: 4 });
+    expect(emptyLightingData("a".repeat(64), [0.5, 1], 120)).toMatchObject({ bpm: 120, beats: [0.5, 1], steps: [null, null], firstBarBeat: 0, beatsPerBar: 4 });
   });
 });
 
@@ -78,7 +78,7 @@ describe("lightingBlocks", () => {
 });
 
 describe("shiftBeats", () => {
-  const data = { ...emptyLightingData("a".repeat(64), [0.5, 1, 1.5, 2]), firstBarBeat: 2 };
+  const data = { ...emptyLightingData("a".repeat(64), [0.5, 1, 1.5, 2], 120), firstBarBeat: 2 };
   data.steps[1] = red;
 
   it("後ろへずらすと、すべての拍が同じだけ動き、動作は拍に付いたまま", () => {

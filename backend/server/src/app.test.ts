@@ -199,6 +199,7 @@ describe("素材バージョンとライブ", () => {
   const lightingData = (extra = {}) => ({
     schemaVersion: 1,
     audioSha256: "c".repeat(64),
+    bpm: 120,
     beats: [0.5, 1, 1.5],
     beatsPerBar: 4,
     firstBarBeat: 0,
@@ -293,6 +294,8 @@ describe("素材バージョンとライブ", () => {
     for (const bad of [
       lightingData({ schemaVersion: 2 }),
       lightingData({ audioSha256: "x" }),
+      lightingData({ bpm: 20 }),
+      lightingData({ bpm: "120" }),
       lightingData({ beats: [1, 1, 2] }),
       lightingData({ steps: [null] }),
       lightingData({ firstBarBeat: 3 }),

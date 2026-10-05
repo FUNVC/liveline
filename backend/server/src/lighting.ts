@@ -5,6 +5,8 @@ import { HttpError } from "./errors.ts";
 import { SHA256 } from "./storage.ts";
 
 const MAX_BEATS_PER_BAR = 16;
+const MIN_BPM = 30;
+const MAX_BPM = 300;
 
 const bad = (reason: string) => new HttpError(422, `演出データが不正です: ${reason}`);
 
@@ -22,13 +24,14 @@ function parseEffect(value: any): Effect {
 /** 余計な項目は捨てて、LightingData の項目だけを返す */
 export function parseLightingData(value: any): LightingData {
   if (value?.schemaVersion !== LIGHTING_SCHEMA_VERSION) throw bad("schemaVersion が合いません");
-  const { audioSha256, beats, beatsPerBar, firstBarBeat, steps } = value;
+  const { audioSha256, bpm, beats, beatsPerBar, firstBarBeat, steps } = value;
   if (typeof audioSha256 !== "string" || !SHA256.test(audioSha256)) throw bad("audioSha256 が必要です");
+  if (bpm !== null && !(typeof bpm === "number" && bpm >= MIN_BPM && bpm <= MAX_BPM)) throw bad("bpm が不正です");
   if (!Array.isArray(beats) || !beats.every((t, i) => typeof t === "number" && t >= 0 && Number.isFinite(t) && (i === 0 || t > beats[i - 1]))) {
     throw bad("beats は 0 以上の昇順の数値にしてください");
   }
   if (!isInt(beatsPerBar, 1, MAX_BEATS_PER_BAR)) throw bad("beatsPerBar が不正です");
   if (!isInt(firstBarBeat, 0, Math.max(0, beats.length - 1))) throw bad("firstBarBeat が範囲外です");
   if (!Array.isArray(steps) || steps.length !== beats.length) throw bad("steps は beats と同じ長さにしてください");
-  return { schemaVersion: LIGHTING_SCHEMA_VERSION, audioSha256, beats, beatsPerBar, firstBarBeat, steps: steps.map((s) => (s === null ? null : parseEffect(s))) };
+  return { schemaVersion: LIGHTING_SCHEMA_VERSION, audioSha256, bpm, beats, beatsPerBar, firstBarBeat, steps: steps.map((s) => (s === null ? null : parseEffect(s))) };
 }

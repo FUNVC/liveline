@@ -23,8 +23,10 @@ export function LightingEditor({ draft }: { draft: LightingDraft }) {
     data?.steps.some(Boolean) ? confirm("拍を検出し直すと、いまの編集内容は消えます。実行しますか？", draft.detect) : draft.detect();
 
   const loadVersion = () =>
-    draft.dirty
-      ? confirm("保存していない編集内容は消えます。このバージョンを開きますか？", () => draft.loadVersion(draft.selectedVersion))
+    data?.steps.some(Boolean)
+      ? confirm("作業中の内容は、このバージョンの内容に置き換わります。残したいときは、先にバージョンとして登録してください。開きますか？", () =>
+          draft.loadVersion(draft.selectedVersion),
+        )
       : draft.loadVersion(draft.selectedVersion);
 
   const bpm = data && data.beats.length > 1 ? (60 * (data.beats.length - 1)) / (data.beats[data.beats.length - 1] - data.beats[0]) : null;
@@ -148,14 +150,12 @@ export function LightingEditor({ draft }: { draft: LightingDraft }) {
 
           <Group align="flex-end">
             <TextInput size="xs" w={220} label="バージョンの名前" value={draft.name} onChange={(e) => draft.setName(e.currentTarget.value)} />
-            <Button size="xs" disabled={!draft.dirty} onClick={draft.save}>
-              新しいバージョンとして保存
+            <Button size="xs" onClick={draft.register}>
+              バージョンとして登録
             </Button>
-            {draft.dirty && (
-              <Text size="xs" c="yellow">
-                保存していない編集があります
-              </Text>
-            )}
+            <Text size="xs" c="dimmed">
+              拍・BPM・演出は、編集のたびに自動で保存します。ライブで選べるのは、登録したバージョンです。
+            </Text>
           </Group>
         </>
       )}

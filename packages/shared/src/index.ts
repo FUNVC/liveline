@@ -91,6 +91,8 @@ export type LightingData = {
   schemaVersion: typeof LIGHTING_SCHEMA_VERSION;
   // 拍を検出した音源
   audioSha256: string;
+  // 拍の並びを作ったテンポ。分からなければ null
+  bpm: number | null;
   // 各拍の時刻（秒）。昇順
   beats: number[];
   beatsPerBar: number;

@@ -26,6 +26,8 @@ export type Project = ProjectCore & {
   video?: VideoSettings;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
+  // 作業中の照明の演出データ。編集のたびに自動で保存する。ライブで使うのは、ここから登録したバージョン
+  lighting?: LightingData;
   // 手で打った時刻（ローカル音源のミリ秒）。補正前の値。キーは単語の開始が "フレーズ番号-単語番号"、
   // 単語の 2 つ目以降の文字の開始が "フレーズ番号-単語番号-文字番号"、フレーズの終わりが "フレーズ番号-end"
   taps?: Record<string, number>;

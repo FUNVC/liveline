@@ -49,7 +49,9 @@ export function Editor({
   general: ReactNode;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const lightingDraft = useLightingDraft(project, audioRef);
+  // 照明の自動保存は、待っている間に歌詞などが変わっても、そのときの最新の状態に重ねて保存する
+  const commitRef = useRef<(patch: Partial<Project>) => void>(() => {});
+  const lightingDraft = useLightingDraft(project, audioRef, (lighting) => commitRef.current({ lighting }));
   const [rate, setRate] = useState(1);
   const [returnOnPause, setReturnOnPause] = useState(false);
   // 再生を始めた位置。Space で一時停止したときの巻き戻し先
@@ -64,6 +66,7 @@ export function Editor({
     onChange(updated);
     api.saveProject(updated);
   };
+  commitRef.current = commit;
 
   const update = (patch: Partial<Project>) => {
     if (EDITABLE.some((key) => key in patch)) {

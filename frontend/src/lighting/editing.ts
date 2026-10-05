@@ -6,10 +6,11 @@ import { sameEffect } from "./track";
 const BEATS_PER_BAR = 4;
 
 /** 拍を検出した直後の演出データ。すべて消灯で、先頭の拍を小節の 1 拍目にする */
-export function emptyLightingData(audioSha256: string, beats: number[]): LightingData {
+export function emptyLightingData(audioSha256: string, beats: number[], bpm: number | null): LightingData {
   return {
     schemaVersion: LIGHTING_SCHEMA_VERSION,
     audioSha256,
+    bpm,
     beats,
     beatsPerBar: BEATS_PER_BAR,
     firstBarBeat: 0,
