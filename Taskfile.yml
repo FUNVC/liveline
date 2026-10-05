@@ -35,7 +35,15 @@ tasks:
   dev:
     desc: server、ai、Vite dev server、デスクトップアプリ（Electron）を mprocs のペインで同時に起動する（Vite は http://localhost:5173。ブラウザでも開ける）。mprocs は brew install mprocs（0.10 以降のコマンド名は dekit）
     cmds:
+      - task: dev:clean
       - dekit mprocs
+
+  dev:clean:
+    desc: 前回の task dev が異常終了して残った server / ai / Vite のプロセスを止める
+    cmds:
+      # 異常終了すると子プロセスが孤立してポートを握り続け、次の起動が失敗するため
+      - cmd: lsof -t -iTCP:8000 -iTCP:8001 -iTCP:5173 -sTCP:LISTEN | xargs kill 2>/dev/null || true
+        silent: true
 
   dev:server:
     dir: backend/server
