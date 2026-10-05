@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Collapse, Group, Stack, Table, Text } from "@mantine/core";
 import { IconCheck, IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
-import { useEngine } from "../playback/engine";
+import { usePlaying } from "../playback/engine";
 import type { Project } from "../shared/api";
 import { FORCED_DIFF_MS, MOVED_MS, tapsChanged, type Check, type Correction, type ReviewItem, type ReviewReason } from "../timing/correct";
 import { replaceRange, sameRange, units, type CharRange } from "../timing/edit";
@@ -45,7 +45,7 @@ export function CheckPanel({
   const { lyrics, timings } = project;
   const taps = project.taps ?? {};
   // 本番再生中は AI 解析を始めない
-  const playing = useEngine().session.status === "playing";
+  const playing = usePlaying();
   const stale = check !== null && tapsChanged(check.taps, taps);
   // 「反映しない」にしたタップの、そのときの打った時刻。打ち直して時刻が変わったら、また要確認に戻る
   const [skipped, setSkipped] = useState<Record<string, number>>({});

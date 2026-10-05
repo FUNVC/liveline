@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -525,6 +525,16 @@ describe("素材バージョンとライブ", () => {
         const res = await importTo(target, { dir: pkg });
         expect(res.status).toBe(409);
         expect(((await res.json()) as any).problems).toEqual([{ songName: "曲", asset: "リリック映像", reason: "ファイルが見つかりません" }]);
+        expect(((await (await target.request("/api/projects")).json()) as any[])).toEqual([]);
+      });
+
+      test("曲のフォルダごと、パッケージの外へのシンボリックリンクなら取り込まない", async () => {
+        const { song, pkg } = await exported();
+        const outside = path.join(path.dirname(pkg), "outside");
+        renameSync(path.join(pkg, "projects", song.id), outside);
+        symlinkSync(outside, path.join(pkg, "projects", song.id));
+        const target = playbackApp(newDir());
+        expect((await importTo(target, { dir: pkg })).status).toBe(422);
         expect(((await (await target.request("/api/projects")).json()) as any[])).toEqual([]);
       });
 

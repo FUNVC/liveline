@@ -6,7 +6,7 @@ import path from "node:path";
 import type { AssetVersion, Live } from "@textalive/shared";
 import { Hono } from "hono";
 import { HttpError } from "./errors.ts";
-import { SCHEMA_VERSION, createStorage, type ProjectData, type Storage } from "./storage.ts";
+import { SCHEMA_VERSION, SHA256, createStorage, type ProjectData, type Storage } from "./storage.ts";
 
 type Problem = { songName: string; asset: string; reason: string };
 
@@ -25,14 +25,19 @@ function within(base: string, rel: string): string {
   return file;
 }
 
-// コピー元として読めるファイルか。シンボリックリンクで base の外（任意のファイル）を指していたら読まない
-async function readable(base: string, file: string): Promise<boolean> {
+// コピー元として読めるファイルか。root は読み込み元の workspace（パッケージ）のルート。
+// フォルダごとシンボリックリンクで外を指していても、実体が root の外なら読まない
+async function readable(root: string, file: string): Promise<boolean> {
   if (!(await isFile(file))) return false;
-  return inside(await realpath(base), await realpath(file));
+  return inside(await realpath(root), await realpath(file));
+}
+
+// 台帳・曲・ライブの JSON も、実体が root の外のファイルなら読まない（なければ何もしない）
+async function assertTrusted(root: string, file: string) {
+  if ((await stat(file).catch(() => null)) && !(await readable(root, file))) throw new HttpError(422, "パッケージのファイルパスが不正です");
 }
 
 const AUDIO_PATH = /^assets\/audio\.[A-Za-z0-9]+$/;
-const SHA256 = /^[0-9a-f]{64}$/;
 // 画像のファイル名は、ディレクトリを含まない 1 つの名前だけ
 const isPlainName = (name: string) => name !== "" && path.basename(name) === name;
 
@@ -68,15 +73,17 @@ async function plan(src: Storage, dst: Storage, live: Live) {
   if (live.setlist.length === 0) problems.push({ songName: "セットリスト", asset: "曲", reason: "曲がありません" });
 
   for (const item of live.setlist) {
-    const project = await src.readProject(item.songId);
+    const srcDir = src.projectDir(item.songId);
     let song = songs.get(item.songId);
     const first = !song;
     if (!song) {
-      song = { project, ledger: await src.readVersions(item.songId), versionIds: new Set(), audio: null };
+      await assertTrusted(src.workspace, path.join(srcDir, "project.json"));
+      await assertTrusted(src.workspace, path.join(srcDir, "versions.json"));
+      song = { project: await src.readProject(item.songId), ledger: await src.readVersions(item.songId), versionIds: new Set(), audio: null };
       songs.set(item.songId, song);
     }
+    const { project } = song;
     const problem = (asset: string, reason: string) => problems.push({ songName: project.name, asset, reason });
-    const srcDir = src.projectDir(item.songId);
     const dstDir = dst.projectDir(item.songId);
 
     if (first) {
@@ -84,7 +91,7 @@ async function plan(src: Storage, dst: Storage, live: Live) {
       else if (!AUDIO_PATH.test(project.audio.path) || !SHA256.test(project.audio.sha256)) problem("音源", "音源の情報が不正です");
       else {
         const from = within(srcDir, project.audio.path);
-        if (!(await readable(srcDir, from))) problem("音源", "ファイルが見つかりません");
+        if (!(await readable(src.workspace, from))) problem("音源", "ファイルが見つかりません");
         else song.audio = { from, to: within(dstDir, project.audio.path) };
       }
     }
@@ -108,7 +115,7 @@ async function plan(src: Storage, dst: Storage, live: Live) {
       // 先にある曲の台帳へ追記するので、project.json や音源など別のファイルを指させない
       const from = within(srcDir, version.file);
       if (!inside(src.versionDir(item.songId, version.id), from)) throw new HttpError(422, "パッケージのファイルパスが不正です");
-      if (!(await readable(srcDir, from))) problem(asset, "ファイルが見つかりません");
+      if (!(await readable(src.workspace, from))) problem(asset, "ファイルが見つかりません");
       else copies.push({ from, to: within(dstDir, version.file) });
     }
   }
@@ -119,7 +126,7 @@ async function plan(src: Storage, dst: Storage, live: Live) {
     if (!file) continue;
     if (!isPlainName(file)) throw new HttpError(422, "パッケージのファイルパスが不正です");
     const from = within(srcImages, file);
-    if (!(await readable(srcImages, from))) problems.push({ songName: "ライブの画像", asset: slot, reason: "ファイルが見つかりません" });
+    if (!(await readable(src.workspace, from))) problems.push({ songName: "ライブの画像", asset: slot, reason: "ファイルが見つかりません" });
     else copies.push({ from, to: within(dstImages, file) });
   }
 
@@ -200,6 +207,7 @@ export function packagesRoutes(storage: Storage) {
     const src = createStorage(body.dir);
     const lives = await src.listLives().catch(() => []);
     if (lives.length !== 1) throw new HttpError(422, "再生パッケージではありません（ライブが 1 つ入ったフォルダを選んでください）");
+    await assertTrusted(src.workspace, path.join(body.dir, "lives", `${lives[0].id}.json`));
     const live = await src.readLive(lives[0].id);
 
     const { problems, copies, songs } = await plan(src, storage, live);

@@ -1,6 +1,7 @@
 // 再生の状態機械。時計と音声出力は外から渡すので、仮想時計で動かして試験できる。
 // 位置はライブの位置（セットリスト全体の先頭からの秒数）で持ち、音声の基準時計から決める。
 
+import { errorMessage } from "../shared/format";
 import { expectedPos, type Anchor } from "./clock";
 import { rangeFor, songIndexAt, type Mode, type Plan, type Range } from "./timeline";
 
@@ -44,7 +45,6 @@ const STANDBY: SessionState = {
 // 曲の終わりぴったりにシークすると、次の曲の先頭に入ってしまうので手前で止める
 const SEEK_END_MARGIN_SEC = 0.05;
 
-const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class Session {
   state: SessionState = STANDBY;
@@ -155,7 +155,7 @@ export class Session {
       if (op !== this.op) return;
       // 始める前から待機なら待機のまま。再生していたものは、元の位置で止まって再開を待つ
       if (before.status !== "standby") {
-        this.set({ ...before, status: "fatal", anchor: null, posSec: previousPos, fatalReason: reasonOf(e) });
+        this.set({ ...before, status: "fatal", anchor: null, posSec: previousPos, fatalReason: errorMessage(e) });
       }
       throw e;
     }

@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import type { Live } from "@textalive/shared";
 import { api } from "../shared/api";
+import { formatGB } from "../shared/format";
 import { notifyError } from "../shared/notify";
 
 export function PackageExport({ live, locked }: { live: Live; locked: boolean }) {
@@ -19,7 +20,7 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
       notifications.show({
         color: "green",
         title: "再生パッケージを書き出しました",
-        message: `${result.dir}（${result.songs} 曲、${result.files} ファイル、${(result.bytes / 1024 ** 3).toFixed(2)} GB）`,
+        message: `${result.dir}（${result.songs} 曲、${result.files} ファイル、${formatGB(result.bytes)}）`,
         autoClose: false,
       });
     } catch (e) {

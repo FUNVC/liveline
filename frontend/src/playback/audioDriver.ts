@@ -2,6 +2,7 @@
 // 曲は AudioContext の時刻で隙間なく予約するので、曲間に待ち時間もずれも入らない。
 // 全曲を一度に読み込むとメモリを食うので、鳴らしている曲と次の曲だけを持つ。
 
+import { errorMessage } from "../shared/format";
 import type { Anchor } from "./clock";
 import type { AudioDriver } from "./session";
 import { BEEP_SEC, SYNC_BEATS } from "./syncTest";
@@ -72,7 +73,7 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
         })
         .then((bytes) => c.decodeAudioData(bytes))
         .catch((e) => {
-          throw new Error(`音源を読み込めません（${name}）: ${e instanceof Error ? e.message : e}`);
+          throw new Error(`音源を読み込めません（${name}）: ${errorMessage(e)}`);
         });
       buffers.set(index, buffer);
     }

@@ -26,7 +26,9 @@ export const SCHEMA_VERSION = 4;
 export type ProjectData = ProjectCore & Record<string, unknown>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SHA256 = /^[0-9a-f]{64}$/;
+export const SHA256 = /^[0-9a-f]{64}$/;
+
+const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 // v1 の groundTruth（評価用の手打ち）は、v2 では taps になる。v1 の歌詞はすべて TextAlive からの取り込み。
 // AI 補正の結果（v2 の timings.candidate と v3 の ai）は、v4 で廃止した
@@ -120,11 +122,7 @@ export function createStorage(workspace: string) {
 
   // 書き込み途中の失敗でプロジェクトファイルが壊れないよう、一時ファイル経由で置き換える
   async function writeProject(projectId: string, data: ProjectData): Promise<void> {
-    const dir = projectDir(projectId);
-    await mkdir(dir, { recursive: true });
-    const tmp = path.join(dir, "project.json.tmp");
-    await writeFile(tmp, JSON.stringify(data, null, 2), "utf-8");
-    await rename(tmp, path.join(dir, "project.json"));
+    await writeJson(path.join(projectDir(projectId), "project.json"), data);
   }
 
   async function createProject(name: string): Promise<ProjectData> {
@@ -158,7 +156,7 @@ export function createStorage(workspace: string) {
         if (!(e instanceof HttpError)) throw e;
       }
     }
-    return summaries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return summaries.sort(byName);
   }
 
   // 音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する
@@ -279,10 +277,11 @@ export function createStorage(workspace: string) {
     const lives = await Promise.all(
       names.filter((n) => n.endsWith(".json")).map((n) => readLive(n.slice(0, -".json".length))),
     );
-    return lives.map(({ id, name }) => ({ id, name })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return lives.map(({ id, name }) => ({ id, name })).sort(byName);
   }
 
   return {
+    workspace,
     projectDir,
     readProject,
     writeProject,

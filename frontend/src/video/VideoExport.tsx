@@ -2,14 +2,14 @@ import { Anchor, Button, Checkbox, Progress, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import type { Project } from "../shared/api";
 import type { VideoSettings } from "../shared/presets";
-import { useEngine } from "../playback/engine";
+import { usePlaying } from "../playback/engine";
 import { cancelExport, startExport, useExportJob } from "./exportJobs";
 import type { Scene } from "./scene";
 
 export function VideoExport({ project, scene, settings }: { project: Project; scene: Scene; settings: VideoSettings }) {
   const [confirmed, setConfirmed] = useState(false);
   const job = useExportJob(project.id);
-  const playing = useEngine().session.status === "playing";
+  const playing = usePlaying();
   const running = job?.running ?? false;
   const progress = job?.progress;
 

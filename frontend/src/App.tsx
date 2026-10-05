@@ -4,10 +4,11 @@ import type { Live, LiveSummary, ProjectSummary } from "@textalive/shared";
 import { api, type Project } from "./shared/api";
 import { Editor } from "./editor/Editor";
 import { runningCheckCount } from "./editor/useCheckJob";
-import { engine, useEngine } from "./playback/engine";
+import { engine, usePlaying } from "./playback/engine";
 import { PlaybackPanel } from "./playback/PlaybackPanel";
 import { SetlistPanel } from "./setlist/SetlistPanel";
 import { notifications } from "@mantine/notifications";
+import { formatGB } from "./shared/format";
 import { notifyError } from "./shared/notify";
 import { runningExportCount, useRunningExports } from "./video/exportJobs";
 import { VersionsPanel } from "./versions/VersionsPanel";
@@ -19,7 +20,7 @@ export function App() {
   const [live, setLive] = useState<Live | null>(null);
   const exporting = useRunningExports();
   // 本番再生中は、ライブの選び直し・曲順・素材バージョンを変えない
-  const playing = useEngine().session.status === "playing";
+  const playing = usePlaying();
 
   useEffect(() => {
     api.listProjects().then(setProjects).catch(notifyError);
@@ -82,7 +83,7 @@ export function App() {
       notifications.show({
         color: "green",
         title: "再生パッケージを読み込みました",
-        message: `${result.name}（${result.songs} 曲、${result.files} ファイルをコピー、${(result.bytes / 1024 ** 3).toFixed(2)} GB）`,
+        message: `${result.name}（${result.songs} 曲、${result.files} ファイルをコピー、${formatGB(result.bytes)}）`,
         autoClose: false,
       });
     } catch (e) {

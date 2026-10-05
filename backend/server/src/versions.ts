@@ -12,9 +12,8 @@ import { MOTION_SIZES, type LyricVersion, type MotionVersion } from "@textalive/
 import { Hono } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
-import { probeVideo, type Storage } from "./storage.ts";
+import { probeVideo, SHA256, type Storage } from "./storage.ts";
 
-const SHA256 = /^[0-9a-f]{64}$/;
 // ブラウザ（Chromium）で再生できるコンテナ
 const MOTION_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];
 

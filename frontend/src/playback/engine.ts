@@ -5,6 +5,7 @@ import { notifications } from "@mantine/notifications";
 import { DEFAULT_LIVE_SETTINGS, LIVE_IMAGE_SLOTS, type Live } from "@textalive/shared";
 import { useSyncExternalStore } from "react";
 import { api } from "../shared/api";
+import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
 import { createAudioPlayer } from "./audioDriver";
 import type { Anchor } from "./clock";
@@ -64,7 +65,6 @@ class PlaybackEngine {
   );
   private listeners = new Set<() => void>();
   private snapshot: EngineSnapshot;
-  private lastState: OutputState | null = null;
   private syncAnchor: Anchor | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSeq = 0;
@@ -136,14 +136,12 @@ class PlaybackEngine {
         return [slot, live && file ? api.liveImageUrl(live.id, slot, file) : null];
       }),
     ) as OutputState["images"];
-    this.lastState = buildOutputState(session, plan, liveSettings, images, settings.offsetsMs, this.syncAnchor);
-    this.channel.postMessage(this.lastState);
+    this.channel.postMessage(buildOutputState(session, plan, liveSettings, images, settings.offsetsMs, this.syncAnchor));
   }
 
   private onMessage(msg: Message) {
     if (msg.type === "hello") {
-      if (!this.lastState) this.publish();
-      else this.channel.postMessage(this.lastState);
+      this.publish();
       if (msg.role in this.snapshot.outputs) this.setOutput(msg.role as OutputRole, { connected: true, error: null });
     } else if (msg.type === "error" && msg.role in this.snapshot.outputs) {
       const role = msg.role as OutputRole;
@@ -237,7 +235,7 @@ class PlaybackEngine {
   }
 
   resume() {
-    return this.session.resume().catch((e) => warn("再開できません", e instanceof Error ? e.message : String(e)));
+    return this.session.resume().catch((e) => warn("再開できません", errorMessage(e)));
   }
 
   stop() {
@@ -320,3 +318,6 @@ const DISCONNECTED: OutputStatus = { connected: false, error: null };
 export const engine = new PlaybackEngine();
 
 export const useEngine = () => useSyncExternalStore(engine.subscribe, engine.getSnapshot);
+
+// 本番再生中は編集や書き出しを止める。status が変わったときだけ再描画する
+export const usePlaying = () => useSyncExternalStore(engine.subscribe, () => engine.getSnapshot().session.status === "playing");

@@ -37,6 +37,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
+// 再生パッケージ API の呼び出し。失敗時は不足の一覧を含むメッセージのエラーにする。
+// 取り込みで同じライブがあるときの 409 は、置き換えの確認に使うのでエラーにせず exists で返す
+async function packageRequest(url: string, payload: unknown) {
+  const res = await fetch(url, json("POST", payload));
+  const body = await res.json().catch(() => null);
+  if (res.status === 409 && body?.code === "live-exists") return { exists: true, body };
+  if (!res.ok) {
+    const lines = (body?.problems ?? []).map((p: PackageProblem) => `${p.songName}: ${p.asset}（${p.reason}）`);
+    throw new Error([body?.detail ?? `${res.status}`, ...lines].join("\n"));
+  }
+  return { exists: false, body };
+}
+
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -96,23 +109,13 @@ export const api = {
     request<Live>(`/api/lives/${liveId}/images/${slot}`, { method: "DELETE" }),
   // 素材が足りないときの 409 は、不足の一覧を含むメッセージのエラーにする
   exportPackage: async (liveId: string, dir: string) => {
-    const res = await fetch(`/api/lives/${liveId}/package`, json("POST", { dir }));
-    const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      const lines = (body?.problems ?? []).map((p: PackageProblem) => `${p.songName}: ${p.asset}（${p.reason}）`);
-      throw new Error([body?.detail ?? `${res.status}`, ...lines].join("\n"));
-    }
+    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { dir });
     return body as { dir: string; songs: number; files: number; bytes: number };
   },
   // 同じライブがすでにあるときは、置き換えの確認ができるよう exists: true を返す
   importPackage: async (dir: string, replaceLive: boolean) => {
-    const res = await fetch("/api/packages/import", json("POST", { dir, replaceLive }));
-    const body = await res.json().catch(() => null);
-    if (res.status === 409 && body?.code === "live-exists") return { exists: true as const, name: body.name as string };
-    if (!res.ok) {
-      const lines = (body?.problems ?? []).map((p: PackageProblem) => `${p.songName}: ${p.asset}（${p.reason}）`);
-      throw new Error([body?.detail ?? `${res.status}`, ...lines].join("\n"));
-    }
+    const { exists, body } = await packageRequest("/api/packages/import", { dir, replaceLive });
+    if (exists) return { exists: true as const, name: body.name as string };
     return { exists: false as const, ...(body as { liveId: string; name: string; songs: number; files: number; bytes: number }) };
   },
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
