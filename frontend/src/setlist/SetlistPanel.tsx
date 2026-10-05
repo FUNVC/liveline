@@ -5,6 +5,7 @@ import type { Live, ProjectSummary, SetlistItem } from "@textalive/shared";
 import { songPath } from "../routes";
 import { api } from "../shared/api";
 import { notifyError } from "../shared/notify";
+import { useNamePrompt } from "../shared/useNamePrompt";
 
 export function SetlistPanel({
   live,
@@ -19,6 +20,7 @@ export function SetlistPanel({
   onSave: (patch: Partial<Live>) => void;
 }) {
   const navigate = useNavigate();
+  const { promptName, element } = useNamePrompt();
 
   const { setlist } = live;
   const move = (index: number, delta: number) => {
@@ -31,20 +33,20 @@ export function SetlistPanel({
   const itemOf = (songId: string): SetlistItem => ({ id: crypto.randomUUID(), songId, lyricVersionId: null, motionVersionId: null, lightingVersionId: null });
 
   // 曲はライブごとに作って使うので、作った曲はセットリストの最後に入れてから開く
-  const createSong = async () => {
-    const name = window.prompt("楽曲名");
-    if (!name) return;
-    try {
-      const song = await api.createSong(live.id, name);
-      onSave({ setlist: [...setlist, itemOf(song.id)] });
-      navigate(songPath(live.id, song.id));
-    } catch (e) {
-      notifyError(e);
-    }
-  };
+  const createSong = () =>
+    promptName("楽曲名", async (name) => {
+      try {
+        const song = await api.createSong(live.id, name);
+        onSave({ setlist: [...setlist, itemOf(song.id)] });
+        navigate(songPath(live.id, song.id));
+      } catch (e) {
+        notifyError(e);
+      }
+    });
 
   return (
     <Stack gap="md">
+      {element}
       <Text size="sm" c="dimmed">
         ライブで演奏する曲を、順番に並べます。曲名から曲の編集を開けます。セットリストにない曲も表の最後に「セットリスト外」として出ます。「追加」でセットリストに入れます。使う素材のバージョンは「素材・バージョン」で選びます。
         {locked ? " 本番再生中は変更できません。一時停止してから変更してください。" : " 変更すると、一時停止中の再生は待機に戻ります。"}

@@ -8,26 +8,27 @@ import { livePath } from "../routes";
 import { api } from "../shared/api";
 import { formatGB } from "../shared/format";
 import { notifyError } from "../shared/notify";
+import { useNamePrompt } from "../shared/useNamePrompt";
 
 export function HomePage() {
   const navigate = useNavigate();
   // 本番再生中は、ライブの作成・読み込みをしない（再生中のライブの内容が変わりうるため）
   const playing = usePlaying();
   const [lives, setLives] = useState<LiveSummary[] | null>(null);
+  const { promptName, element } = useNamePrompt();
 
   useEffect(() => {
     api.listLives().then(setLives).catch(notifyError);
   }, []);
 
-  const createLive = async () => {
-    const name = window.prompt("ライブ名");
-    if (!name) return;
-    try {
-      navigate(livePath((await api.createLive(name)).id));
-    } catch (e) {
-      notifyError(e);
-    }
-  };
+  const createLive = () =>
+    promptName("ライブ名", async (name) => {
+      try {
+        navigate(livePath((await api.createLive(name)).id));
+      } catch (e) {
+        notifyError(e);
+      }
+    });
 
   // 書き出した再生パッケージを、この workspace へ取り込んで開く
   const importPackage = async () => {
@@ -54,6 +55,7 @@ export function HomePage() {
 
   return (
     <Stack gap="xl" p="md" maw={720}>
+      {element}
       <Stack gap="xs">
         <Group>
           <Title order={4}>ライブ</Title>
