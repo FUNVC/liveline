@@ -51,6 +51,7 @@ export function LiveSettingsForm({
 
   return (
     <Stack gap="md">
+      <Title order={5}>基本設定</Title>
       <TextInput
         size="xs"
         w={300}
@@ -61,7 +62,10 @@ export function LiveSettingsForm({
         onBlur={commitName}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
-      <Title order={5}>曲間の切り替え</Title>
+
+      <Title order={5} mt="md">
+        曲間の切り替え
+      </Title>
       <SegmentedControl
         size="xs"
         w="fit-content"
