@@ -1,7 +1,7 @@
 // フロントエンドを開くデスクトップアプリ。画面（ディスプレイ）の一覧と、映像出力ウィンドウの配置・再接続を担当する。
 // 出力ウィンドウの中身（再生）は、フロントエンドの output.html が行う。
 
-import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, screen } from "electron";
 import path from "node:path";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:8000";
@@ -57,12 +57,18 @@ ipcMain.handle("desktop:list-displays", () =>
   screen.getAllDisplays().map((d) => ({
     id: String(d.id),
     label: d.label || "ディスプレイ",
-    width: d.size.width,
-    height: d.size.height,
+    // 拡大率のある Windows でも、プロジェクターの解像度（物理ピクセル）で見せる
+    width: Math.round(d.size.width * d.scaleFactor),
+    height: Math.round(d.size.height * d.scaleFactor),
     refreshRate: d.displayFrequency,
     isPrimary: d.id === screen.getPrimaryDisplay().id,
   })),
 );
+
+ipcMain.handle("desktop:choose-folder", async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(control, { properties: ["openDirectory", "createDirectory"] });
+  return canceled ? null : filePaths[0];
+});
 
 ipcMain.handle("desktop:open-output", (_e, role, displayId) => openOutput(role, displayId));
 

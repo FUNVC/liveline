@@ -19,6 +19,8 @@ export type DesktopApi = {
   listDisplays(): Promise<DisplayInfo[]>;
   openOutput(role: OutputRole, displayId: string): Promise<void>;
   closeOutputs(): Promise<void>;
+  // フォルダ選択ダイアログ。キャンセルは null
+  chooseFolder(): Promise<string | null>;
   onOutputEvent(listener: (event: OutputEvent) => void): () => void;
 };
 

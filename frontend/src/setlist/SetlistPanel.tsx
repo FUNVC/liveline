@@ -3,6 +3,7 @@ import { IconArrowDown, IconArrowUp, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import type { Live, ProjectSummary } from "@textalive/shared";
 import { LiveSettingsForm } from "./LiveSettingsForm";
+import { PackageExport } from "./PackageExport";
 
 export function SetlistPanel({
   live,
@@ -88,6 +89,7 @@ export function SetlistPanel({
         </Group>
       </Stack>
       <LiveSettingsForm live={live} locked={locked} onSave={onSave} onChange={onChange} />
+      <PackageExport live={live} locked={locked} />
     </Stack>
   );
 }

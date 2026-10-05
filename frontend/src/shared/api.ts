@@ -29,6 +29,8 @@ export type Project = ProjectCore & {
   taps?: Record<string, number>;
 };
 
+type PackageProblem = { songName: string; asset: string; reason: string };
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${url}: ${res.status}`);
@@ -92,5 +94,15 @@ export const api = {
     request<Live>(`/api/lives/${liveId}/images/${slot}?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file }),
   deleteLiveImage: (liveId: string, slot: LiveImageSlot) =>
     request<Live>(`/api/lives/${liveId}/images/${slot}`, { method: "DELETE" }),
+  // 素材が足りないときの 409 は、不足の一覧を含むメッセージのエラーにする
+  exportPackage: async (liveId: string, dir: string) => {
+    const res = await fetch(`/api/lives/${liveId}/package`, json("POST", { dir }));
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      const lines = (body?.problems ?? []).map((p: PackageProblem) => `${p.songName}: ${p.asset}（${p.reason}）`);
+      throw new Error([body?.detail ?? `${res.status}`, ...lines].join("\n"));
+    }
+    return body as { dir: string; songs: number; files: number; bytes: number };
+  },
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
 };

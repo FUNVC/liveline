@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -343,6 +343,73 @@ describe("素材バージョンとライブ", () => {
     expect(removed.settings.images.endLyric).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
     expect((await ctx.app.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(404);
+  });
+
+  describe("再生パッケージ", () => {
+    const putLive = (ctx: ReturnType<typeof setup>, live: any, setlist: unknown[]) =>
+      ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist, settings: live.settings });
+    const packageTo = (ctx: ReturnType<typeof setup>, live: any, to: string) => ctx.json("POST", `/api/lives/${live.id}/package`, { dir: to });
+    const newDir = () => path.join(mkdtempSync(path.join(dir, "pkg-")), "out");
+
+    test("選んだ素材だけが入り、書き出し先を workspace にすれば元の workspace なしで再生できる", async () => {
+      const ctx = setup();
+      const song = await ctx.createProject("曲");
+      await ctx.upload(song.id);
+      // 制作データは再生に要らないので、パッケージには入らない
+      await ctx.json("PUT", `/api/projects/${song.id}`, { ...song, lyrics: { phrases: [] } });
+      await exportOne(ctx, song.id, SIGNATURE);
+      const lyric = ((await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any).version;
+      const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+      const unused = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+      let live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+      live = await (await ctx.app.request(`/api/lives/${live.id}/images/endLyric?name=end.png`, { method: "PUT", body: "img" })).json();
+      const item = (id: string) => ({ id, songId: song.id, lyricVersionId: lyric.id, motionVersionId: motion.id });
+      await putLive(ctx, live, [item("a"), item("b")]);
+
+      const out = newDir();
+      const res = await packageTo(ctx, live, out);
+      expect(res.status).toBe(200);
+      // 同じ曲を 2 回配置しても、音源・動画は 1 回ずつ
+      expect(await res.json()).toMatchObject({ dir: out, songs: 1, files: 4 });
+
+      const playback = createApp({ workspace: out, aiUrl: "http://127.0.0.1:1", frontendDist: path.join(dir, "no-dist") });
+      const get = (url: string) => playback.request(url);
+      expect(((await (await get(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(2);
+      expect(Buffer.from(await (await get(`/api/projects/${song.id}/audio`)).arrayBuffer()).equals(readFileSync(wavPath))).toBe(true);
+      expect((await get(`/api/projects/${song.id}/versions/${lyric.id}/video`)).status).toBe(200);
+      expect((await get(`/api/projects/${song.id}/versions/${motion.id}/video`)).status).toBe(200);
+      expect((await get(`/api/lives/${live.id}/images/endLyric`)).status).toBe(200);
+
+      const ledger = (await (await get(`/api/projects/${song.id}/versions`)).json()) as any[];
+      expect(ledger.map((v) => v.id)).toEqual([lyric.id, motion.id]);
+      expect((await get(`/api/projects/${song.id}/versions/${unused.id}/video`)).status).toBe(404);
+      expect(await (await get(`/api/projects/${song.id}`)).json()).not.toHaveProperty("lyrics");
+      expect(readdirSync(path.join(out, "projects", song.id))).not.toContain("exports");
+    });
+
+    test("必須素材が足りなければ、不足を返して何も書かない", async () => {
+      const ctx = setup();
+      const song = await ctx.createProject("曲");
+      const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+      await putLive(ctx, live, [{ id: "a", songId: song.id, lyricVersionId: null, motionVersionId: null }]);
+
+      const out = newDir();
+      const res = await packageTo(ctx, live, out);
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as any).problems).toEqual([
+        { songName: "曲", asset: "音源", reason: "音源がありません" },
+        { songName: "曲", asset: "リリック映像", reason: "バージョンが選ばれていません" },
+        { songName: "曲", asset: "モーション映像", reason: "バージョンが選ばれていません" },
+      ]);
+      expect(existsSync(out)).toBe(false);
+    });
+
+    test("出力先は、絶対パスで、存在しないか空のフォルダだけ", async () => {
+      const ctx = setup();
+      const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+      expect((await packageTo(ctx, live, "relative/out")).status).toBe(422);
+      expect((await packageTo(ctx, live, dir)).status).toBe(409);
+    });
   });
 
   test("UUID 形式でないライブ id は 404", async () => {
