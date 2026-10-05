@@ -4,7 +4,7 @@
 import { isFlashing } from "../playback/syncTest";
 import type { Effect, Rgb } from "@textalive/shared";
 import { renderEffect } from "./effects";
-import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "./fixtures";
+import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@textalive/shared";
 import type { Track } from "./track";
 
 export const DMX_SLOTS = 512;

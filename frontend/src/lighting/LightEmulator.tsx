@@ -5,7 +5,7 @@ import { Group, Stack, Text } from "@mantine/core";
 import type { Rgb } from "@textalive/shared";
 import { useEffect, useRef, type RefObject } from "react";
 import { renderEffect } from "./effects";
-import { FIXTURE_IDS } from "./fixtures";
+import { FIXTURE_IDS } from "@textalive/shared";
 import type { Track } from "./track";
 
 const SIZE = 40;

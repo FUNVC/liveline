@@ -2,24 +2,29 @@
 // 再生の状態（Session）、音声出力、映像出力ウィンドウへの配信、出力の障害の把握をつなぐ。
 
 import { notifications } from "@mantine/notifications";
-import { DEFAULT_LIVE_SETTINGS, LIVE_IMAGE_SLOTS, type Live } from "@textalive/shared";
+import {
+  DEFAULT_LIVE_SETTINGS,
+  DEFAULT_OUTPUT_SETTINGS,
+  LIVE_IMAGE_SLOTS,
+  OUTPUT_ROLES,
+  type Live,
+  type OutputRole,
+  type OutputSettings,
+} from "@textalive/shared";
 import { useSyncExternalStore } from "react";
 import { api } from "../shared/api";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
 import { createAudioPlayer } from "./audioDriver";
 import type { Anchor } from "./clock";
-import { loadOutputSettings, saveOutputSettings, type OutputSettings } from "./outputSettings";
 import { planFromLive, type Problem, type SongSource } from "./plan";
 import { probeProblems } from "./preflight";
 import {
   buildOutputState,
   CHANNEL_NAME,
   nowEpochMs,
-  OUTPUT_ROLES,
   ROLE_LABELS,
   type Message,
-  type OutputRole,
   type OutputState,
 } from "./protocol";
 import { Session, type SessionState } from "./session";
@@ -36,6 +41,7 @@ export type EngineSnapshot = {
   preflight: { problems: Problem[] } | null;
   checking: boolean;
   outputs: Record<OutputRole, OutputStatus>;
+  // 読み込んだライブの出力の設定。ライブがなければ既定
   settings: OutputSettings;
   syncTesting: boolean;
 };
@@ -74,7 +80,6 @@ class PlaybackEngine {
   private busyReason: () => string | null = () => null;
 
   constructor() {
-    const settings = loadOutputSettings();
     this.snapshot = {
       live: null,
       plan: this.session.plan,
@@ -82,10 +87,9 @@ class PlaybackEngine {
       preflight: null,
       checking: false,
       outputs: { lyricA: DISCONNECTED, lyricB: DISCONNECTED, motion: DISCONNECTED },
-      settings,
+      settings: DEFAULT_OUTPUT_SETTINGS,
       syncTesting: false,
     };
-    void this.audio.setDevice(settings.audioDeviceId);
     this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
     setInterval(() => this.session.tick(), TICK_MS);
     window.desktop?.onOutputEvent(({ role, type }) => {
@@ -166,8 +170,19 @@ class PlaybackEngine {
   // --- ライブと素材 ---
 
   async setLive(live: Live | null) {
+    // 出力の設定は engine が変えて保存する。画面が持っている同じライブの内容は、出力の設定が古いことがあるので使わない
+    const current = this.snapshot.live;
+    if (live && current?.id === live.id) live = { ...live, settings: { ...live.settings, outputs: current.settings.outputs } };
+    this.applySettings(live?.settings.outputs ?? DEFAULT_OUTPUT_SETTINGS);
     this.update({ live, preflight: null });
     await this.refresh();
+  }
+
+  private applySettings(settings: OutputSettings) {
+    if (settings.audioDeviceId !== this.snapshot.settings.audioDeviceId) {
+      this.audio.setDevice(settings.audioDeviceId).catch(notifyError);
+    }
+    this.update({ settings });
   }
 
   // 台帳を読み直して再生計画を作る。曲順・素材が変わっていれば、再生は待機に戻る
@@ -179,7 +194,7 @@ class PlaybackEngine {
       await Promise.all(
         [...new Set(live.setlist.map((item) => item.songId))].map(async (songId) => {
           try {
-            const [project, versions] = await Promise.all([api.getProject(songId), api.listVersions(songId)]);
+            const [project, versions] = await Promise.all([api.getProject(live.id, songId), api.listVersions(live.id, songId)]);
             sources.set(songId, { name: project.name, audio: project.audio, versions });
           } catch {
             // 読み込めない曲は、事前チェックで不足として出る
@@ -253,13 +268,17 @@ class PlaybackEngine {
 
   // --- 出力 ---
 
+  // 保存は順番に行う（続けて変えたとき、古い値の保存があとに届いて上書きしないように）
+  private savingOutputs: Promise<unknown> = Promise.resolve();
+
+  /** 読み込んだライブの出力の設定を変えて、ライブに保存する */
   setOutputSettings(settings: OutputSettings) {
-    saveOutputSettings(settings);
-    if (settings.audioDeviceId !== this.snapshot.settings.audioDeviceId) {
-      this.audio.setDevice(settings.audioDeviceId).catch(notifyError);
-    }
-    this.update({ settings });
+    const { live } = this.snapshot;
+    if (!live) return;
+    this.applySettings(settings);
+    this.update({ live: { ...live, settings: { ...live.settings, outputs: settings } } });
     this.publish();
+    this.savingOutputs = this.savingOutputs.then(() => api.saveOutputs(live.id, settings).catch(notifyError));
   }
 
   async openOutputs() {

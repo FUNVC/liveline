@@ -10,8 +10,7 @@ import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
-import { EFFECT_NAMES, type Effect, type EffectName, type LightingData, type Rgb } from "@textalive/shared";
-import { FIXTURE_IDS, type FixtureId } from "./fixtures";
+import { EFFECT_NAMES, FIXTURE_IDS, type Effect, type EffectName, type LightingData, type FixtureId, type Rgb } from "@textalive/shared";
 import { composeFrame, type Scene } from "./frame";
 import { compileTrack, type Track } from "./track";
 
@@ -148,7 +147,7 @@ class LightingEngine {
       previous = session.status;
       const used = Object.values(settings.fixtures).some((f) => f.address !== null);
       if (started && used && this.snapshot.status !== "open") {
-        notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "設定の照明プロファイルで出力を開くと、照明が動きます。映像・音声は再生します" });
+        notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "ライブの照明プロファイルで出力を開くと、照明が動きます。映像・音声は再生します" });
       }
     };
   })();

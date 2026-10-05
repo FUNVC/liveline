@@ -3,7 +3,8 @@
 // 次の曲は、もう一方の <video> に先読みしておき、曲の境目で切り替える。
 
 import { correct, expectedPos } from "../playback/clock";
-import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputRole, type OutputState, type Role } from "../playback/protocol";
+import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
+import type { OutputRole } from "@textalive/shared";
 import { isFlashing } from "../playback/syncTest";
 import { visualAt } from "../playback/transition";
 

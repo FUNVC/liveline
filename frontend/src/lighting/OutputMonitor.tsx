@@ -4,7 +4,7 @@ import { Group, Stack, Text, Tooltip } from "@mantine/core";
 import type { Rgb } from "@textalive/shared";
 import { useEffect, useState } from "react";
 import { lighting } from "./engine";
-import { FIXTURE_IDS } from "./fixtures";
+import { FIXTURE_IDS } from "@textalive/shared";
 
 const REFRESH_MS = 100;
 

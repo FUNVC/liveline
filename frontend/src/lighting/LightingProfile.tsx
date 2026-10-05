@@ -4,7 +4,8 @@ import { liveHoldsLighting } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { EFFECT_NAMES, type Rgb } from "@textalive/shared";
 import { EFFECT_LABELS } from "./effects";
-import { duplicateAddresses, FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "./fixtures";
+import { FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@textalive/shared";
+import { duplicateAddresses } from "./fixtures";
 import { lighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 
@@ -18,7 +19,7 @@ const STATUS_LABELS = {
 const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
-// 照明プロファイル。器具 a〜h の開始アドレスと遅延、DMX の出力、演出テスト。アプリ全体で 1 つを使う
+// 照明プロファイル。器具 a〜h の開始アドレスと遅延、DMX の出力、演出テスト。ライブごとに持ち、そのライブの曲の編集と再生で使う
 export function LightingProfile() {
   const { settings, session } = useEngine();
   const { status, error, scene, effect } = useLighting();
@@ -131,7 +132,7 @@ export function LightingProfile() {
         </Table>
         <Text size="xs" c="dimmed">
           開始アドレスは、器具本体で設定した値に合わせます（モードは d 系、設定後に ENTER で保存）。遅延は、値を送ってから光るまでの遅れで、その分だけ先の時刻の値を送って補います。
-          並び順は a→h で、チェイスなどはこの順を左から右として動かします。このPCの設定として保存します。
+          並び順は a→h で、チェイスなどはこの順を左から右として動かします。このライブの設定として保存します。
         </Text>
       </Stack>
 

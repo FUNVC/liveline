@@ -2,15 +2,13 @@
 // 出力ウィンドウは、最新の OutputState だけで表示が決まる。そのため、開き直し・再接続・再試行では
 // 出力ウィンドウが hello を送り、操作画面が最新の OutputState を返せば元の状態に戻る。
 
-import type { LiveImageSlot, LiveSettings } from "@textalive/shared";
+import type { LiveImageSlot, LiveSettings, OutputRole } from "@textalive/shared";
 import type { Anchor } from "./clock";
 import type { SessionState } from "./session";
 import type { Mode, Plan, Range, Span } from "./timeline";
 
 export const CHANNEL_NAME = "textalive-output";
 
-export const OUTPUT_ROLES = ["lyricA", "lyricB", "motion"] as const;
-export type OutputRole = (typeof OUTPUT_ROLES)[number];
 // 操作画面の中に出すプレビュー。補正は 0 で、障害の通知は受けない
 export type PreviewRole = "previewLyric" | "previewMotion";
 export type Role = OutputRole | PreviewRole;

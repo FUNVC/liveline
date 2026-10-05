@@ -5,7 +5,8 @@ import type { DisplayInfo } from "./desktop";
 import { engine, useEngine } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { notifyError } from "../shared/notify";
-import { OUTPUT_ROLES, ROLE_LABELS } from "./protocol";
+import { OUTPUT_ROLES } from "@textalive/shared";
+import { ROLE_LABELS } from "./protocol";
 
 export function OutputsPanel() {
   const { settings, outputs, session, syncTesting } = useEngine();
@@ -118,7 +119,7 @@ export function OutputsPanel() {
       </Table>
       <Text size="xs" c="dimmed">
         補正は、音声に対して映像を進める量です。プロジェクターなど映像の表示が遅い機器は、プラスにして合わせます。
-        開始・再開・シーク・曲切り替えでも維持され、音声の基準時計と曲の長さは変わりません。このPCの設定として保存し、ライブや再生パッケージには入りません。
+        開始・再開・シーク・曲切り替えでも維持され、音声の基準時計と曲の長さは変わりません。このライブの設定として保存し、再生パッケージにも入ります。別の PC では画面と音声の出力先を選び直してください。
       </Text>
       <Group align="flex-end">
         <NativeSelect
@@ -142,7 +143,7 @@ export function OutputsPanel() {
       </Group>
       <Text size="xs" c="dimmed">
         選んだ音声出力から短い音を 1 秒おきに 5 回鳴らし、同じ時刻に映像 3 出力を白く点滅させます。実際の機器で見聞きしながら補正を手で調整してください（遅延は自動では測りません）。
-        設定の照明プロファイルで照明の出力を開いておくと、設定した全器具も同じ時刻に白く点滅します。待機中にだけ使えます。
+        照明プロファイルで照明の出力を開いておくと、設定した全器具も同じ時刻に白く点滅します。待機中にだけ使えます。
       </Text>
     </Stack>
   );
