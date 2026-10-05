@@ -1,5 +1,5 @@
 import { Anchor, Stack, Tabs, Text } from "@mantine/core";
-import { IconBulb, IconListNumbers, IconPlayerPlay, IconSettings } from "@tabler/icons-react";
+import { IconBulb, IconMusic, IconPlayerPlay, IconSettings } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Live, ProjectSummary } from "@textalive/shared";
@@ -84,7 +84,7 @@ export function LivePage() {
         <Tabs.Tab value="settings" leftSection={<IconSettings size={16} />}>
           ライブ設定
         </Tabs.Tab>
-        <Tabs.Tab value="setlist" leftSection={<IconListNumbers size={16} />}>
+        <Tabs.Tab value="setlist" leftSection={<IconMusic size={16} />}>
           セットリスト
         </Tabs.Tab>
         <Tabs.Tab value="lighting" leftSection={<IconBulb size={16} />}>
