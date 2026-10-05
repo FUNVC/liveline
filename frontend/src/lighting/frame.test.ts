@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Effect } from "@textalive/shared";
 import { DEFAULT_FIXTURES } from "./fixtures";
 import { composeFrame, DMX_SLOTS } from "./frame";
+import { compileTrack } from "./track";
 
 const fixtures = {
   ...DEFAULT_FIXTURES,
@@ -41,5 +42,15 @@ describe("composeFrame", () => {
     const frame = composeFrame(delayed, { kind: "effect", effect: flash }, 0.3);
     expect(frame[1]).toBe(255);
     expect(frame[5]).toBe(0);
+  });
+
+  it("曲の演出データは、器具ごとの遅延の分だけ先の位置を引く", () => {
+    const red: Effect = { name: "solid", speed: 0, color: [255, 0, 0], brightness: 1 };
+    const track = compileTrack({ beats: [0, 1, 2], steps: [null, red, null] });
+    const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0 }, b: { address: 5, delayMs: 500 } };
+    // 位置 0.6 は消灯の拍。500ms 先の b は、赤の拍に入っている
+    const frame = composeFrame(delayed, { kind: "track", track }, 0.6);
+    expect([...frame.slice(0, 4)]).toEqual([255, 0, 0, 0]);
+    expect([...frame.slice(4, 8)]).toEqual([255, 255, 0, 0]);
   });
 });
