@@ -36,7 +36,7 @@ export type SplitPhrase = { words: string[]; blockStart: boolean };
 
 export type ProjectSummary = { id: string; name: string };
 
-// 素材のバージョン。曲ごとの台帳（projects/<曲>/versions.json）に追記だけして、上書きしない
+// 素材のバージョン。曲ごとの台帳（lives/<ライブ>/songs/<曲>/versions.json）に追記だけして、上書きしない
 type VersionBase = {
   id: string;
   // 画面に出す名前
@@ -129,6 +129,43 @@ export type TransitionMode = "cut" | "fadeOutIn" | "crossfade";
 export const LIVE_IMAGE_SLOTS = ["standbyLyric", "standbyMotion", "endLyric", "endMotion"] as const;
 export type LiveImageSlot = (typeof LIVE_IMAGE_SLOTS)[number];
 
+// 映像を出す画面。リリックは 2 画面、モーションは 1 画面
+export const OUTPUT_ROLES = ["lyricA", "lyricB", "motion"] as const;
+export type OutputRole = (typeof OUTPUT_ROLES)[number];
+
+// 照明器具。器具の本体に貼ったラベル（a〜h）ごとに、開始アドレスと遅延を持つ。
+// 使うチャンネルは CH1〜4（明るさ・R・G・B）だけなので、機種の定義は持たない
+export const FIXTURE_IDS = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+export type FixtureId = (typeof FIXTURE_IDS)[number];
+
+export type FixtureSettings = {
+  // DMX の開始アドレス。未設定（その器具は使わない）は null
+  address: number | null;
+  // 値を送ってから光るまでの遅れ（ミリ秒）。照明をこの分だけ前倒しで出す
+  delayMs: number;
+};
+
+// CH1〜4 の 4 チャンネルが 512 に収まる最大の開始アドレス
+export const MAX_ADDRESS = 509;
+
+// 出力の設定（画面の割り当て、音声出力、映像のタイミング補正、照明器具）。会場ごとに機材が違うので、ライブごとに持つ
+export type OutputSettings = {
+  // OS のディスプレイ id。未割り当ては null
+  displayIds: Record<OutputRole, string | null>;
+  // 音声の出力先。null は OS の既定
+  audioDeviceId: string | null;
+  // 音声に対する映像の補正。プラスで映像を進める（表示が遅い機器を補う）
+  offsetsMs: Record<OutputRole, number>;
+  fixtures: Record<FixtureId, FixtureSettings>;
+};
+
+export const DEFAULT_OUTPUT_SETTINGS: OutputSettings = {
+  displayIds: { lyricA: null, lyricB: null, motion: null },
+  audioDeviceId: null,
+  offsetsMs: { lyricA: 0, lyricB: 0, motion: 0 },
+  fixtures: Object.fromEntries(FIXTURE_IDS.map((id) => [id, { address: null, delayMs: 0 }])) as Record<FixtureId, FixtureSettings>,
+};
+
 export type LiveSettings = {
   transition: {
     mode: TransitionMode;
@@ -141,6 +178,7 @@ export type LiveSettings = {
   endFadeSec: number;
   // lives/<id>/images/ にある画像のファイル名。未指定は null。画像の登録は専用の API で行う
   images: Record<LiveImageSlot, string | null>;
+  outputs: OutputSettings;
 };
 
 export const MAX_FADE_SEC = 10;
@@ -149,6 +187,7 @@ export const DEFAULT_LIVE_SETTINGS: LiveSettings = {
   transition: { mode: "fadeOutIn", fadeOutSec: 1, fadeInSec: 1 },
   endFadeSec: 1,
   images: { standbyLyric: null, standbyMotion: null, endLyric: null, endMotion: null },
+  outputs: DEFAULT_OUTPUT_SETTINGS,
 };
 
 export type Live = {
