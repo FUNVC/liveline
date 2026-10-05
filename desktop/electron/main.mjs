@@ -1,7 +1,8 @@
-// フロントエンドを開くデスクトップアプリ。画面（ディスプレイ）の一覧と、映像出力ウィンドウの配置・再接続を担当する。
+// フロントエンドを開くデスクトップアプリ。画面（ディスプレイ）の一覧と、映像出力ウィンドウの配置・再接続、
+// DMX 送信プロセス（dmx.mjs）の起動と終了を担当する。
 // 出力ウィンドウの中身（再生）は、フロントエンドの output.html が行う。
 
-import { app, BrowserWindow, dialog, ipcMain, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, screen, utilityProcess } from "electron";
 import path from "node:path";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:8000";
@@ -15,6 +16,42 @@ const wanted = new Map();
 let control = null;
 
 const notify = (event) => control?.webContents.send("desktop:output-event", event);
+
+// DMX 送信プロセス。開いていないときは null
+let dmx = null;
+
+// 送信プロセスが終わるまで待つ。消灯フレームを送ってから閉じる
+function closeDmx() {
+  const child = dmx;
+  if (!child) return Promise.resolve();
+  dmx = null;
+  return new Promise((resolve) => {
+    child.once("exit", resolve);
+    child.postMessage({ type: "close" });
+  });
+}
+
+function openDmx() {
+  if (dmx) return Promise.resolve();
+  const child = utilityProcess.fork(path.join(import.meta.dirname, "dmx.mjs"));
+  dmx = child;
+  let opened = false;
+  return new Promise((resolve, reject) => {
+    child.on("message", (message) => {
+      if (message.type === "opened") {
+        opened = true;
+        resolve();
+      } else if (message.type === "error") {
+        if (dmx === child) dmx = null;
+        child.kill();
+        // 開く前の失敗は呼び出し元へ、開いた後の失敗（ケーブルが抜けた、など）は操作画面へ知らせる
+        if (opened) control?.webContents.send("desktop:dmx-error", message.message);
+        else reject(new Error(message.message));
+      }
+    });
+    child.postMessage({ type: "open" });
+  });
+}
 
 const findDisplay = (id) => screen.getAllDisplays().find((d) => String(d.id) === id);
 
@@ -77,6 +114,10 @@ ipcMain.handle("desktop:close-outputs", () => {
   for (const role of [...outputs.keys()]) closeOutput(role);
 });
 
+ipcMain.handle("desktop:dmx-open", () => openDmx());
+ipcMain.handle("desktop:dmx-close", () => closeDmx());
+ipcMain.on("desktop:dmx-frame", (_e, frame) => dmx?.postMessage({ type: "frame", data: frame }));
+
 // dev では Vite と同時に起動するので、APP_URL が応答するまで待つ
 async function waitForApp() {
   for (let i = 0; i < 120; i++) {
@@ -122,3 +163,12 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => app.quit());
+
+// 終了する前に、照明を消灯してから送信プロセスを閉じる
+let quitting = false;
+app.on("before-quit", (e) => {
+  if (quitting || !dmx) return;
+  e.preventDefault();
+  quitting = true;
+  void closeDmx().then(() => app.quit());
+});

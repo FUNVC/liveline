@@ -21,6 +21,14 @@ export type DesktopApi = {
   closeOutputs(): Promise<void>;
   // フォルダ選択ダイアログ。キャンセルは null
   chooseFolder(): Promise<string | null>;
+  // DMX 送信プロセスを起動してケーブルを開く。見つからない・開けないときは例外
+  dmxOpen(): Promise<void>;
+  // 消灯してから閉じる
+  dmxClose(): Promise<void>;
+  // 全チャンネルの現在値（512 要素）。送信プロセスは、最後に受け取った値を送り続ける
+  dmxFrame(frame: Uint8Array): void;
+  // 開いた後の送信失敗（ケーブルが抜けた、など）
+  onDmxError(listener: (message: string) => void): () => void;
   onOutputEvent(listener: (event: OutputEvent) => void): () => void;
 };
 
