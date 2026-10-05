@@ -1,6 +1,5 @@
-import { ActionIcon, Anchor, Badge, Button, Group, NativeSelect, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Button, Group, Stack, Table, Text } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconTrash } from "@tabler/icons-react";
-import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Live, ProjectSummary, SetlistItem } from "@textalive/shared";
 import { songPath } from "../routes";
@@ -20,7 +19,6 @@ export function SetlistPanel({
   onSave: (patch: Partial<Live>) => void;
 }) {
   const navigate = useNavigate();
-  const [adding, setAdding] = useState<string | null>(null);
 
   const { setlist } = live;
   const move = (index: number, delta: number) => {
@@ -48,7 +46,7 @@ export function SetlistPanel({
   return (
     <Stack gap="md">
       <Text size="sm" c="dimmed">
-        ライブで演奏する曲を、順番に並べます。同じ曲を複数回入れられます。曲名から曲の編集を開けます。セットリストにない曲も表の最後に出ますが、素材は選べず、再生にも使われません。使う素材のバージョンは「素材・バージョン」で選びます。
+        ライブで演奏する曲を、順番に並べます。曲名から曲の編集を開けます。セットリストにない曲も表の最後に「セットリスト外」として出ます。「追加」でセットリストに入れます。使う素材のバージョンは「素材・バージョン」で選びます。
         {locked ? " 本番再生中は変更できません。一時停止してから変更してください。" : " 変更すると、一時停止中の再生は待機に戻ります。"}
       </Text>
       <Table verticalSpacing="xs" maw={640}>
@@ -94,33 +92,21 @@ export function SetlistPanel({
                   {song.name}
                 </Anchor>
               </Table.Td>
-              <Table.Td w={130}>
-                <Badge variant="light" color="gray">
-                  セットリスト外
-                </Badge>
+              <Table.Td w={170}>
+                <Group gap="xs" wrap="nowrap">
+                  <Badge variant="light" color="gray">
+                    セットリスト外
+                  </Badge>
+                  <Button size="compact-xs" variant="light" disabled={locked} onClick={() => onSave({ setlist: [...setlist, itemOf(song.id)] })}>
+                    追加
+                  </Button>
+                </Group>
               </Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
       </Table>
-      <Group align="flex-end">
-        <NativeSelect
-          size="xs"
-          w={280}
-          label="曲を追加"
-          disabled={locked}
-          value={adding ?? ""}
-          data={[{ value: "", label: "曲を選ぶ" }, ...songs.map((s) => ({ value: s.id, label: s.name }))]}
-          onChange={(e) => setAdding(e.currentTarget.value || null)}
-        />
-        <Button
-          size="xs"
-          variant="light"
-          disabled={locked || !adding}
-          onClick={() => adding && onSave({ setlist: [...setlist, itemOf(adding)] })}
-        >
-          追加
-        </Button>
+      <Group>
         <Button size="xs" variant="light" disabled={locked} onClick={createSong}>
           新規楽曲
         </Button>
