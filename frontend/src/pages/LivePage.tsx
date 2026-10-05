@@ -9,7 +9,8 @@ import { LIVE_TABS, livePath, type LiveTab } from "../routes";
 import { api } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { SetlistPanel } from "../setlist/SetlistPanel";
-import { SongsPanel } from "../songs/SongsPanel";
+import { LiveSettingsForm } from "../setlist/LiveSettingsForm";
+import { PackageExport } from "../setlist/PackageExport";
 import { LightingProfile } from "../lighting/LightingProfile";
 import { VersionsPanel } from "../versions/VersionsPanel";
 
@@ -80,23 +81,26 @@ export function LivePage() {
       style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
     >
       <Tabs.List px="md">
-        <Tabs.Tab value="songs">楽曲</Tabs.Tab>
         <Tabs.Tab value="setlist">セットリスト</Tabs.Tab>
         <Tabs.Tab value="versions">素材・バージョン</Tabs.Tab>
         <Tabs.Tab value="lighting">照明プロファイル</Tabs.Tab>
+        <Tabs.Tab value="settings">ライブ設定</Tabs.Tab>
         <Tabs.Tab value="playback">通し確認・本番再生</Tabs.Tab>
       </Tabs.List>
-      <Tabs.Panel value="songs" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <SongsPanel liveId={liveId} songs={songs} />
-      </Tabs.Panel>
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} onChange={setLive} />
+        <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
       </Tabs.Panel>
       <Tabs.Panel value="versions" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <VersionsPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
       </Tabs.Panel>
       <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <LightingProfile />
+      </Tabs.Panel>
+      <Tabs.Panel value="settings" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <Stack gap="lg">
+          <LiveSettingsForm live={live} locked={playing} onSave={saveLive} onChange={setLive} />
+          <PackageExport live={live} locked={playing} />
+        </Stack>
       </Tabs.Panel>
       {/* 再生は操作と状態の表示だけ。再生そのものは engine が行う */}
       <Tabs.Panel value="playback" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
