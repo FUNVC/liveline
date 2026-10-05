@@ -73,18 +73,18 @@ async function plan(src: Storage, dst: Storage, live: Live) {
   if (live.setlist.length === 0) problems.push({ songName: "セットリスト", asset: "曲", reason: "曲がありません" });
 
   for (const item of live.setlist) {
-    const srcDir = src.projectDir(item.songId);
+    const srcDir = src.songDir(live.id, item.songId);
     let song = songs.get(item.songId);
     const first = !song;
     if (!song) {
       await assertTrusted(src.workspace, path.join(srcDir, "project.json"));
       await assertTrusted(src.workspace, path.join(srcDir, "versions.json"));
-      song = { project: await src.readProject(item.songId), ledger: await src.readVersions(item.songId), versionIds: new Set(), audio: null };
+      song = { project: await src.readProject(live.id, item.songId), ledger: await src.readVersions(live.id, item.songId), versionIds: new Set(), audio: null };
       songs.set(item.songId, song);
     }
     const { project } = song;
     const problem = (asset: string, reason: string) => problems.push({ songName: project.name, asset, reason });
-    const dstDir = dst.projectDir(item.songId);
+    const dstDir = dst.songDir(live.id, item.songId);
 
     if (first) {
       if (!project.audio) problem("音源", "音源がありません");
@@ -116,7 +116,7 @@ async function plan(src: Storage, dst: Storage, live: Live) {
       // 動画は、そのバージョンのフォルダ（assets/versions/<id>/）の中だけ。id は uuid の形式だけ通る。
       // 先にある曲の台帳へ追記するので、project.json や音源など別のファイルを指させない
       const from = within(srcDir, version.file);
-      if (!inside(src.versionDir(item.songId, version.id), from)) throw new HttpError(422, "パッケージのファイルパスが不正です");
+      if (!inside(src.versionDir(live.id, item.songId, version.id), from)) throw new HttpError(422, "パッケージのファイルパスが不正です");
       if (!(await readable(src.workspace, from))) problem(asset, "ファイルが見つかりません");
       else copies.push({ from, to: within(dstDir, version.file) });
     }
@@ -151,16 +151,16 @@ async function commit(dst: Storage, live: Live, copies: Copy[], songs: Map<strin
   for (const [songId, { project, ledger, versionIds }] of songs) {
     // 制作データ（歌詞・タイミング）は再生に要らないので、server が解釈する項目だけ入れる。
     // 先にある曲は、制作側のデータを消さないよう書き換えない
-    const exists = await dst.readProject(songId).then(
+    const exists = await dst.readProject(live.id, songId).then(
       () => true,
       () => false,
     );
     if (!exists) {
       const { name, audio, alignment } = project;
-      await dst.writeProject(songId, { schemaVersion: SCHEMA_VERSION, id: songId, name, audio, alignment });
+      await dst.writeProject(live.id, { schemaVersion: SCHEMA_VERSION, id: songId, name, audio, alignment });
     }
     for (const version of ledger.filter((v) => versionIds.has(v.id))) {
-      await dst.addVersion(songId, async (existing) => ({ version, created: !existing.some((v) => v.id === version.id) }));
+      await dst.addVersion(live.id, songId, async (existing) => ({ version, created: !existing.some((v) => v.id === version.id) }));
     }
   }
   await dst.writeLive(live);
@@ -168,10 +168,10 @@ async function commit(dst: Storage, live: Live, copies: Copy[], songs: Map<strin
 }
 
 // 先にある曲と、パッケージの曲が同じ音源か。違う音源が入ると再生位置がずれるので取り込まない
-async function audioConflicts(dst: Storage, songs: Map<string, Song>): Promise<Problem[]> {
+async function audioConflicts(dst: Storage, liveId: string, songs: Map<string, Song>): Promise<Problem[]> {
   const problems: Problem[] = [];
   for (const [songId, song] of songs) {
-    const existing = await dst.readProject(songId).catch(() => null);
+    const existing = await dst.readProject(liveId, songId).catch(() => null);
     if (!existing) continue;
     if (existing.audio?.sha256 !== song.project.audio?.sha256) {
       problems.push({ songName: existing.name, asset: "音源", reason: "同じ曲ですが、音源が違います" });
@@ -209,12 +209,12 @@ export function packagesRoutes(storage: Storage) {
     const src = createStorage(body.dir);
     const lives = await src.listLives().catch(() => []);
     if (lives.length !== 1) throw new HttpError(422, "再生パッケージではありません（ライブが 1 つ入ったフォルダを選んでください）");
-    await assertTrusted(src.workspace, path.join(body.dir, "lives", `${lives[0].id}.json`));
+    await assertTrusted(src.workspace, path.join(body.dir, "lives", lives[0].id, "live.json"));
     const live = await src.readLive(lives[0].id);
 
     const { problems, copies, songs } = await plan(src, storage, live);
     if (problems.length > 0) return c.json({ detail: "パッケージに再生に必要な素材が足りません", problems }, 409);
-    const conflicts = await audioConflicts(storage, songs);
+    const conflicts = await audioConflicts(storage, live.id, songs);
     if (conflicts.length > 0) return c.json({ detail: "取り込めない曲があります", problems: conflicts }, 409);
 
     const exists = await storage.readLive(live.id).then(

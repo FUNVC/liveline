@@ -5,12 +5,16 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   DEFAULT_LIVE_SETTINGS,
+  FIXTURE_IDS,
+  MAX_ADDRESS,
+  OUTPUT_ROLES,
   LIVE_IMAGE_SLOTS,
   MAX_FADE_SEC,
   type AssetVersion,
   type Live,
   type LiveImageSlot,
   type LiveSettings,
+  type OutputSettings,
   type SetlistItem,
   type TransitionMode,
 } from "@textalive/shared";
@@ -24,9 +28,9 @@ const TRANSITION_MODES: TransitionMode[] = ["cut", "fadeOutIn", "crossfade"];
 
 const isId = (v: unknown): v is string => typeof v === "string" && v !== "";
 
-// 保存する前に、曲とバージョンが実在し、バージョンの種類が合っているか確かめる。
+// 保存する前に、曲がこのライブにあり、バージョンが実在し、バージョンの種類が合っているか確かめる。
 // 台帳は追記だけなので、一度選べたバージョンが消えて参照が切れることはない
-async function parseSetlist(storage: Storage, value: unknown): Promise<SetlistItem[]> {
+async function parseSetlist(storage: Storage, liveId: string, value: unknown): Promise<SetlistItem[]> {
   if (!Array.isArray(value)) throw new HttpError(422, "setlist が必要です");
   const ledgers = new Map<string, AssetVersion[]>();
   const items: SetlistItem[] = [];
@@ -35,12 +39,12 @@ async function parseSetlist(storage: Storage, value: unknown): Promise<SetlistIt
     if (!isId(id) || !isId(songId)) throw new HttpError(422, "セットリストの項目に id と songId が必要です");
     if (items.some((item) => item.id === id)) throw new HttpError(422, "セットリストの項目 id が重複しています");
     if (!ledgers.has(songId)) {
-      const exists = await storage.readProject(songId).then(
+      const exists = await storage.readProject(liveId, songId).then(
         () => true,
         () => false,
       );
-      if (!exists) throw new HttpError(422, "存在しない曲です");
-      ledgers.set(songId, await storage.readVersions(songId));
+      if (!exists) throw new HttpError(422, "このライブにない曲です");
+      ledgers.set(songId, await storage.readVersions(liveId, songId));
     }
     const ledger = ledgers.get(songId)!;
     const check = (versionId: unknown, kind: AssetVersion["kind"]) => {
@@ -66,7 +70,36 @@ const fadeSec = (v: unknown, label: string) => {
   return v;
 };
 
-// 画像のファイル名はサーバーが管理する値なので、クライアントから受け取らず current のものを使う
+const pick = <K extends string, T>(keys: readonly K[], read: (key: K) => T) => Object.fromEntries(keys.map((k) => [k, read(k)])) as Record<K, T>;
+
+const idOrNull = (v: unknown, label: string) => {
+  if (v !== null && typeof v !== "string") throw new HttpError(422, `${label}は文字列か null にしてください`);
+  return v;
+};
+
+function parseOutputs(value: unknown): OutputSettings {
+  const { displayIds, audioDeviceId, offsetsMs, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
+  return {
+    displayIds: pick(OUTPUT_ROLES, (role) => idOrNull(displayIds?.[role], "ディスプレイ")),
+    audioDeviceId: idOrNull(audioDeviceId, "音声の出力先"),
+    offsetsMs: pick(OUTPUT_ROLES, (role) => {
+      const v = offsetsMs?.[role];
+      if (typeof v !== "number" || !Number.isFinite(v)) throw new HttpError(422, "映像の補正は数値にしてください");
+      return v;
+    }),
+    fixtures: pick(FIXTURE_IDS, (id) => {
+      const { address, delayMs } = fixtures?.[id] ?? {};
+      if (address !== null && !(Number.isInteger(address) && address >= 1 && address <= MAX_ADDRESS)) {
+        throw new HttpError(422, `器具 ${id} のアドレスは 1〜${MAX_ADDRESS} にしてください`);
+      }
+      if (typeof delayMs !== "number" || !(delayMs >= 0)) throw new HttpError(422, `器具 ${id} の遅延は 0 以上にしてください`);
+      return { address, delayMs };
+    }),
+  };
+}
+
+// 画像のファイル名はサーバーが管理する値なので、クライアントから受け取らず current のものを使う。
+// 出力の設定は再生中にも変えるので専用の API で保存し、ここでは current のものを使う（セットリストの保存で古い値に戻さない）
 function parseSettings(value: unknown, current: LiveSettings): LiveSettings {
   const { transition, endFadeSec } = (value ?? {}) as Partial<LiveSettings>;
   if (!transition || !TRANSITION_MODES.includes(transition.mode)) throw new HttpError(422, "settings.transition.mode が必要です");
@@ -78,6 +111,7 @@ function parseSettings(value: unknown, current: LiveSettings): LiveSettings {
     },
     endFadeSec: fadeSec(endFadeSec, "終了画像のフェード時間"),
     images: current.images,
+    outputs: current.outputs,
   };
 }
 
@@ -114,7 +148,7 @@ export function livesRoutes(storage: Storage) {
     await storage.readLive(id);
     const body = await c.req.json().catch(() => null);
     if (!isId(body?.name)) throw new HttpError(422, "name が必要です");
-    const setlist = await parseSetlist(storage, body.setlist);
+    const setlist = await parseSetlist(storage, id, body.setlist);
     return c.json(
       await storage.updateLive(id, (live) => ({
         id,
@@ -123,6 +157,13 @@ export function livesRoutes(storage: Storage) {
         settings: parseSettings(body.settings, live.settings),
       })),
     );
+  });
+
+  app.put("/api/lives/:id/outputs", async (c) => {
+    const id = c.req.param("id");
+    await storage.readLive(id);
+    const outputs = parseOutputs(await c.req.json().catch(() => null));
+    return c.json(await storage.updateLive(id, (live) => ({ ...live, settings: { ...live.settings, outputs } })));
   });
 
   // 画像は本体をそのまま受け取る。スロットごとに 1 枚で、置き換えると古いファイルは消える

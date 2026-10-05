@@ -1,12 +1,12 @@
-// プロジェクトの保存先とファイル操作。
+// ライブと曲の保存先とファイル操作。曲はライブごとに作って使うので、ライブの中に置く。
 //
-// プロジェクトは workspace/projects/<id>/ 以下に置く。
-//   project.json  自動保存の最新版
-//   assets/audio.<拡張子>  コピーした音源（差し替えで置き換わる）
-//   assets/versions/<バージョン id>/  素材バージョンの動画（追記だけ）
-//   versions.json  素材バージョンの台帳（追記だけ）
-// workspace/lives/<id>.json はライブ（セットリスト、曲ごとに選んだバージョン、切り替え設定）
-// workspace/lives/<id>/images/ はライブの開始前・終了後の画像
+// workspace/lives/<ライブ id>/ 以下に置く。
+//   live.json  ライブ（セットリスト、曲ごとに選んだバージョン、切り替えと出力の設定）
+//   images/  開始前・終了後の画像
+//   songs/<曲 id>/project.json  曲の自動保存の最新版
+//   songs/<曲 id>/assets/audio.<拡張子>  コピーした音源（差し替えで置き換わる）
+//   songs/<曲 id>/assets/versions/<バージョン id>/  素材バージョンのファイル（追記だけ）
+//   songs/<曲 id>/versions.json  素材バージョンの台帳（追記だけ）
 // workspace/cache/<音源の sha256>/ は ai が使う、歌声の確認の中間結果
 
 import { createHash, randomUUID } from "node:crypto";
@@ -100,16 +100,19 @@ export async function probeVideo(file: string): Promise<VideoInfo | null> {
 export type Storage = ReturnType<typeof createStorage>;
 
 export function createStorage(workspace: string) {
-  const projectsDir = path.join(workspace, "projects");
-
   // パス区切りを含む id でワークスペース外を触らせないため、uuid の形式だけ通す
-  function projectDir(projectId: string): string {
-    if (!UUID.test(projectId)) throw new HttpError(404);
-    return path.join(projectsDir, projectId);
+  function liveDir(liveId: string): string {
+    if (!UUID.test(liveId)) throw new HttpError(404);
+    return path.join(workspace, "lives", liveId);
   }
 
-  async function readProject(projectId: string): Promise<ProjectData> {
-    const file = path.join(projectDir(projectId), "project.json");
+  function songDir(liveId: string, songId: string): string {
+    if (!UUID.test(songId)) throw new HttpError(404);
+    return path.join(liveDir(liveId), "songs", songId);
+  }
+
+  async function readProject(liveId: string, songId: string): Promise<ProjectData> {
+    const file = path.join(songDir(liveId, songId), "project.json");
     let text: string;
     try {
       text = await readFile(file, "utf-8");
@@ -121,11 +124,12 @@ export function createStorage(workspace: string) {
   }
 
   // 書き込み途中の失敗でプロジェクトファイルが壊れないよう、一時ファイル経由で置き換える
-  async function writeProject(projectId: string, data: ProjectData): Promise<void> {
-    await writeJson(path.join(projectDir(projectId), "project.json"), data);
+  async function writeProject(liveId: string, data: ProjectData): Promise<void> {
+    await writeJson(path.join(songDir(liveId, data.id), "project.json"), data);
   }
 
-  async function createProject(name: string): Promise<ProjectData> {
+  async function createProject(liveId: string, name: string): Promise<ProjectData> {
+    await readLive(liveId);
     const id = randomUUID();
     const data = {
       schemaVersion: SCHEMA_VERSION,
@@ -134,14 +138,15 @@ export function createStorage(workspace: string) {
       audio: null,
       alignment: { offsetMs: 0, scale: 1 },
     };
-    await writeProject(id, data);
+    await writeProject(liveId, data);
     return data;
   }
 
-  async function listProjects(): Promise<ProjectSummary[]> {
+  async function listProjects(liveId: string): Promise<ProjectSummary[]> {
+    await readLive(liveId);
     let ids: string[];
     try {
-      ids = await readdir(projectsDir);
+      ids = await readdir(path.join(liveDir(liveId), "songs"));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw e;
@@ -149,7 +154,7 @@ export function createStorage(workspace: string) {
     const summaries: ProjectSummary[] = [];
     for (const id of ids) {
       try {
-        const { name } = await readProject(id);
+        const { name } = await readProject(liveId, id);
         summaries.push({ id, name });
       } catch (e) {
         // project.json のないディレクトリは一覧に出さない
@@ -160,9 +165,9 @@ export function createStorage(workspace: string) {
   }
 
   // 音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する
-  async function registerAudio(projectId: string, source: string, originalName: string): Promise<ProjectData> {
-    const project = await readProject(projectId);
-    const assets = path.join(projectDir(projectId), "assets");
+  async function registerAudio(liveId: string, songId: string, source: string, originalName: string): Promise<ProjectData> {
+    const project = await readProject(liveId, songId);
+    const assets = path.join(songDir(liveId, songId), "assets");
     await mkdir(assets, { recursive: true });
     // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
     for (const name of await readdir(assets)) {
@@ -181,14 +186,14 @@ export function createStorage(workspace: string) {
       sha256: await sha256Of(dest),
     };
     project.audio = audio;
-    await writeProject(projectId, project);
+    await writeProject(liveId, project);
     return project;
   }
 
   // 書き出しの作業場所。signature は画面側が描画内容から作る SHA-256 で、同じ内容なら同じ場所を使って続きから再開する
-  function exportDir(projectId: string, signature: string): string {
+  function exportDir(liveId: string, songId: string, signature: string): string {
     if (!SHA256.test(signature)) throw new HttpError(404);
-    return path.join(projectDir(projectId), "exports", signature);
+    return path.join(songDir(liveId, songId), "exports", signature);
   }
 
   // 台帳とライブの読み書きは、読んでから書くまでの間に別の書き込みが入って更新が消えないよう、順番に行う
@@ -215,17 +220,18 @@ export function createStorage(workspace: string) {
     await rename(tmp, file);
   }
 
-  async function readVersions(songId: string): Promise<AssetVersion[]> {
-    return readJson(path.join(projectDir(songId), "versions.json"), []);
+  async function readVersions(liveId: string, songId: string): Promise<AssetVersion[]> {
+    return readJson(path.join(songDir(liveId, songId), "versions.json"), []);
   }
 
   // 台帳に追記する。make が created: false を返したら追記しない（すでにあるバージョンを返す場合）
   function addVersion(
+    liveId: string,
     songId: string,
     make: (existing: AssetVersion[]) => Promise<{ version: AssetVersion; created: boolean }>,
   ): Promise<{ version: AssetVersion; created: boolean }> {
     return serialized(async () => {
-      const file = path.join(projectDir(songId), "versions.json");
+      const file = path.join(songDir(liveId, songId), "versions.json");
       const existing = await readJson<AssetVersion[]>(file, []);
       const result = await make(existing);
       if (result.created) await writeJson(file, [...existing, result.version]);
@@ -233,25 +239,19 @@ export function createStorage(workspace: string) {
     });
   }
 
-  function versionDir(songId: string, versionId: string): string {
+  function versionDir(liveId: string, songId: string, versionId: string): string {
     if (!UUID.test(versionId)) throw new HttpError(404);
-    return path.join(projectDir(songId), "assets", "versions", versionId);
+    return path.join(songDir(liveId, songId), "assets", "versions", versionId);
   }
 
-  function liveFile(liveId: string): string {
-    if (!UUID.test(liveId)) throw new HttpError(404);
-    return path.join(workspace, "lives", `${liveId}.json`);
-  }
+  const liveFile = (liveId: string) => path.join(liveDir(liveId), "live.json");
 
-  function liveImagesDir(liveId: string): string {
-    return path.join(path.dirname(liveFile(liveId)), liveId, "images");
-  }
+  const liveImagesDir = (liveId: string) => path.join(liveDir(liveId), "images");
 
   async function readLive(liveId: string): Promise<Live> {
     const live = await readJson<Live | null>(liveFile(liveId), null);
     if (!live) throw new HttpError(404);
-    // 照明の選択を持たない保存も読めるようにする
-    return { ...live, setlist: live.setlist.map((item) => ({ ...item, lightingVersionId: item.lightingVersionId ?? null })) };
+    return live;
   }
 
   function writeLive(live: Live): Promise<void> {
@@ -268,22 +268,21 @@ export function createStorage(workspace: string) {
   }
 
   async function listLives(): Promise<LiveSummary[]> {
-    let names: string[];
+    let ids: string[];
     try {
-      names = await readdir(path.join(workspace, "lives"));
+      ids = await readdir(path.join(workspace, "lives"));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw e;
     }
-    const lives = await Promise.all(
-      names.filter((n) => n.endsWith(".json")).map((n) => readLive(n.slice(0, -".json".length))),
-    );
+    // live.json のないディレクトリは一覧に出さない
+    const lives = (await Promise.all(ids.filter((id) => UUID.test(id)).map((id) => readLive(id).catch(() => null)))).filter((l) => l !== null);
     return lives.map(({ id, name }) => ({ id, name })).sort(byName);
   }
 
   return {
     workspace,
-    projectDir,
+    songDir,
     readProject,
     writeProject,
     createProject,

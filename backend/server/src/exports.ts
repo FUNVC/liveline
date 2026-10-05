@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
 import { probeDurationMs, type Storage } from "./storage.ts";
@@ -30,13 +30,14 @@ async function exists(file: string): Promise<boolean> {
 export function exportsRoutes(storage: Storage) {
   const app = new Hono();
 
-  async function exportDir(projectId: string, signature: string): Promise<string> {
-    await storage.readProject(projectId);
-    return storage.exportDir(projectId, signature);
+  async function exportDir(c: Context): Promise<string> {
+    const { liveId, songId, signature } = c.req.param() as Record<string, string>;
+    await storage.readProject(liveId, songId);
+    return storage.exportDir(liveId, songId, signature);
   }
 
-  app.get("/api/projects/:id/exports/:signature", async (c) => {
-    const dir = await exportDir(c.req.param("id"), c.req.param("signature"));
+  app.get("/api/lives/:liveId/songs/:songId/exports/:signature", async (c) => {
+    const dir = await exportDir(c);
     const names = await readdir(dir).catch(() => [] as string[]);
     const segments = names
       .map((name) => /^segment_(\d+)\.mp4$/.exec(name))
@@ -46,8 +47,8 @@ export function exportsRoutes(storage: Storage) {
     return c.json({ segments, done: names.includes("video.mp4") });
   });
 
-  app.put("/api/projects/:id/exports/:signature/segments/:index", async (c) => {
-    const dir = await exportDir(c.req.param("id"), c.req.param("signature"));
+  app.put("/api/lives/:liveId/songs/:songId/exports/:signature/segments/:index", async (c) => {
+    const dir = await exportDir(c);
     const index = Number(c.req.param("index"));
     if (!Number.isInteger(index) || index < 0 || index >= MAX_SEGMENTS) {
       throw new HttpError(400, "セグメント番号が範囲外です");
@@ -64,10 +65,10 @@ export function exportsRoutes(storage: Storage) {
     return c.json({});
   });
 
-  app.post("/api/projects/:id/exports/:signature/finish", async (c) => {
-    const projectId = c.req.param("id");
-    const dir = await exportDir(projectId, c.req.param("signature"));
-    const project = await storage.readProject(projectId);
+  app.post("/api/lives/:liveId/songs/:songId/exports/:signature/finish", async (c) => {
+    const { liveId, songId } = c.req.param();
+    const dir = await exportDir(c);
+    const project = await storage.readProject(liveId, songId);
     if (!project.audio) throw new HttpError(409, "音源がありません");
     const body = await c.req.json().catch(() => null);
     const { count, durationMs } = body ?? {};
@@ -90,7 +91,7 @@ export function exportsRoutes(storage: Storage) {
         // 連結する各ファイルの中身から別のファイルや URL を読まないよう、プロトコルを file に限る
         "-protocol_whitelist", "file",
         "-f", "concat", "-safe", "0", "-i", listing,
-        "-i", path.join(storage.projectDir(projectId), project.audio.path),
+        "-i", path.join(storage.songDir(liveId, songId), project.audio.path),
         "-map", "0:v:0", "-map", "1:a:0",
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
         // 動画の尺は音源の長さに合わせる
@@ -106,17 +107,17 @@ export function exportsRoutes(storage: Storage) {
     return c.json({ durationMs: await probeDurationMs(path.join(dir, "video.mp4")) });
   });
 
-  app.get("/api/projects/:id/exports/:signature/video", async (c) => {
-    const projectId = c.req.param("id");
-    const dir = await exportDir(projectId, c.req.param("signature"));
+  app.get("/api/lives/:liveId/songs/:songId/exports/:signature/video", async (c) => {
+    const { liveId, songId } = c.req.param();
+    const dir = await exportDir(c);
     const file = path.join(dir, "video.mp4");
     if (!(await exists(file))) throw new HttpError(404);
-    const { name } = await storage.readProject(projectId);
+    const { name } = await storage.readProject(liveId, songId);
     return serveFile(c.req.raw, file, { downloadName: `${name}.mp4` });
   });
 
-  app.delete("/api/projects/:id/exports/:signature", async (c) => {
-    const dir = await exportDir(c.req.param("id"), c.req.param("signature"));
+  app.delete("/api/lives/:liveId/songs/:songId/exports/:signature", async (c) => {
+    const dir = await exportDir(c);
     await rm(dir, { recursive: true, force: true });
     return c.json({});
   });
