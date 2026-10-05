@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -497,6 +497,31 @@ describe("素材バージョンとライブ", () => {
         // 動画ファイルがない
         ledger.find((v: any) => v.id === lyric.id).file = `assets/versions/${lyric.id}/missing.mp4`;
         writeFileSync(ledgerFile, JSON.stringify(ledger));
+        const res = await importTo(target, { dir: pkg });
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as any).problems).toEqual([{ songName: "曲", asset: "リリック映像", reason: "ファイルが見つかりません" }]);
+        expect(((await (await target.request("/api/projects")).json()) as any[])).toEqual([]);
+      });
+
+      test("台帳が曲の別のファイルを指す・シンボリックリンクで外のファイルを指すパッケージは取り込まない", async () => {
+        const { song, lyric, pkg } = await exported();
+        const target = playbackApp(newDir());
+
+        // 動画のフォルダの外（同じ曲の音源）を指す
+        const ledgerFile = path.join(pkg, "projects", song.id, "versions.json");
+        const ledger = JSON.parse(readFileSync(ledgerFile, "utf-8"));
+        const entry = ledger.find((v: any) => v.id === lyric.id);
+        const original = entry.file;
+        entry.file = "assets/audio.wav";
+        writeFileSync(ledgerFile, JSON.stringify(ledger));
+        expect((await importTo(target, { dir: pkg })).status).toBe(422);
+
+        // 動画がパッケージの外のファイルへのシンボリックリンク
+        entry.file = original;
+        writeFileSync(ledgerFile, JSON.stringify(ledger));
+        const video = path.join(pkg, "projects", song.id, original);
+        rmSync(video);
+        symlinkSync(wavPath, video);
         const res = await importTo(target, { dir: pkg });
         expect(res.status).toBe(409);
         expect(((await res.json()) as any).problems).toEqual([{ songName: "曲", asset: "リリック映像", reason: "ファイルが見つかりません" }]);

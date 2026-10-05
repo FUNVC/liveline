@@ -1,7 +1,7 @@
 // 再生パッケージ。ライブで選んだ素材だけを、workspace と同じ構成のフォルダへ書き出し、別の workspace へ読み込む。
 // 書き出しも読み込みも「元の Storage から、先の Storage へ、再生に要るものをコピーする」処理なので、plan と commit を共有する。
 
-import { copyFile, mkdir, readdir, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { AssetVersion, Live } from "@textalive/shared";
 import { Hono } from "hono";
@@ -16,12 +16,25 @@ type Song = { project: ProjectData; ledger: AssetVersion[]; versionIds: Set<stri
 
 const isFile = async (file: string) => (await stat(file).catch(() => null))?.isFile() ?? false;
 
+const inside = (base: string, file: string) => file.startsWith(base + path.sep);
+
 // パッケージ内の JSON が書いた相対パスで、base の外を触らせない
 function within(base: string, rel: string): string {
   const file = path.resolve(base, rel);
-  if (!file.startsWith(base + path.sep)) throw new HttpError(422, "パッケージのファイルパスが不正です");
+  if (!inside(base, file)) throw new HttpError(422, "パッケージのファイルパスが不正です");
   return file;
 }
+
+// コピー元として読めるファイルか。シンボリックリンクで base の外（任意のファイル）を指していたら読まない
+async function readable(base: string, file: string): Promise<boolean> {
+  if (!(await isFile(file))) return false;
+  return inside(await realpath(base), await realpath(file));
+}
+
+const AUDIO_PATH = /^assets\/audio\.[A-Za-z0-9]+$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+// 画像のファイル名は、ディレクトリを含まない 1 つの名前だけ
+const isPlainName = (name: string) => name !== "" && path.basename(name) === name;
 
 function assertAbsolute(dir: unknown): asserts dir is string {
   if (typeof dir !== "string" || dir === "") throw new HttpError(422, "dir が必要です");
@@ -68,9 +81,10 @@ async function plan(src: Storage, dst: Storage, live: Live) {
 
     if (first) {
       if (!project.audio) problem("音源", "音源がありません");
+      else if (!AUDIO_PATH.test(project.audio.path) || !SHA256.test(project.audio.sha256)) problem("音源", "音源の情報が不正です");
       else {
         const from = within(srcDir, project.audio.path);
-        if (!(await isFile(from))) problem("音源", "ファイルが見つかりません");
+        if (!(await readable(srcDir, from))) problem("音源", "ファイルが見つかりません");
         else song.audio = { from, to: within(dstDir, project.audio.path) };
       }
     }
@@ -90,8 +104,11 @@ async function plan(src: Storage, dst: Storage, live: Live) {
       }
       if (song.versionIds.has(version.id)) continue;
       song.versionIds.add(version.id);
+      // 動画は、そのバージョンのフォルダ（assets/versions/<id>/）の中だけ。id は uuid の形式だけ通る。
+      // 先にある曲の台帳へ追記するので、project.json や音源など別のファイルを指させない
       const from = within(srcDir, version.file);
-      if (!(await isFile(from))) problem(asset, "ファイルが見つかりません");
+      if (!inside(src.versionDir(item.songId, version.id), from)) throw new HttpError(422, "パッケージのファイルパスが不正です");
+      if (!(await readable(srcDir, from))) problem(asset, "ファイルが見つかりません");
       else copies.push({ from, to: within(dstDir, version.file) });
     }
   }
@@ -100,8 +117,9 @@ async function plan(src: Storage, dst: Storage, live: Live) {
   const dstImages = dst.liveImagesDir(live.id);
   for (const [slot, file] of Object.entries(live.settings.images)) {
     if (!file) continue;
+    if (!isPlainName(file)) throw new HttpError(422, "パッケージのファイルパスが不正です");
     const from = within(srcImages, file);
-    if (!(await isFile(from))) problems.push({ songName: "ライブの画像", asset: slot, reason: "ファイルが見つかりません" });
+    if (!(await readable(srcImages, from))) problems.push({ songName: "ライブの画像", asset: slot, reason: "ファイルが見つかりません" });
     else copies.push({ from, to: within(dstImages, file) });
   }
 
@@ -129,8 +147,8 @@ async function commit(dst: Storage, live: Live, copies: Copy[], songs: Map<strin
       () => false,
     );
     if (!exists) {
-      const { id, name, audio, alignment } = project;
-      await dst.writeProject(songId, { schemaVersion: SCHEMA_VERSION, id, name, audio, alignment });
+      const { name, audio, alignment } = project;
+      await dst.writeProject(songId, { schemaVersion: SCHEMA_VERSION, id: songId, name, audio, alignment });
     }
     for (const version of ledger.filter((v) => versionIds.has(v.id))) {
       await dst.addVersion(songId, async (existing) => ({ version, created: !existing.some((v) => v.id === version.id) }));
