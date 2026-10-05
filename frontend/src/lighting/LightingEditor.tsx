@@ -127,6 +127,20 @@ export function LightingEditor({ draft }: { draft: LightingDraft }) {
               onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && setTool({ ...tool, brush: { ...brush, color: fromHex(hex) } })}
             />
           </Group>
+          <Group gap="xs" align="center">
+            <Text size="xs">拍の起点（全体を動かす）</Text>
+            {[-10, -1, 1, 10].map((ms) => (
+              <Button key={ms} size="compact-xs" variant="default" onClick={() => draft.shift(ms / 1000)}>
+                {ms > 0 ? `+${ms}` : ms} ms
+              </Button>
+            ))}
+            <Button size="compact-xs" variant="light" onClick={draft.alignToPlayhead}>
+              再生位置に拍を合わせる
+            </Button>
+            <Text size="xs" c="dimmed">
+              音源を止めた位置が実際の拍のとき、いちばん近い拍をそこに合わせます。取り消しの履歴は消えます。
+            </Text>
+          </Group>
           <Text size="xs" c="dimmed">
             演出を選んで、上のタイムラインの「照明」の行をなぞると、なぞった拍にその演出が入ります。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
             黄色の線は小節の頭で、「小節の頭を指定」のあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。照明の出力を開いて音源を再生すると、いまの位置の演出が器具に出ます。

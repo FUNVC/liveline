@@ -6,7 +6,7 @@ import type { Effect, LightingData, LightingVersion } from "@textalive/shared";
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
-import { emptyLightingData } from "./editing";
+import { emptyLightingData, nearestBeat, shiftBeats } from "./editing";
 import { lighting } from "./engine";
 import { compileTrack } from "./track";
 
@@ -92,6 +92,21 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
     setDirty(true);
   };
 
+  /** 拍の起点を動かす。すべての拍が deltaSec だけ動く（プラスで後ろへ）。捨てた拍があると番号が詰まるので、取り消しの履歴は消す */
+  const shift = (deltaSec: number) => {
+    setData((d) => d && shiftBeats(d, deltaSec));
+    setPast([]);
+    setDirty(true);
+  };
+
+  /** いまの再生位置にいちばん近い拍を、再生位置に合わせる。止めた位置が実際の拍の位置のときに使う */
+  const alignToPlayhead = () => {
+    const audio = audioRef.current;
+    if (!data || !audio || data.beats.length === 0) return;
+    const now = audio.currentTime;
+    shift(now - data.beats[nearestBeat(data.beats, now)]);
+  };
+
   /** 拍を検出し直す。いまの編集内容は消える。検出したテンポは、BPM の入力に入れる */
   const detect = async () => {
     setDetecting(true);
@@ -152,6 +167,8 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
     commitPaint,
     setFirstBarBeat,
     undo,
+    shift,
+    alignToPlayhead,
     detect,
     loadVersion,
     save,

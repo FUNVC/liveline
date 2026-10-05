@@ -62,3 +62,24 @@ export function lightingBlocks(steps: readonly (Effect | null)[]): LightingBlock
   });
   return blocks;
 }
+
+/**
+ * すべての拍を deltaSec だけずらす（プラスで後ろへ）。0 秒より前に出る拍は、その拍の動作ごと捨てる。
+ * 小節の 1 拍目は同じ拍のまま保つ。捨てた拍がそれより前なら、番号が詰まるので追従する
+ */
+export function shiftBeats(data: LightingData, deltaSec: number): LightingData {
+  const shifted = data.beats.map((t) => Math.round((t + deltaSec) * 1000) / 1000);
+  const dropped = shifted.filter((t) => t < 0).length;
+  return {
+    ...data,
+    beats: shifted.slice(dropped),
+    steps: data.steps.slice(dropped),
+    firstBarBeat: Math.max(0, data.firstBarBeat - dropped),
+  };
+}
+
+/** timeSec にいちばん近い拍の番号 */
+export function nearestBeat(beats: readonly number[], timeSec: number): number {
+  const i = beatIndexAt(beats, timeSec);
+  return i + 1 < beats.length && beats[i + 1] - timeSec < timeSec - beats[i] ? i + 1 : i;
+}

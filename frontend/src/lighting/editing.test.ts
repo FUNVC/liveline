@@ -1,6 +1,6 @@
 import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, paintRange } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBeat, paintRange, shiftBeats } from "./editing";
 
 const red: Effect = { name: "solid", speed: 1, color: [255, 0, 0], brightness: 1 };
 
@@ -74,5 +74,47 @@ describe("lightingBlocks", () => {
 
   it("すべて消灯ならブロックはない", () => {
     expect(lightingBlocks([null, null])).toEqual([]);
+  });
+});
+
+describe("shiftBeats", () => {
+  const data = { ...emptyLightingData("a".repeat(64), [0.5, 1, 1.5, 2]), firstBarBeat: 2 };
+  data.steps[1] = red;
+
+  it("後ろへずらすと、すべての拍が同じだけ動き、動作は拍に付いたまま", () => {
+    const shifted = shiftBeats(data, 0.25);
+    expect(shifted.beats).toEqual([0.75, 1.25, 1.75, 2.25]);
+    expect(shifted.steps).toEqual(data.steps);
+    expect(shifted.firstBarBeat).toBe(2);
+  });
+
+  it("0 秒より前に出た拍は、動作ごと捨て、小節の 1 拍目は同じ拍に追従する", () => {
+    const shifted = shiftBeats(data, -0.6);
+    expect(shifted.beats).toEqual([0.4, 0.9, 1.4]);
+    expect(shifted.steps).toEqual([red, null, null]);
+    expect(shifted.firstBarBeat).toBe(1);
+  });
+
+  it("ちょうど 0 秒の拍は残す。小節の 1 拍目が捨てられたら、先頭の拍にする", () => {
+    expect(shiftBeats(data, -0.5).beats).toEqual([0, 0.5, 1, 1.5]);
+    expect(shiftBeats(data, -1.2).firstBarBeat).toBe(0);
+  });
+
+  it("浮動小数点の誤差を残さない", () => {
+    expect(shiftBeats(data, 0.1).beats[0]).toBe(0.6);
+  });
+});
+
+describe("nearestBeat", () => {
+  it("近い方の拍を返す。真ん中は前の拍", () => {
+    expect(nearestBeat([1, 2, 4], 1.4)).toBe(0);
+    expect(nearestBeat([1, 2, 4], 1.6)).toBe(1);
+    expect(nearestBeat([1, 2, 4], 1.5)).toBe(0);
+    expect(nearestBeat([1, 2, 4], 3.5)).toBe(2);
+  });
+
+  it("両端の外でも端の拍を返す", () => {
+    expect(nearestBeat([1, 2, 4], 0)).toBe(0);
+    expect(nearestBeat([1, 2, 4], 9)).toBe(2);
   });
 });
