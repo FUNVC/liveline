@@ -99,6 +99,9 @@ export function packagesRoutes(storage: Storage) {
   const app = new Hono();
 
   app.post("/api/lives/:id/package", async (c) => {
+    // 任意の場所へ書き込む API なので、他サイトのページからのフォーム送信（単純リクエスト）を通さない。
+    // application/json は CORS のプリフライトが要るため、このサーバーは CORS を許可しない限り他のオリジンから呼ばれない
+    if (!c.req.header("content-type")?.startsWith("application/json")) throw new HttpError(415, "Content-Type は application/json にしてください");
     const live = await storage.readLive(c.req.param("id"));
     const body = await c.req.json().catch(() => null);
     if (typeof body?.dir !== "string" || body.dir === "") throw new HttpError(422, "dir が必要です");

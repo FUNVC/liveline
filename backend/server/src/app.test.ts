@@ -409,6 +409,9 @@ describe("素材バージョンとライブ", () => {
       const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
       expect((await packageTo(ctx, live, "relative/out")).status).toBe(422);
       expect((await packageTo(ctx, live, dir)).status).toBe(409);
+      // フォーム送信など、プリフライトなしで送れる形式は受け付けない
+      const simple = await ctx.app.request(`/api/lives/${live.id}/package`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ dir: newDir() }) });
+      expect(simple.status).toBe(415);
     });
   });
 
