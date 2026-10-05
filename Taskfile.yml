@@ -74,6 +74,12 @@ tasks:
     cmds:
       - uv run uvicorn textalive_backend.app:app --port 8001
 
+  desktop:
+    desc: デスクトップアプリ（Electron）で開く。別画面への出力はこちらでだけ使える。先に start（または dev と APP_URL=http://localhost:5173）を起動しておく
+    dir: desktop
+    cmds:
+      - nr start
+
   lab:media:
     desc: 同期の検証用素材（音源・リリック映像・モーション映像 3 解像度）を playback-lab/media/ に作る
     dir: playback-lab

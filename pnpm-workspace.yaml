@@ -3,3 +3,4 @@ packages:
   - backend/server
   - packages/shared
   - playback-lab
+  - desktop

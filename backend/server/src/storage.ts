@@ -5,7 +5,8 @@
 //   assets/audio.<拡張子>  コピーした音源（差し替えで置き換わる）
 //   assets/versions/<バージョン id>/  素材バージョンの動画（追記だけ）
 //   versions.json  素材バージョンの台帳（追記だけ）
-// workspace/lives/<id>.json はライブ（セットリストと、曲ごとに選んだバージョン）
+// workspace/lives/<id>.json はライブ（セットリスト、曲ごとに選んだバージョン、切り替え設定）
+// workspace/lives/<id>/images/ はライブの開始前・終了後の画像
 // workspace/cache/<音源の sha256>/ は ai が使う、歌声の確認の中間結果
 
 import { createHash, randomUUID } from "node:crypto";
@@ -244,6 +245,10 @@ export function createStorage(workspace: string) {
     return path.join(workspace, "lives", `${liveId}.json`);
   }
 
+  function liveImagesDir(liveId: string): string {
+    return path.join(path.dirname(liveFile(liveId)), liveId, "images");
+  }
+
   async function readLive(liveId: string): Promise<Live> {
     const live = await readJson<Live | null>(liveFile(liveId), null);
     if (!live) throw new HttpError(404);
@@ -252,6 +257,15 @@ export function createStorage(workspace: string) {
 
   function writeLive(live: Live): Promise<void> {
     return serialized(() => writeJson(liveFile(live.id), live));
+  }
+
+  // 読んでから書くまでの間に別の更新が入らないようにする（セットリストの保存と画像の登録が重なりうる）
+  function updateLive(liveId: string, update: (live: Live) => Live | Promise<Live>): Promise<Live> {
+    return serialized(async () => {
+      const live = await update(await readLive(liveId));
+      await writeJson(liveFile(liveId), live);
+      return live;
+    });
   }
 
   async function listLives(): Promise<LiveSummary[]> {
@@ -279,8 +293,10 @@ export function createStorage(workspace: string) {
     readVersions,
     addVersion,
     versionDir,
+    liveImagesDir,
     readLive,
     writeLive,
+    updateLive,
     listLives,
   };
 }

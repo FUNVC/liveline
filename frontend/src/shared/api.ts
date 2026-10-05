@@ -3,6 +3,7 @@ import type {
   Job,
   LyricVersion,
   Live,
+  LiveImageSlot,
   LiveSummary,
   MotionVersion,
   ProjectCore,
@@ -84,5 +85,12 @@ export const api = {
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),
   saveLive: (live: Live) => request<Live>(`/api/lives/${live.id}`, json("PUT", live)),
+  // 画像のファイル名は置き換えるたびに変わるので、query に付けて古い画像のキャッシュを避ける
+  liveImageUrl: (liveId: string, slot: LiveImageSlot, file: string) =>
+    `/api/lives/${liveId}/images/${slot}?f=${encodeURIComponent(file)}`,
+  putLiveImage: (liveId: string, slot: LiveImageSlot, file: File) =>
+    request<Live>(`/api/lives/${liveId}/images/${slot}?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file }),
+  deleteLiveImage: (liveId: string, slot: LiveImageSlot) =>
+    request<Live>(`/api/lives/${liveId}/images/${slot}`, { method: "DELETE" }),
   audioUrl: (id: string) => `/api/projects/${id}/audio`,
 };

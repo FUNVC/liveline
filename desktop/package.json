@@ -1,0 +1,11 @@
+{
+  "name": "textalive-desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "electron electron/main.mjs"
+  },
+  "devDependencies": {
+    "electron": "^44.5.1"
+  }
+}

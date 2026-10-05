@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -270,7 +270,7 @@ describe("素材バージョンとライブ", () => {
     const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
 
     const item = { id: "item-1", songId: song.id, lyricVersionId: null, motionVersionId: motion.id };
-    const saved = await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item] });
+    const saved = await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item], settings: live.settings });
     expect(saved.status).toBe(200);
 
     await uploadMotion(ctx, song.id, motionPath);
@@ -286,7 +286,7 @@ describe("素材バージョンとライブ", () => {
     const song = await ctx.createProject("曲");
     const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
     const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
-    const put = (setlist: unknown[]) => ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist });
+    const put = (setlist: unknown[]) => ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist, settings: live.settings });
     const item = (id: string, extra = {}) => ({ id, songId: song.id, lyricVersionId: null, motionVersionId: null, ...extra });
     const missing = "00000000-0000-4000-8000-000000000000";
 
@@ -297,6 +297,52 @@ describe("素材バージョンとライブ", () => {
     // モーション映像のバージョンはリリック映像には選べない
     expect((await put([item("a", { lyricVersionId: motion.id })])).status).toBe(422);
     expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(2);
+  });
+
+  test("切り替え設定は範囲を検査して保存し、画像のファイル名はクライアントから変えられない", async () => {
+    const ctx = setup();
+    const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+    expect(live.settings.transition).toEqual({ mode: "fadeOutIn", fadeOutSec: 1, fadeInSec: 1 });
+    const put = (settings: unknown) => ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [], settings });
+
+    const changed = { ...live.settings, transition: { mode: "crossfade", fadeOutSec: 1, fadeInSec: 2.5 }, endFadeSec: 3 };
+    expect((await put(changed)).status).toBe(200);
+    expect((await put({ ...changed, transition: { ...changed.transition, mode: "wipe" } })).status).toBe(422);
+    expect((await put({ ...changed, endFadeSec: -1 })).status).toBe(422);
+    expect((await put({ ...changed, endFadeSec: 11 })).status).toBe(422);
+
+    const forged = await put({ ...changed, images: { ...live.settings.images, endLyric: "../../x" } });
+    expect(((await forged.json()) as any).settings.images.endLyric).toBeNull();
+  });
+
+  test("開始前・終了後の画像はスロットごとに 1 枚で、置き換えると古いファイルが消える", async () => {
+    const ctx = setup();
+    const live = (await (await ctx.json("POST", "/api/lives", { name: "ライブ" })).json()) as any;
+    const put = (slot: string, name: string, body: Uint8Array | string = "img") =>
+      ctx.app.request(`/api/lives/${live.id}/images/${slot}?name=${name}`, { method: "PUT", body });
+
+    const first = (await (await put("endLyric", "a.png", "first")).json()) as any;
+    expect(first.settings.images.endLyric).toMatch(/^endLyric-.+\.png$/);
+    const res = await ctx.app.request(`/api/lives/${live.id}/images/endLyric`);
+    expect(await res.text()).toBe("first");
+    expect(res.headers.get("content-type")).toBe("image/png");
+
+    const second = (await (await put("endLyric", "b.jpg", "second")).json()) as any;
+    const dir = path.join(ctx.workspace, "lives", live.id, "images");
+    expect(readdirSync(dir)).toEqual([second.settings.images.endLyric]);
+    expect(second.settings.images.endLyric).toMatch(/\.jpg$/);
+    // 保存したライブの設定が画像の登録を消さない
+    const saved = (await (await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [], settings: first.settings })).json()) as any;
+    expect(saved.settings.images.endLyric).toBe(second.settings.images.endLyric);
+
+    expect((await put("endLyric", "c.gif")).status).toBe(422);
+    expect((await put("nowhere", "c.png")).status).toBe(404);
+    expect((await put("endMotion", "c.png", "")).status).toBe(422);
+
+    const removed = (await (await ctx.app.request(`/api/lives/${live.id}/images/endLyric`, { method: "DELETE" })).json()) as any;
+    expect(removed.settings.images.endLyric).toBeNull();
+    expect(readdirSync(dir)).toEqual([]);
+    expect((await ctx.app.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(404);
   });
 
   test("UUID 形式でないライブ id は 404", async () => {

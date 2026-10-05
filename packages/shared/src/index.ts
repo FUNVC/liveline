@@ -82,10 +82,40 @@ export type SetlistItem = {
   motionVersionId: string | null;
 };
 
+// 曲間の映像の切り替え方式。音声は方式によらず、通常の音量で最後まで再生して次曲へつなぐ
+export type TransitionMode = "cut" | "fadeOutIn" | "crossfade";
+
+// 開始前・終了後の画像。リリック 2 画面は共通、モーション画面は別の画像
+export const LIVE_IMAGE_SLOTS = ["standbyLyric", "standbyMotion", "endLyric", "endMotion"] as const;
+export type LiveImageSlot = (typeof LIVE_IMAGE_SLOTS)[number];
+
+export type LiveSettings = {
+  transition: {
+    mode: TransitionMode;
+    // fadeOutIn で前曲の末尾を暗くする時間
+    fadeOutSec: number;
+    // fadeOutIn で次曲の冒頭を明るくする時間。crossfade の溶け込む時間にも使う
+    fadeInSec: number;
+  };
+  // 最終曲の終了後、黒から終了画像へフェードインする時間
+  endFadeSec: number;
+  // lives/<id>/images/ にある画像のファイル名。未指定は null。画像の登録は専用の API で行う
+  images: Record<LiveImageSlot, string | null>;
+};
+
+export const MAX_FADE_SEC = 10;
+
+export const DEFAULT_LIVE_SETTINGS: LiveSettings = {
+  transition: { mode: "fadeOutIn", fadeOutSec: 1, fadeInSec: 1 },
+  endFadeSec: 1,
+  images: { standbyLyric: null, standbyMotion: null, endLyric: null, endMotion: null },
+};
+
 export type Live = {
   id: string;
   name: string;
   setlist: SetlistItem[];
+  settings: LiveSettings;
 };
 
 export type LiveSummary = { id: string; name: string };

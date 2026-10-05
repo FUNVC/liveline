@@ -1,5 +1,5 @@
-import { ActionIcon, Anchor, Button, FileButton, Group, NativeSelect, Stack, Table, Text } from "@mantine/core";
-import { IconTrash, IconUpload } from "@tabler/icons-react";
+import { ActionIcon, Anchor, FileButton, Group, NativeSelect, Stack, Table, Text } from "@mantine/core";
+import { IconUpload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import type { AssetVersion, Live, LyricVersion, MotionVersion, ProjectSummary, SetlistItem } from "@textalive/shared";
 import { api, type Project } from "../shared/api";
@@ -29,14 +29,16 @@ const isMotion = (v: AssetVersion): v is MotionVersion => v.kind === "motion";
 export function VersionsPanel({
   live,
   songs: songList,
-  onChange,
+  locked,
+  onSave,
 }: {
   live: Live | null;
   songs: ProjectSummary[];
-  onChange: (live: Live) => void;
+  // 本番再生中は使用バージョンを変えられない
+  locked: boolean;
+  onSave: (patch: Partial<Live>) => void;
 }) {
   const [songs, setSongs] = useState<ReadonlyMap<string, Song>>(new Map());
-  const [adding, setAdding] = useState<string | null>(null);
 
   const songIds = [...new Set(live?.setlist.map((item) => item.songId))];
   const missing = songIds.filter((id) => !songs.has(id));
@@ -50,21 +52,8 @@ export function VersionsPanel({
 
   if (!live) return <Text c="dimmed">ライブを選ぶか、新規に作成してください。</Text>;
 
-  const save = (patch: Partial<Live>) =>
-    api
-      .saveLive({ ...live, ...patch })
-      .then(onChange)
-      .catch(notifyError);
-
   const updateItem = (id: string, patch: Partial<SetlistItem>) =>
-    save({ setlist: live.setlist.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
-
-  const addSong = () => {
-    if (!adding) return;
-    save({
-      setlist: [...live.setlist, { id: crypto.randomUUID(), songId: adding, lyricVersionId: null, motionVersionId: null }],
-    });
-  };
+    onSave({ setlist: live.setlist.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
 
   const registerMotion = async (item: SetlistItem, file: File | null) => {
     if (!file) return;
@@ -83,7 +72,8 @@ export function VersionsPanel({
     <Stack gap="md">
       <Text size="sm" c="dimmed">
         ライブで使う素材のバージョンを、曲ごとに選びます。新しいバージョンを登録しても、選んだバージョンは自動では変わりません。
-        リリック映像のバージョンは、「映像」タブの書き出しで登録されます。
+        リリック映像のバージョンは、「映像」タブの書き出しで登録されます。曲の追加・並べ替えは「セットリスト」で行います。
+        {locked ? " 本番再生中は選び直せません。一時停止してから変更してください。" : " 変更すると、一時停止中の再生は待機に戻ります。"}
       </Text>
       <Table verticalSpacing="sm">
         <Table.Thead>
@@ -91,7 +81,6 @@ export function VersionsPanel({
             <Table.Th w="20%">曲</Table.Th>
             <Table.Th>リリック映像</Table.Th>
             <Table.Th>モーション映像</Table.Th>
-            <Table.Th w={48} />
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -116,6 +105,7 @@ export function VersionsPanel({
                 </Table.Td>
                 <Table.Td>
                   <VersionSelect
+                    disabled={locked}
                     versions={lyrics}
                     selected={item.lyricVersionId}
                     onSelect={(id) => updateItem(item.id, { lyricVersionId: id })}
@@ -131,6 +121,7 @@ export function VersionsPanel({
                   <Group gap="xs" align="flex-start" wrap="nowrap">
                     <div style={{ flex: 1 }}>
                       <VersionSelect
+                        disabled={locked}
                         versions={motions}
                         selected={item.motionVersionId}
                         onSelect={(id) => updateItem(item.id, { motionVersionId: id })}
@@ -151,44 +142,23 @@ export function VersionsPanel({
                     </FileButton>
                   </Group>
                 </Table.Td>
-                <Table.Td>
-                  <ActionIcon
-                    variant="subtle"
-                    color="red"
-                    title="セットリストから外す"
-                    onClick={() => save({ setlist: live.setlist.filter((i) => i.id !== item.id) })}
-                  >
-                    <IconTrash size={16} />
-                  </ActionIcon>
-                </Table.Td>
               </Table.Tr>
             );
           })}
         </Table.Tbody>
       </Table>
-      <Group align="flex-end">
-        <NativeSelect
-          size="xs"
-          w={280}
-          label="曲を追加（同じ曲を複数回入れられます）"
-          value={adding ?? ""}
-          data={[{ value: "", label: "曲を選ぶ" }, ...songList.map((s) => ({ value: s.id, label: s.name }))]}
-          onChange={(e) => setAdding(e.currentTarget.value || null)}
-        />
-        <Button size="xs" variant="light" disabled={!adding} onClick={addSong}>
-          追加
-        </Button>
-      </Group>
     </Stack>
   );
 }
 
 function VersionSelect({
+  disabled,
   versions,
   selected,
   onSelect,
   videoUrl,
 }: {
+  disabled: boolean;
   versions: AssetVersion[];
   selected: string | null;
   onSelect: (id: string | null) => void;
@@ -199,6 +169,7 @@ function VersionSelect({
     <>
       <NativeSelect
         size="xs"
+        disabled={disabled}
         value={selected ?? ""}
         data={[
           { value: "", label: versions.length === 0 ? "バージョンがありません" : "未選択" },

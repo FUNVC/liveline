@@ -3,8 +3,12 @@ import { useEffect, useState } from "react";
 import type { Live, LiveSummary, ProjectSummary } from "@textalive/shared";
 import { api, type Project } from "./shared/api";
 import { Editor } from "./editor/Editor";
+import { runningCheckCount } from "./editor/useCheckJob";
+import { engine, useEngine } from "./playback/engine";
+import { PlaybackPanel } from "./playback/PlaybackPanel";
+import { SetlistPanel } from "./setlist/SetlistPanel";
 import { notifyError } from "./shared/notify";
-import { useRunningExports } from "./video/exportJobs";
+import { runningExportCount, useRunningExports } from "./video/exportJobs";
 import { VersionsPanel } from "./versions/VersionsPanel";
 
 export function App() {
@@ -13,11 +17,30 @@ export function App() {
   const [lives, setLives] = useState<LiveSummary[]>([]);
   const [live, setLive] = useState<Live | null>(null);
   const exporting = useRunningExports();
+  // 本番再生中は、ライブの選び直し・曲順・素材バージョンを変えない
+  const playing = useEngine().session.status === "playing";
 
   useEffect(() => {
     api.listProjects().then(setProjects).catch(notifyError);
     api.listLives().then(setLives).catch(notifyError);
+    engine.setBusyReason(() => {
+      if (runningExportCount() > 0) return "動画を書き出し中です。完了または取り消してから始めてください";
+      if (runningCheckCount() > 0) return "歌声の確認（AI 解析）が動いています。完了または取り消してから始めてください";
+      return null;
+    });
   }, []);
+
+  useEffect(() => {
+    void engine.setLive(live);
+  }, [live]);
+
+  const saveLive = (patch: Partial<Live>) => {
+    if (!live) return;
+    api
+      .saveLive({ ...live, ...patch })
+      .then(setLive)
+      .catch(notifyError);
+  };
 
   const create = async () => {
     const name = window.prompt("プロジェクト名");
@@ -68,12 +91,13 @@ export function App() {
         <Select
           size="xs"
           w={200}
+          disabled={playing}
           placeholder="ライブを開く"
           data={lives.map((l) => ({ value: l.id, label: l.name }))}
           value={live?.id ?? null}
           onChange={async (id) => id && setLive(await api.getLive(id))}
         />
-        <Button size="xs" variant="light" onClick={createLive}>
+        <Button size="xs" variant="light" disabled={playing} onClick={createLive}>
           新規ライブ
         </Button>
         {project && (
@@ -100,9 +124,14 @@ export function App() {
       </Group>
       <Tabs defaultValue="production" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <Tabs.List px="md">
+          <Tabs.Tab value="setlist">セットリスト</Tabs.Tab>
           <Tabs.Tab value="production">歌詞・制作</Tabs.Tab>
           <Tabs.Tab value="versions">素材・バージョン</Tabs.Tab>
+          <Tabs.Tab value="playback">通し確認・本番再生</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <SetlistPanel live={live} songs={projects} locked={playing} onSave={saveLive} onChange={setLive} />
+        </Tabs.Panel>
         {/* 制作側は切り替えても状態（元に戻す履歴・再生位置）を保つ。素材側は開くたびに最新の台帳を読む */}
         <Tabs.Panel value="production" keepMounted style={{ flex: 1, minHeight: 0 }}>
           {project?.audio ? (
@@ -114,7 +143,11 @@ export function App() {
           )}
         </Tabs.Panel>
         <Tabs.Panel value="versions" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <VersionsPanel live={live} songs={projects} onChange={setLive} />
+          <VersionsPanel live={live} songs={projects} locked={playing} onSave={saveLive} />
+        </Tabs.Panel>
+        {/* 再生はタブの表示から独立して動く（engine はモジュールで 1 つ）。ここは操作と状態の表示だけ */}
+        <Tabs.Panel value="playback" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <PlaybackPanel />
         </Tabs.Panel>
       </Tabs>
     </div>

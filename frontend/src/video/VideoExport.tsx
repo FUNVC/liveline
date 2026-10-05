@@ -2,12 +2,14 @@ import { Anchor, Button, Checkbox, Progress, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import type { Project } from "../shared/api";
 import type { VideoSettings } from "../shared/presets";
+import { useEngine } from "../playback/engine";
 import { cancelExport, startExport, useExportJob } from "./exportJobs";
 import type { Scene } from "./scene";
 
 export function VideoExport({ project, scene, settings }: { project: Project; scene: Scene; settings: VideoSettings }) {
   const [confirmed, setConfirmed] = useState(false);
   const job = useExportJob(project.id);
+  const playing = useEngine().session.status === "playing";
   const running = job?.running ?? false;
   const progress = job?.progress;
 
@@ -24,7 +26,7 @@ export function VideoExport({ project, scene, settings }: { project: Project; sc
           取り消す
         </Button>
       ) : (
-        <Button size="xs" disabled={!confirmed} onClick={() => startExport(project, scene, settings)}>
+        <Button size="xs" disabled={!confirmed || playing} onClick={() => startExport(project, scene, settings)}>
           MP4 を書き出す
         </Button>
       )}
@@ -52,6 +54,7 @@ export function VideoExport({ project, scene, settings }: { project: Project; sc
       <Text size="xs" c="dimmed">
         完成した動画は、この曲の新しいリリック映像バージョンとして登録されます。ライブで使うバージョンは「素材・バージョン」で選びます。
         失敗や取り消しのあと、同じ設定でもう一度押すと続きから再開します。書き出し中に別のタブや曲へ移っても止まりません。
+        本番再生中は書き出せません。
       </Text>
     </Stack>
   );

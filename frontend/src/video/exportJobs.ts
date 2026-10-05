@@ -53,6 +53,8 @@ export function cancelExport(projectId: string) {
   jobs.get(projectId)?.controller.abort();
 }
 
+export const runningExportCount = () => [...jobs.values()].filter((job) => job.running).length;
+
 export function useExportJob(projectId: string): ExportJob | undefined {
   return useSyncExternalStore(subscribe, () => jobs.get(projectId));
 }

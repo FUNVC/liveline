@@ -1,0 +1,322 @@
+// 再生の中枢。画面（タブ）の表示・非表示から独立して動くよう、モジュールに 1 つだけ持つ。
+// 再生の状態（Session）、音声出力、映像出力ウィンドウへの配信、出力の障害の把握をつなぐ。
+
+import { notifications } from "@mantine/notifications";
+import { DEFAULT_LIVE_SETTINGS, LIVE_IMAGE_SLOTS, type Live } from "@textalive/shared";
+import { useSyncExternalStore } from "react";
+import { api } from "../shared/api";
+import { notifyError } from "../shared/notify";
+import { createAudioPlayer } from "./audioDriver";
+import type { Anchor } from "./clock";
+import { loadOutputSettings, saveOutputSettings, type OutputSettings } from "./outputSettings";
+import { planFromLive, type Problem, type SongSource } from "./plan";
+import { probeProblems } from "./preflight";
+import {
+  buildOutputState,
+  CHANNEL_NAME,
+  nowEpochMs,
+  OUTPUT_ROLES,
+  ROLE_LABELS,
+  type Message,
+  type OutputRole,
+  type OutputState,
+} from "./protocol";
+import { Session, type SessionState } from "./session";
+import { SYNC_BEATS } from "./syncTest";
+import { buildPlan, type Mode, type Plan } from "./timeline";
+
+export type OutputStatus = { connected: boolean; error: string | null };
+
+export type EngineSnapshot = {
+  live: Live | null;
+  plan: Plan;
+  session: SessionState;
+  // 直近の事前チェックの結果。まだ行っていなければ null
+  preflight: { problems: Problem[] } | null;
+  checking: boolean;
+  outputs: Record<OutputRole, OutputStatus>;
+  settings: OutputSettings;
+  syncTesting: boolean;
+};
+
+const TICK_MS = 100;
+// 同期確認用のテストの長さ（開始の余裕を含む）
+const SYNC_TEST_MS = (SYNC_BEATS + 2) * 1000;
+
+const warn = (title: string, message: string) => notifications.show({ color: "red", title, message, autoClose: false });
+
+class PlaybackEngine {
+  private channel = new BroadcastChannel(CHANNEL_NAME);
+  private audio = createAudioPlayer(
+    () => this.session.plan,
+    (reason) => this.fatal(reason),
+  );
+  private session = new Session(
+    {
+      now: nowEpochMs,
+      audio: this.audio,
+      onChange: (session) => {
+        this.update({ session });
+        this.publish();
+      },
+    },
+    buildPlan([]),
+  );
+  private listeners = new Set<() => void>();
+  private snapshot: EngineSnapshot;
+  private lastState: OutputState | null = null;
+  private syncAnchor: Anchor | null = null;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private loadSeq = 0;
+  // 選ばれた素材の不足（読み込めるかは事前チェックで確かめる）
+  private selectionProblems: Problem[] = [];
+  // 書き出し・AI 解析など、再生を始める前に終えておく処理が動いているときの理由
+  private busyReason: () => string | null = () => null;
+
+  constructor() {
+    const settings = loadOutputSettings();
+    this.snapshot = {
+      live: null,
+      plan: this.session.plan,
+      session: this.session.state,
+      preflight: null,
+      checking: false,
+      outputs: { lyricA: DISCONNECTED, lyricB: DISCONNECTED, motion: DISCONNECTED },
+      settings,
+      syncTesting: false,
+    };
+    void this.audio.setDevice(settings.audioDeviceId);
+    this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
+    setInterval(() => this.session.tick(), TICK_MS);
+    window.desktop?.onOutputEvent(({ role, type }) => {
+      if (type === "reconnected") {
+        notifications.show({ color: "green", message: `${ROLE_LABELS[role]}の画面が再接続され、出力を復帰しました` });
+        return;
+      }
+      this.setOutput(role, { connected: false });
+      warn(
+        `${ROLE_LABELS[role]}の出力が止まりました`,
+        type === "disconnected" ? "ディスプレイの接続が切れました。再接続すると自動で復帰します。ほかの出力と再生は続いています" : "出力ウィンドウが閉じられました。「この出力を再試行」で開き直せます。ほかの出力と再生は続いています",
+      );
+    });
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  /** 再生を始める前に終えておく処理（書き出し・AI 解析）が動いていれば、その理由を返す関数を渡す */
+  setBusyReason(read: () => string | null) {
+    this.busyReason = read;
+  }
+
+  position(): number {
+    return this.session.position();
+  }
+
+  private update(patch: Partial<EngineSnapshot>) {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  private setOutput(role: OutputRole, patch: Partial<OutputStatus>) {
+    const { outputs } = this.snapshot;
+    this.update({ outputs: { ...outputs, [role]: { ...outputs[role], ...patch } } });
+  }
+
+  private publish() {
+    const { live, plan, session, settings } = this.snapshot;
+    const liveSettings = live?.settings ?? DEFAULT_LIVE_SETTINGS;
+    const images = Object.fromEntries(
+      LIVE_IMAGE_SLOTS.map((slot) => {
+        const file = liveSettings.images[slot];
+        return [slot, live && file ? api.liveImageUrl(live.id, slot, file) : null];
+      }),
+    ) as OutputState["images"];
+    this.lastState = buildOutputState(session, plan, liveSettings, images, settings.offsetsMs, this.syncAnchor);
+    this.channel.postMessage(this.lastState);
+  }
+
+  private onMessage(msg: Message) {
+    if (msg.type === "hello") {
+      if (!this.lastState) this.publish();
+      else this.channel.postMessage(this.lastState);
+      if (msg.role in this.snapshot.outputs) this.setOutput(msg.role as OutputRole, { connected: true, error: null });
+    } else if (msg.type === "error" && msg.role in this.snapshot.outputs) {
+      const role = msg.role as OutputRole;
+      const song = this.snapshot.plan.songs[msg.songIndex];
+      const reason = `${song?.name ?? "曲"}の${msg.asset === "lyric" ? "リリック映像" : "モーション映像"}: ${msg.reason}`;
+      this.setOutput(role, { error: reason });
+      warn(`${ROLE_LABELS[role]}の出力でエラー`, `${reason}。ほかの出力と再生は続いています`);
+    }
+  }
+
+  private fatal(reason: string) {
+    if (this.session.state.status !== "playing") return;
+    this.session.fail(reason);
+    warn("再生を止めました", `${reason}。原因を解消してから、再開してください`);
+  }
+
+  // --- ライブと素材 ---
+
+  async setLive(live: Live | null) {
+    this.update({ live, preflight: null });
+    await this.refresh();
+  }
+
+  // 台帳を読み直して再生計画を作る。曲順・素材が変わっていれば、再生は待機に戻る
+  private async refresh() {
+    const seq = ++this.loadSeq;
+    const { live } = this.snapshot;
+    const sources = new Map<string, SongSource>();
+    if (live) {
+      await Promise.all(
+        [...new Set(live.setlist.map((item) => item.songId))].map(async (songId) => {
+          try {
+            const [project, versions] = await Promise.all([api.getProject(songId), api.listVersions(songId)]);
+            sources.set(songId, { name: project.name, audio: project.audio, versions });
+          } catch {
+            // 読み込めない曲は、事前チェックで不足として出る
+          }
+        }),
+      );
+    }
+    if (seq !== this.loadSeq) return;
+    const { plan, problems } = live ? planFromLive(live, sources) : { plan: buildPlan([]), problems: [] };
+    this.selectionProblems = problems;
+    this.session.setPlan(plan);
+    this.update({ plan });
+    this.publish();
+  }
+
+  // scope が null ならセットリスト全体、そうでなければその項目だけを確かめる
+  private async runPreflight(scope: ReadonlySet<string> | null): Promise<Problem[]> {
+    this.update({ checking: true });
+    try {
+      await this.refresh();
+      const { plan } = this.snapshot;
+      const ids = scope ?? new Set(plan.songs.map((song) => song.itemId));
+      const selection = this.selectionProblems.filter((p) => !scope || scope.has(p.itemId));
+      const problems = [...selection, ...(await probeProblems(plan, ids))];
+      this.update({ preflight: { problems } });
+      return problems;
+    } finally {
+      this.update({ checking: false });
+    }
+  }
+
+  checkAll() {
+    return this.runPreflight(null);
+  }
+
+  // --- 再生の操作 ---
+
+  /** 事前チェックで不足がなければ、itemId の曲の先頭から再生する。通しは、その曲以降を順に再生する */
+  async start(mode: Mode, itemId: string) {
+    const busy = this.busyReason();
+    if (busy) {
+      warn("再生を始められません", busy);
+      return;
+    }
+    this.endSyncTest();
+    const problems = await this.runPreflight(mode === "rehearsal" ? new Set([itemId]) : null);
+    if (problems.length > 0) {
+      warn("再生を始められません", "必須の素材に不足があります。内容は「事前チェック」に表示しています");
+      return;
+    }
+    const index = this.snapshot.plan.songs.findIndex((song) => song.itemId === itemId);
+    if (index < 0) return;
+    await this.session.start(mode, index).catch(notifyError);
+  }
+
+  pause() {
+    this.session.pause();
+  }
+
+  resume() {
+    return this.session.resume().catch((e) => warn("再開できません", e instanceof Error ? e.message : String(e)));
+  }
+
+  stop() {
+    this.session.stop();
+  }
+
+  seek(posSec: number) {
+    return this.session.seek(posSec).catch(notifyError);
+  }
+
+  // --- 出力 ---
+
+  setOutputSettings(settings: OutputSettings) {
+    saveOutputSettings(settings);
+    if (settings.audioDeviceId !== this.snapshot.settings.audioDeviceId) {
+      this.audio.setDevice(settings.audioDeviceId).catch(notifyError);
+    }
+    this.update({ settings });
+    this.publish();
+  }
+
+  async openOutputs() {
+    const desktop = window.desktop;
+    if (!desktop) {
+      warn("出力ウィンドウを開けません", "別画面への出力は、デスクトップアプリ（Electron）でだけ使えます");
+      return;
+    }
+    for (const role of OUTPUT_ROLES) {
+      const displayId = this.snapshot.settings.displayIds[role];
+      if (displayId) await desktop.openOutput(role, displayId).catch(notifyError);
+    }
+  }
+
+  async closeOutputs() {
+    await window.desktop?.closeOutputs();
+    this.update({ outputs: { lyricA: DISCONNECTED, lyricB: DISCONNECTED, motion: DISCONNECTED } });
+  }
+
+  /** 1 つの出力だけをやり直す。音声・ほかの出力・基準時計は止めない */
+  retryOutput(role: OutputRole) {
+    const { outputs, settings } = this.snapshot;
+    this.setOutput(role, { error: null });
+    const displayId = settings.displayIds[role];
+    if (!outputs[role].connected && displayId) {
+      window.desktop?.openOutput(role, displayId).catch(notifyError);
+    } else {
+      this.channel.postMessage({ type: "retry", role } satisfies Message);
+    }
+  }
+
+  // --- 同期確認 ---
+
+  async startSyncTest() {
+    if (this.session.state.status !== "standby") return;
+    this.endSyncTest();
+    try {
+      this.syncAnchor = await this.audio.startSyncTest();
+    } catch (e) {
+      notifyError(e);
+      return;
+    }
+    this.update({ syncTesting: true });
+    this.publish();
+    this.syncTimer = setTimeout(() => this.endSyncTest(), SYNC_TEST_MS);
+  }
+
+  endSyncTest() {
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+    if (!this.syncAnchor) return;
+    this.syncAnchor = null;
+    this.audio.stop();
+    this.update({ syncTesting: false });
+    this.publish();
+  }
+}
+
+const DISCONNECTED: OutputStatus = { connected: false, error: null };
+
+export const engine = new PlaybackEngine();
+
+export const useEngine = () => useSyncExternalStore(engine.subscribe, engine.getSnapshot);

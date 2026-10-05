@@ -1,0 +1,104 @@
+// フロントエンドを開くデスクトップアプリ。画面（ディスプレイ）の一覧と、映像出力ウィンドウの配置・再接続を担当する。
+// 出力ウィンドウの中身（再生）は、フロントエンドの output.html が行う。
+
+import { app, BrowserWindow, ipcMain, screen } from "electron";
+import path from "node:path";
+
+const APP_URL = process.env.APP_URL ?? "http://localhost:8000";
+const ROLES = ["lyricA", "lyricB", "motion"];
+
+// 出力ウィンドウ。role → { win, displayId, intentional }
+// intentional は、こちらから閉じたとき（操作画面へ「閉じられた」と知らせない）
+const outputs = new Map();
+// 出力しているはずの割り当て。ディスプレイが外れて窓を閉じても残し、同じディスプレイが戻ったら開き直す
+const wanted = new Map();
+let control = null;
+
+const notify = (event) => control?.webContents.send("desktop:output-event", event);
+
+const findDisplay = (id) => screen.getAllDisplays().find((d) => String(d.id) === id);
+
+function closeOutput(role) {
+  const entry = outputs.get(role);
+  if (!entry) return;
+  entry.intentional = true;
+  entry.win.close();
+  outputs.delete(role);
+}
+
+function openOutput(role, displayId) {
+  if (!ROLES.includes(role)) throw new Error(`出力 ${role} は存在しません`);
+  const display = findDisplay(displayId);
+  if (!display) throw new Error(`ディスプレイ ${displayId} が見つかりません`);
+  closeOutput(role);
+  wanted.set(role, displayId);
+  const win = new BrowserWindow({
+    ...display.bounds,
+    frame: false,
+    backgroundColor: "#000",
+    // 隠れたウィンドウの描画が間引かれると、映像の同期が崩れる
+    webPreferences: { backgroundThrottling: false },
+  });
+  const entry = { win, displayId, intentional: false };
+  outputs.set(role, entry);
+  win.on("closed", () => {
+    if (outputs.get(role) !== entry) return;
+    outputs.delete(role);
+    if (!entry.intentional) {
+      // 利用者が閉じた窓は、ディスプレイが戻っても開き直さない
+      wanted.delete(role);
+      notify({ role, type: "closed" });
+    }
+  });
+  void win.loadURL(`${APP_URL}/output.html?role=${role}`);
+}
+
+ipcMain.handle("desktop:list-displays", () =>
+  screen.getAllDisplays().map((d) => ({
+    id: String(d.id),
+    label: d.label || "ディスプレイ",
+    width: d.size.width,
+    height: d.size.height,
+    refreshRate: d.displayFrequency,
+    isPrimary: d.id === screen.getPrimaryDisplay().id,
+  })),
+);
+
+ipcMain.handle("desktop:open-output", (_e, role, displayId) => openOutput(role, displayId));
+
+ipcMain.handle("desktop:close-outputs", () => {
+  wanted.clear();
+  for (const role of [...outputs.keys()]) closeOutput(role);
+});
+
+app.whenReady().then(() => {
+  control = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    webPreferences: {
+      preload: path.join(import.meta.dirname, "preload.cjs"),
+      backgroundThrottling: false,
+      // 再生の開始は操作の直後とは限らない（先読み・再開のあとに音声を鳴らす）
+      autoplayPolicy: "no-user-gesture-required",
+    },
+  });
+  void control.loadURL(APP_URL);
+
+  screen.on("display-removed", (_e, display) => {
+    for (const [role, displayId] of wanted) {
+      if (displayId !== String(display.id)) continue;
+      closeOutput(role);
+      notify({ role, type: "disconnected" });
+    }
+  });
+
+  screen.on("display-added", (_e, display) => {
+    for (const [role, displayId] of wanted) {
+      if (displayId !== String(display.id) || outputs.has(role)) continue;
+      openOutput(role, displayId);
+      notify({ role, type: "reconnected" });
+    }
+  });
+});
+
+app.on("window-all-closed", () => app.quit());

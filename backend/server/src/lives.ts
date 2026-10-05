@@ -1,10 +1,26 @@
 // ライブ（セットリストと、曲ごとに使う素材バージョンの選択）
 
 import { randomUUID } from "node:crypto";
-import type { AssetVersion, Live, SetlistItem } from "@textalive/shared";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  DEFAULT_LIVE_SETTINGS,
+  LIVE_IMAGE_SLOTS,
+  MAX_FADE_SEC,
+  type AssetVersion,
+  type Live,
+  type LiveImageSlot,
+  type LiveSettings,
+  type SetlistItem,
+  type TransitionMode,
+} from "@textalive/shared";
 import { Hono } from "hono";
 import { HttpError } from "./errors.ts";
+import { serveFile } from "./files.ts";
 import type { Storage } from "./storage.ts";
+
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+const TRANSITION_MODES: TransitionMode[] = ["cut", "fadeOutIn", "crossfade"];
 
 const isId = (v: unknown): v is string => typeof v === "string" && v !== "";
 
@@ -39,6 +55,39 @@ async function parseSetlist(storage: Storage, value: unknown): Promise<SetlistIt
   return items;
 }
 
+const fadeSec = (v: unknown, label: string) => {
+  if (typeof v !== "number" || !(v >= 0 && v <= MAX_FADE_SEC)) throw new HttpError(422, `${label}は 0〜${MAX_FADE_SEC} 秒で指定してください`);
+  return v;
+};
+
+// 画像のファイル名はサーバーが管理する値なので、クライアントから受け取らず current のものを使う
+function parseSettings(value: unknown, current: LiveSettings): LiveSettings {
+  const { transition, endFadeSec } = (value ?? {}) as Partial<LiveSettings>;
+  if (!transition || !TRANSITION_MODES.includes(transition.mode)) throw new HttpError(422, "settings.transition.mode が必要です");
+  return {
+    transition: {
+      mode: transition.mode,
+      fadeOutSec: fadeSec(transition.fadeOutSec, "フェードアウト時間"),
+      fadeInSec: fadeSec(transition.fadeInSec, "フェードイン時間"),
+    },
+    endFadeSec: fadeSec(endFadeSec, "終了画像のフェード時間"),
+    images: current.images,
+  };
+}
+
+function imageSlot(value: string): LiveImageSlot {
+  if (!(LIVE_IMAGE_SLOTS as readonly string[]).includes(value)) throw new HttpError(404);
+  return value as LiveImageSlot;
+}
+
+// スロットの画像のうち keep 以外を消す（拡張子が変わった置き換えで、古いファイルを残さない）
+async function removeSlotFiles(dir: string, slot: LiveImageSlot, keep: string | null) {
+  const names = await readdir(dir).catch(() => []);
+  await Promise.all(
+    names.filter((n) => n.startsWith(`${slot}-`) && n !== keep).map((n) => rm(path.join(dir, n), { force: true })),
+  );
+}
+
 export function livesRoutes(storage: Storage) {
   const app = new Hono();
 
@@ -47,7 +96,7 @@ export function livesRoutes(storage: Storage) {
   app.post("/api/lives", async (c) => {
     const body = await c.req.json().catch(() => null);
     if (!isId(body?.name)) throw new HttpError(422, "name が必要です");
-    const live: Live = { id: randomUUID(), name: body.name, setlist: [] };
+    const live: Live = { id: randomUUID(), name: body.name, setlist: [], settings: DEFAULT_LIVE_SETTINGS };
     await storage.writeLive(live);
     return c.json(live);
   });
@@ -55,12 +104,56 @@ export function livesRoutes(storage: Storage) {
   app.get("/api/lives/:id", async (c) => c.json(await storage.readLive(c.req.param("id"))));
 
   app.put("/api/lives/:id", async (c) => {
-    const { id } = await storage.readLive(c.req.param("id"));
+    const id = c.req.param("id");
+    await storage.readLive(id);
     const body = await c.req.json().catch(() => null);
     if (!isId(body?.name)) throw new HttpError(422, "name が必要です");
-    const live: Live = { id, name: body.name, setlist: await parseSetlist(storage, body.setlist) };
-    await storage.writeLive(live);
-    return c.json(live);
+    const setlist = await parseSetlist(storage, body.setlist);
+    return c.json(
+      await storage.updateLive(id, (live) => ({
+        id,
+        name: body.name,
+        setlist,
+        settings: parseSettings(body.settings, live.settings),
+      })),
+    );
+  });
+
+  // 画像は本体をそのまま受け取る。スロットごとに 1 枚で、置き換えると古いファイルは消える
+  app.put("/api/lives/:id/images/:slot", async (c) => {
+    const id = c.req.param("id");
+    const slot = imageSlot(c.req.param("slot"));
+    await storage.readLive(id);
+    const ext = path.extname(c.req.query("name") ?? "").toLowerCase();
+    if (!IMAGE_EXTENSIONS.includes(ext)) throw new HttpError(422, `対応する形式は ${IMAGE_EXTENSIONS.join(" ")} です`);
+    const bytes = Buffer.from(await c.req.arrayBuffer());
+    if (bytes.length === 0) throw new HttpError(422, "画像が必要です");
+    const dir = storage.liveImagesDir(id);
+    await mkdir(dir, { recursive: true });
+    // 置き換えるたびに名前が変わるので、画面側は URL が違えば新しい画像だと分かる
+    const file = `${slot}-${randomUUID()}${ext}`;
+    await writeFile(path.join(dir, file), bytes);
+    return c.json(await storage.updateLive(id, async (live) => {
+      await removeSlotFiles(dir, slot, file);
+      return { ...live, settings: { ...live.settings, images: { ...live.settings.images, [slot]: file } } };
+    }));
+  });
+
+  app.delete("/api/lives/:id/images/:slot", async (c) => {
+    const id = c.req.param("id");
+    const slot = imageSlot(c.req.param("slot"));
+    await storage.readLive(id);
+    return c.json(await storage.updateLive(id, async (live) => {
+      await removeSlotFiles(storage.liveImagesDir(id), slot, null);
+      return { ...live, settings: { ...live.settings, images: { ...live.settings.images, [slot]: null } } };
+    }));
+  });
+
+  app.get("/api/lives/:id/images/:slot", async (c) => {
+    const id = c.req.param("id");
+    const file = (await storage.readLive(id)).settings.images[imageSlot(c.req.param("slot"))];
+    if (!file) throw new HttpError(404);
+    return serveFile(c.req.raw, path.join(storage.liveImagesDir(id), file));
   });
 
   return app;
