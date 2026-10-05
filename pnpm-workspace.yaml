@@ -3,4 +3,7 @@ packages:
   - backend/server
   - packages/shared
   - playback-lab
+  - dmx-lab
   - desktop
+allowBuilds:
+  '@serialport/bindings-cpp': true

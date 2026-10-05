@@ -1,0 +1,11 @@
+{
+  "name": "textalive-dmx-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "serialport": "^13.0.0"
+  }
+}

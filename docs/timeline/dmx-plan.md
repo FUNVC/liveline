@@ -175,5 +175,6 @@ Cで確認すること:
 
 ## 参考資料
 
+- [LEDパーライトのマニュアル（DMX部分の転記）](dmx-fixture-manual.md)
 - [SH-RS09B メーカー仕様](https://deshide.com/product-details_SH-RS09B.html)
 - [QLC+公式マニュアル: Art-Net / DMX USB](https://www.qlcplus.org/downloads/4.14.3/QLC%2B_4.14.3_user_manual.pdf)
