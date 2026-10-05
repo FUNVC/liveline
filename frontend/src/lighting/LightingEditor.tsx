@@ -1,6 +1,6 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
-import { Badge, Button, ColorInput, Group, NativeSelect, NumberInput, Slider, Stack, Text, TextInput } from "@mantine/core";
+import { Badge, Button, ColorInput, Group, NativeSelect, NumberInput, Slider, Stack, Text, TextInput, Title } from "@mantine/core";
 import { EFFECT_NAMES, type Effect, type LightingVersion, type Rgb } from "@textalive/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
@@ -52,41 +52,8 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
   return (
     <Stack gap="md">
       {element}
-      <Group align="flex-end">
-        <NumberInput
-          size="xs"
-          w={170}
-          label="BPM（分かっていれば）"
-          description="空なら、音源からテンポも求めます"
-          min={30}
-          max={300}
-          decimalScale={2}
-          value={draft.bpm ?? ""}
-          onChange={(v) => draft.setBpm(typeof v === "number" ? v : null)}
-        />
-        <Button size="xs" variant="light" loading={draft.detecting} onClick={detect}>
-          拍を検出
-        </Button>
-        {bpm && (
-          <Text size="xs" c="dimmed">
-            {data!.beats.length} 拍、平均 {bpm.toFixed(1)} BPM
-          </Text>
-        )}
-        {draft.versions.length > 0 && (
-          <>
-            <NativeSelect
-              size="xs"
-              w={300}
-              value={draft.selectedVersion}
-              data={[{ value: "", label: "保存したバージョンを開く" }, ...[...draft.versions].reverse().map((v) => ({ value: v.id, label: describe(v) }))]}
-              onChange={(e) => draft.setSelectedVersion(e.currentTarget.value)}
-            />
-            <Button size="xs" variant="default" disabled={!draft.selectedVersion} onClick={loadVersion}>
-              開く
-            </Button>
-          </>
-        )}
-        <Badge color={status === "open" ? "green" : "gray"} variant="light" ml="auto">
+      <Group>
+        <Badge color={status === "open" ? "green" : "gray"} variant="light">
           {status === "open" ? "照明を出力中" : "照明の出力は閉じています"}
         </Badge>
         {status !== "open" && (
@@ -115,15 +82,11 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
           このバージョンの拍は、いまの音源とは別の音源で検出したものです。拍がずれているときは、「拍を検出」でやり直してください。
         </Text>
       )}
+      {data && <LightEmulator track={draft.track!} audioRef={audioRef} />}
 
-      {!data ? (
-        <Text size="sm" c="dimmed">
-          「拍を検出」で、音源から拍を求めます（AI 環境が要ります）。BPM が分かっていれば入れると、そのテンポの等間隔の拍になります。
-          拍が並んだら、演出を選んで、上のタイムラインの「照明」の行をなぞります。
-        </Text>
-      ) : (
-        <>
-          <LightEmulator track={draft.track!} audioRef={audioRef} />
+      {data && (
+        <Stack gap="xs">
+          <Title order={5}>ブロック</Title>
           <Group gap="xs" align="flex-end">
             <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
               削除
@@ -143,9 +106,6 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
                 {EFFECT_LABELS[name]}
               </Button>
             ))}
-            <Button size="xs" color="gray" variant={mode === "bar" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "bar" })}>
-              小節の頭を指定
-            </Button>
           </Group>
           {selectedBlock && (
             <Group gap="xs">
@@ -176,36 +136,91 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
               onChangeEnd={draft.endEdit}
             />
           </Group>
-          <Group gap="xs" align="center">
-            <Text size="xs">拍の起点（全体を動かす）</Text>
-            {[-10, -1, 1, 10].map((ms) => (
-              <Button key={ms} size="compact-xs" variant="default" onClick={() => draft.shift(ms / 1000)}>
-                {ms > 0 ? `+${ms}` : ms} ms
-              </Button>
-            ))}
-            <Button size="compact-xs" variant="light" onClick={draft.alignToPlayhead}>
-              再生位置に拍を合わせる
-            </Button>
-            <Text size="xs" c="dimmed">
-              音源を止めた位置が実際の拍のとき、いちばん近い拍をそこに合わせます。取り消しの履歴は消えます。
-            </Text>
-          </Group>
           <Text size="xs" c="dimmed">
-            演出を選んで、上のタイムラインの「照明」の行の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。ブロックをクリックすると、つながった範囲ごと選んで、動作を変えられます。掴んで動かすこともできます。「削除」を選んでなぞるか、右クリックしながらなぞると、演出を消せます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
-            黄色の線は小節の頭で、「小節の頭を指定」のあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。照明の出力を開いて音源を再生すると、いまの位置の演出が器具に出ます。
+            演出を選んで、上のタイムラインの「照明」の行の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。
+            ブロックをクリックすると、つながった範囲ごと選んで、動作を変えられます。掴んで動かすこともできます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
           </Text>
-
-          <Group align="flex-end">
-            <TextInput size="xs" w={220} label="バージョンの名前" value={draft.name} onChange={(e) => draft.setName(e.currentTarget.value)} />
-            <Button size="xs" onClick={draft.register}>
-              バージョンとして登録
-            </Button>
-            <Text size="xs" c="dimmed">
-              拍・BPM・演出は、編集のたびに自動で保存します。ライブで選べるのは、登録したバージョンです。
-            </Text>
-          </Group>
-        </>
+        </Stack>
       )}
+
+      <Stack gap="xs">
+        <Title order={5}>全体</Title>
+        <Group align="flex-end">
+          <NumberInput
+            size="xs"
+            w={170}
+            label="BPM（分かっていれば）"
+            description="空なら、音源からテンポも求めます"
+            min={30}
+            max={300}
+            decimalScale={2}
+            value={draft.bpm ?? ""}
+            onChange={(v) => draft.setBpm(typeof v === "number" ? v : null)}
+          />
+          <Button size="xs" variant="light" loading={draft.detecting} onClick={detect}>
+            拍を検出
+          </Button>
+          {bpm && (
+            <Text size="xs" c="dimmed">
+              {data!.beats.length} 拍、平均 {bpm.toFixed(1)} BPM
+            </Text>
+          )}
+          {draft.versions.length > 0 && (
+            <>
+              <NativeSelect
+                size="xs"
+                w={300}
+                value={draft.selectedVersion}
+                data={[{ value: "", label: "保存したバージョンを開く" }, ...[...draft.versions].reverse().map((v) => ({ value: v.id, label: describe(v) }))]}
+                onChange={(e) => draft.setSelectedVersion(e.currentTarget.value)}
+              />
+              <Button size="xs" variant="default" disabled={!draft.selectedVersion} onClick={loadVersion}>
+                開く
+              </Button>
+            </>
+          )}
+        </Group>
+        {!data ? (
+          <Text size="sm" c="dimmed">
+            「拍を検出」で、音源から拍を求めます（AI 環境が要ります）。BPM が分かっていれば入れると、そのテンポの等間隔の拍になります。
+            拍が並んだら、演出を選んで、上のタイムラインの「照明」の行をなぞります。
+          </Text>
+        ) : (
+          <>
+            <Group gap="xs" align="center">
+              <Button size="xs" color="gray" variant={mode === "bar" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "bar" })}>
+                小節の頭を指定
+              </Button>
+              <Text size="xs" c="dimmed">
+                黄色の線は小節の頭です。このボタンのあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。
+              </Text>
+            </Group>
+            <Group gap="xs" align="center">
+              <Text size="xs">拍の起点（全体を動かす）</Text>
+              {[-10, -1, 1, 10].map((ms) => (
+                <Button key={ms} size="compact-xs" variant="default" onClick={() => draft.shift(ms / 1000)}>
+                  {ms > 0 ? `+${ms}` : ms} ms
+                </Button>
+              ))}
+              <Button size="compact-xs" variant="light" onClick={draft.alignBarToPlayhead}>
+                小節を合わせる
+              </Button>
+              <Text size="xs" c="dimmed">
+                音源を止めた位置が実際の小節の頭のとき、いちばん近い黄色い線をそこに合わせます（拍も一緒に動きます）。取り消しの履歴は消えます。
+              </Text>
+            </Group>
+            <Group align="flex-end">
+              <TextInput size="xs" w={220} label="バージョンの名前" value={draft.name} onChange={(e) => draft.setName(e.currentTarget.value)} />
+              <Button size="xs" onClick={draft.register}>
+                バージョンとして登録
+              </Button>
+              <Text size="xs" c="dimmed">
+                拍・BPM・演出は、編集のたびに自動で保存します。ライブで選べるのは、登録したバージョンです。
+              </Text>
+            </Group>
+          </>
+        )}
+      </Stack>
     </Stack>
   );
 }

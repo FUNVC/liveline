@@ -129,8 +129,11 @@ export function shiftBeats(data: LightingData, deltaSec: number): LightingData {
   };
 }
 
-/** timeSec にいちばん近い拍の番号 */
-export function nearestBeat(beats: readonly number[], timeSec: number): number {
-  const i = beatIndexAt(beats, timeSec);
-  return i + 1 < beats.length && beats[i + 1] - timeSec < timeSec - beats[i] ? i + 1 : i;
+/** timeSec にいちばん近い小節の頭（黄色い線）の拍の番号。小節の頭がなければ null。同じ近さなら前の小節 */
+export function nearestBarHead(beats: readonly number[], firstBarBeat: number, beatsPerBar: number, timeSec: number): number | null {
+  let best: number | null = null;
+  for (let i = firstBarBeat; i < beats.length; i += beatsPerBar) {
+    if (best === null || Math.abs(beats[i] - timeSec) < Math.abs(beats[best] - timeSec)) best = i;
+  }
+  return best;
 }

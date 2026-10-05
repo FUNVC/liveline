@@ -1,6 +1,6 @@
 import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBeat, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBarHead, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats } from "./editing";
 
 const red: Effect = { name: "solid", speed: 1, color: [255, 0, 0], brightness: 1 };
 
@@ -105,17 +105,19 @@ describe("shiftBeats", () => {
   });
 });
 
-describe("nearestBeat", () => {
-  it("近い方の拍を返す。真ん中は前の拍", () => {
-    expect(nearestBeat([1, 2, 4], 1.4)).toBe(0);
-    expect(nearestBeat([1, 2, 4], 1.6)).toBe(1);
-    expect(nearestBeat([1, 2, 4], 1.5)).toBe(0);
-    expect(nearestBeat([1, 2, 4], 3.5)).toBe(2);
+describe("nearestBarHead", () => {
+  // 拍は 1 秒おき。1 拍目（index 1）から 2 拍で 1 小節なので、小節の頭は index 1, 3, 5
+  const beats = [0, 1, 2, 3, 4, 5, 6];
+
+  it("小節の頭のうち、近い方を返す。拍の途中や小節の頭でない拍の近くでも、小節の頭を選ぶ", () => {
+    expect(nearestBarHead(beats, 1, 2, 1.9)).toBe(1);
+    expect(nearestBarHead(beats, 1, 2, 2.1)).toBe(3);
+    expect(nearestBarHead(beats, 1, 2, 9)).toBe(5);
   });
 
-  it("両端の外でも端の拍を返す", () => {
-    expect(nearestBeat([1, 2, 4], 0)).toBe(0);
-    expect(nearestBeat([1, 2, 4], 9)).toBe(2);
+  it("同じ近さなら前の小節。小節の頭がなければ null", () => {
+    expect(nearestBarHead(beats, 1, 2, 2)).toBe(1);
+    expect(nearestBarHead(beats, 9, 2, 2)).toBeNull();
   });
 });
 

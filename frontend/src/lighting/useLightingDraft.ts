@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { emptyHistory, record, redo as redoHistory, undo as undoHistory, type History } from "../timing/history";
-import { emptyLightingData, lightingBlocks, nearestBeat, shiftBeats } from "./editing";
+import { emptyLightingData, lightingBlocks, nearestBarHead, shiftBeats } from "./editing";
 import { lighting } from "./engine";
 import { compileTrack } from "./track";
 
@@ -138,12 +138,13 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
     setHistory(emptyHistory());
   };
 
-  /** いまの再生位置にいちばん近い拍を、再生位置に合わせる。止めた位置が実際の拍の位置のときに使う */
-  const alignToPlayhead = () => {
+  /** いまの再生位置にいちばん近い小節の頭（黄色い線）を、再生位置に合わせる。止めた位置が実際の小節の頭のときに使う */
+  const alignBarToPlayhead = () => {
     const audio = audioRef.current;
-    if (!data || !audio || data.beats.length === 0) return;
+    if (!data || !audio) return;
     const now = audio.currentTime;
-    shift(now - data.beats[nearestBeat(data.beats, now)]);
+    const head = nearestBarHead(data.beats, data.firstBarBeat, data.beatsPerBar, now);
+    if (head !== null) shift(now - data.beats[head]);
   };
 
   /** 拍を検出し直す。いまの編集内容は消える。検出したテンポは、BPM の入力に入れる */
@@ -210,7 +211,7 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
     undo,
     redo,
     shift,
-    alignToPlayhead,
+    alignBarToPlayhead,
     detect,
     loadVersion,
     register,
