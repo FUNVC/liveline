@@ -10,7 +10,8 @@ import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
-import { EFFECT_NAMES, type Effect, type EffectName, type LightingData } from "@textalive/shared";
+import { EFFECT_NAMES, type Effect, type EffectName, type LightingData, type Rgb } from "@textalive/shared";
+import { FIXTURE_IDS, type FixtureId } from "./fixtures";
 import { composeFrame, type Scene } from "./frame";
 import { compileTrack, type Track } from "./track";
 
@@ -74,7 +75,7 @@ class LightingEngine {
     this.timer = null;
   }
 
-  // 曲の編集画面が、音源の再生位置にある演出を確かめるためのプレビュー。待機中の DMX タブの場面より優先する
+  // 曲の編集画面が、音源の再生位置にある演出を確かめるためのプレビュー。待機中の照明プロファイルの場面より優先する
   private preview: { track: Track; position: () => number } | null = null;
 
   setPreview(preview: { track: Track; position: () => number } | null) {
@@ -82,7 +83,7 @@ class LightingEngine {
   }
 
   // ライブの再生中・一時停止中・致命的エラーは、再生位置にある曲の演出データを引く。
-  // それ以外（待機・終了）は、同期確認、曲の編集画面のプレビュー、DMX タブの場面の順に出す
+  // それ以外（待機・終了）は、同期確認、曲の編集画面のプレビュー、照明プロファイルの場面の順に出す
   private tick = () => {
     const { settings, session, plan } = playback.getSnapshot();
     const { fixtures } = settings;
@@ -99,8 +100,24 @@ class LightingEngine {
       const track = song && this.tracks.get(song.lightingUrl);
       frame = track ? composeFrame(fixtures, { kind: "track", track }, pos - song.startSec) : composeFrame(fixtures, OFF, 0);
     }
+    this.lastFrame = frame;
     window.desktop?.dmxFrame(frame);
   };
+
+  // 最後に送ったフレーム。画面で、いま器具に出している色を確かめるために使う
+  private lastFrame: Uint8Array | null = null;
+
+  /** 器具ごとに、いま送っている色。送っていない（出力が閉じている）ときと、アドレス未設定の器具は null */
+  currentColors(): Record<FixtureId, Rgb | null> {
+    const { fixtures } = playback.getSnapshot().settings;
+    const frame = this.timer ? this.lastFrame : null;
+    return Object.fromEntries(
+      FIXTURE_IDS.map((id) => {
+        const { address } = fixtures[id];
+        return [id, frame && address !== null ? ([frame[address], frame[address + 1], frame[address + 2]] as Rgb) : null];
+      }),
+    ) as Record<FixtureId, Rgb | null>;
+  }
 
   // 曲の演出データ。URL にバージョンの id が入っていて内容は変わらないので、読み込んだものを使い回す
   private tracks = new Map<string, Track>();
@@ -131,7 +148,7 @@ class LightingEngine {
       previous = session.status;
       const used = Object.values(settings.fixtures).some((f) => f.address !== null);
       if (started && used && this.snapshot.status !== "open") {
-        notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "DMX タブで出力を開くと、照明が動きます。映像・音声は再生します" });
+        notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "設定の照明プロファイルで出力を開くと、照明が動きます。映像・音声は再生します" });
       }
     };
   })();

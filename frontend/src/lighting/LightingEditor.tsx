@@ -7,7 +7,11 @@ import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
 import { EFFECT_LABELS } from "./effects";
 import { useEngine } from "../playback/engine";
+import { Anchor } from "@mantine/core";
+import { Link } from "react-router";
+import { SETTINGS_PATH } from "../routes";
 import { lighting, liveHoldsLighting, useLighting } from "./engine";
+import { OutputMonitor } from "./OutputMonitor";
 import { LightEmulator } from "./LightEmulator";
 import type { LightingDraft } from "./useLightingDraft";
 
@@ -19,7 +23,8 @@ const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.created
 export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audioRef: RefObject<HTMLAudioElement | null> }) {
   const { data, tool, setTool } = draft;
   const { status } = useLighting();
-  const { session } = useEngine();
+  const { session, settings } = useEngine();
+  const noFixtures = Object.values(settings.fixtures).every((f) => f.address === null);
   const { confirm, element } = useConfirm();
   const { mode, brush } = tool;
 
@@ -81,6 +86,16 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
           </Button>
         )}
       </Group>
+      <OutputMonitor />
+      {noFixtures && (
+        <Text size="xs" c="yellow">
+          器具が設定されていません。
+          <Anchor component={Link} to={SETTINGS_PATH} size="xs">
+            設定の照明プロファイル
+          </Anchor>
+          で、器具の開始アドレスを入れてください。
+        </Text>
+      )}
       {liveHoldsLighting(session.status) && (
         <Text size="xs" c="yellow">
           ライブの再生中・一時停止中は、照明はライブの再生位置の演出を出すので、ここでの確認は器具に出ません。ライブを停止すると出ます。

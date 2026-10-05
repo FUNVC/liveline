@@ -1,8 +1,8 @@
-// ヘッダーに出す、開いているライブ・楽曲の名前。名前はページが読み込むので、ページからヘッダーへ渡す
+// ヘッダーに出す、開いているライブ・楽曲・設定の名前。名前はページが読み込むので、ページからヘッダーへ渡す
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-export type PageTitle = { kind: "ライブ" | "楽曲"; name: string };
+export type PageTitle = { kind: "ライブ" | "楽曲" | "設定"; name: string };
 
 const SetTitle = createContext<(title: PageTitle | null) => void>(() => {});
 

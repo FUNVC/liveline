@@ -6,6 +6,7 @@ import { EFFECT_NAMES, type Rgb } from "@textalive/shared";
 import { EFFECT_LABELS } from "./effects";
 import { duplicateAddresses, FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "./fixtures";
 import { lighting, useLighting } from "./engine";
+import { OutputMonitor } from "./OutputMonitor";
 
 const STATUS_LABELS = {
   closed: ["未接続", "gray"],
@@ -17,7 +18,8 @@ const STATUS_LABELS = {
 const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
-export function DmxPanel() {
+// 照明プロファイル。器具 a〜h の開始アドレスと遅延、DMX の出力、演出テスト。アプリ全体で 1 つを使う
+export function LightingProfile() {
   const { settings, session } = useEngine();
   const { status, error, scene, effect } = useLighting();
   const desktop = window.desktop;
@@ -52,6 +54,7 @@ export function DmxPanel() {
           照明の出力は、デスクトップアプリ（Electron）で開いたときだけ使えます。
         </Text>
       )}
+      <OutputMonitor />
       {liveHoldsLighting(session.status) && (
         <Text size="xs" c="yellow">
           ライブの再生中・一時停止中は、照明は再生位置の演出を出します。演出テストと 1 台ずつの点灯は、ライブを停止すると出ます。
