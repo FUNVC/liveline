@@ -7,7 +7,8 @@ import type { Effect, LightingData, LightingVersion } from "@textalive/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
-import { emptyLightingData, nearestBeat, shiftBeats } from "./editing";
+import { emptyHistory, record, redo as redoHistory, undo as undoHistory, type History } from "../timing/history";
+import { emptyLightingData, lightingBlocks, nearestBeat, shiftBeats } from "./editing";
 import { lighting } from "./engine";
 import { compileTrack } from "./track";
 
@@ -28,8 +29,8 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
   const audioSha256 = project.audio!.sha256;
 
   const [data, setData] = useState<LightingData | null>(project.lighting ?? null);
-  // 取り消せるのは、なぞった操作だけ
-  const [past, setPast] = useState<Steps[]>([]);
+  // 取り消し・やり直しできるのは、演出（steps）の編集だけ。拍の検出・バージョンを開く・拍の起点を動かすと消える
+  const [history, setHistory] = useState<History<Steps>>(emptyHistory);
   const [versions, setVersions] = useState<LightingVersion[]>([]);
   const [selectedVersion, setSelectedVersion] = useState("");
   const [name, setName] = useState("演出");
@@ -37,6 +38,10 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
   // 拍の検出に渡す BPM。空なら、音源からテンポも求める
   const [bpm, setBpm] = useState<number | null>(project.lighting?.bpm ?? null);
   const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
+  // 選んでいるブロックの中の拍。ブロックの範囲は steps から求める（編集で範囲が変わっても追従する）
+  const [selected, select] = useState<number | null>(null);
+  // スライダーを動かしている間の、動かし始める前の steps。動かし終えたときに 1 回の操作として取り消しの履歴に入れる
+  const editBase = useRef<Steps | null>(null);
 
   // 最後に保存した（または読み込んだ）内容。これと違うものだけを保存する
   const saved = useRef(data);
@@ -65,7 +70,7 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
   const show = (loaded: LightingData, version?: LightingVersion) => {
     setData(loaded);
     setBpm(loaded.bpm);
-    setPast([]);
+    setHistory(emptyHistory());
     if (version) {
       setName(version.name);
       setSelectedVersion(version.id);
@@ -95,21 +100,42 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
   const paint = useCallback((steps: Steps) => setData((d) => d && { ...d, steps }), []);
 
   /** base は、なぞり始める前の steps */
-  const commitPaint = useCallback((base: Steps) => setPast((p) => [...p.slice(-49), base]), []);
+  const commitPaint = useCallback((base: Steps) => setHistory((h) => record(h, base)), []);
+
+  const selectedBlock = useMemo(
+    () => (data && selected !== null ? lightingBlocks(data.steps).find((b) => b.from <= selected && selected <= b.to) ?? null : null),
+    [data, selected],
+  );
+
+  /** 選んでいるブロックの動作を、patch の分だけ変える。続けて呼べる（スライダー用）ので、確定は endEdit で行う */
+  const editBlock = (patch: Partial<Effect>) => {
+    if (!data || !selectedBlock) return;
+    editBase.current ??= data.steps;
+    const { from, to, effect } = selectedBlock;
+    const next = { ...effect, ...patch };
+    setData((d) => d && { ...d, steps: d.steps.map((step, i) => (i >= from && i <= to ? next : step)) });
+  };
+
+  const endEdit = () => {
+    if (editBase.current) commitPaint(editBase.current);
+    editBase.current = null;
+  };
 
   const setFirstBarBeat = useCallback((firstBarBeat: number) => setData((d) => d && { ...d, firstBarBeat }), []);
 
-  const undo = () => {
-    const previous = past[past.length - 1];
-    if (!previous) return;
-    setData((d) => d && { ...d, steps: previous });
-    setPast(past.slice(0, -1));
+  const step = (move: typeof undoHistory) => {
+    const result = data && move(history, data.steps);
+    if (!result) return;
+    setData((d) => d && { ...d, steps: result.value });
+    setHistory(result.history);
   };
+  const undo = () => step(undoHistory);
+  const redo = () => step(redoHistory);
 
   /** 拍の起点を動かす。すべての拍が deltaSec だけ動く（プラスで後ろへ）。捨てた拍があると番号が詰まるので、取り消しの履歴は消す */
   const shift = (deltaSec: number) => {
     setData((d) => d && shiftBeats(d, deltaSec));
-    setPast([]);
+    setHistory(emptyHistory());
   };
 
   /** いまの再生位置にいちばん近い拍を、再生位置に合わせる。止めた位置が実際の拍の位置のときに使う */
@@ -171,12 +197,18 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
     setBpm,
     tool,
     setTool,
-    canUndo: past.length > 0,
+    selectedBlock,
+    select,
+    editBlock,
+    endEdit,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
     audioSha256,
     paint,
     commitPaint,
     setFirstBarBeat,
     undo,
+    redo,
     shift,
     alignToPlayhead,
     detect,

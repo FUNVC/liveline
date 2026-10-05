@@ -96,6 +96,10 @@ export function Editor({
     commit(result.value);
   };
 
+  // 照明タブでは、元に戻す・やり直しは照明の編集に作用する
+  const undoEdit = () => (tab === "lighting" ? lightingDraft.undo() : step(undo));
+  const redoEdit = () => (tab === "lighting" ? lightingDraft.redo() : step(redo));
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -139,7 +143,8 @@ export function Editor({
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        step(e.shiftKey ? redo : undo);
+        if (e.shiftKey) redoEdit();
+        else undoEdit();
         return;
       }
       const action = transportAction(e);
@@ -185,10 +190,10 @@ export function Editor({
         onSeek={seekBy}
         returnOnPause={returnOnPause}
         onReturnOnPause={setReturnOnPause}
-        canUndo={history.past.length > 0}
-        canRedo={history.future.length > 0}
-        onUndo={() => step(undo)}
-        onRedo={() => step(redo)}
+        canUndo={tab === "lighting" ? lightingDraft.canUndo : history.past.length > 0}
+        canRedo={tab === "lighting" ? lightingDraft.canRedo : history.future.length > 0}
+        onUndo={undoEdit}
+        onRedo={redoEdit}
       />
       {project.lyrics && !project.timings && tab !== "lighting" && <TapTimeline project={project} audioRef={audioRef} voice={voice} />}
       {/* 照明は歌詞がなくても作れるので、照明タブでは歌詞なしでもタイムラインを出す。なぞって編集できるのも照明タブだけ */}

@@ -25,6 +25,15 @@ export function paintRange(steps: readonly (Effect | null)[], from: number, to: 
   return steps.map((step, i) => (i >= start && i <= end ? value : step));
 }
 
+/** 拍 beat を、anchor の拍から消灯の拍だけをたどって行ける範囲に収める。既存のブロックの上は塗れないようにするのに使う */
+export function clampToEmpty(steps: readonly (Effect | null)[], anchor: number, beat: number): number {
+  let lo = anchor;
+  while (lo > 0 && steps[lo - 1] === null) lo--;
+  let hi = anchor;
+  while (hi < steps.length - 1 && steps[hi + 1] === null) hi++;
+  return Math.min(Math.max(beat, lo), hi);
+}
+
 /** 拍 index の小節番号（1 から）と小節内の拍（0 から）。小節の 1 拍目より前は null */
 export function barPosition(index: number, firstBarBeat: number, beatsPerBar: number): { bar: number; beat: number } | null {
   if (index < firstBarBeat) return null;
@@ -82,6 +91,24 @@ export function resizeBlock(steps: readonly (Effect | null)[], block: LightingBl
   }
   return steps.map((step, i) => {
     if (i >= from && i <= to) return block.effect;
+    if (i >= block.from && i <= block.to) return null;
+    return step;
+  });
+}
+
+/** ブロックを delta 拍動かそうとしたときに、実際に動かせる拍数。隣のブロックと配列の端は越えられない */
+export function movableBeats(steps: readonly (Effect | null)[], block: LightingBlock, delta: number): number {
+  let lo = block.from;
+  while (lo > 0 && steps[lo - 1] === null) lo--;
+  let hi = block.to;
+  while (hi < steps.length - 1 && steps[hi + 1] === null) hi++;
+  return Math.min(Math.max(delta, lo - block.from), hi - block.to);
+}
+
+/** ブロックを d 拍動かした新しい配列。d は movableBeats の範囲内 */
+export function moveBlock(steps: readonly (Effect | null)[], block: LightingBlock, d: number): (Effect | null)[] {
+  return steps.map((step, i) => {
+    if (i >= block.from + d && i <= block.to + d) return block.effect;
     if (i >= block.from && i <= block.to) return null;
     return step;
   });

@@ -4,7 +4,7 @@
 import type { Effect } from "@textalive/shared";
 import { type MouseEvent } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
-import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, paintRange, resizeBlock, type LightingBlock } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, clampToEmpty, moveBlock, movableBeats, paintRange, resizeBlock, type LightingBlock } from "./editing";
 import { EFFECT_LABELS } from "./effects";
 import type { LightingDraft } from "./useLightingDraft";
 
@@ -57,8 +57,30 @@ export function LightingLane({
     }
     const value = erasing || tool.mode === "erase" ? null : tool.brush;
     const base = steps;
+    // 塗るのは何もない拍からだけ。ブロックの上は塗り重ねず、クリックで選び、掴んで動かす
+    const grabbed = value ? lightingBlocks(base).find((b) => b.from <= anchor && anchor <= b.to) : undefined;
+    if (grabbed) {
+      draft.select(anchor);
+      let moved = false;
+      const onMove = (m: globalThis.MouseEvent) => {
+        const d = movableBeats(base, grabbed, beatAt(m, left) - anchor);
+        moved ||= d !== 0;
+        draft.paint(moveBlock(base, grabbed, d));
+        draft.select(anchor + d);
+      };
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        if (moved) draft.commitPaint(base);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+      return;
+    }
+    if (value) draft.select(null);
+    const limit = (beat: number) => (value ? clampToEmpty(base, anchor, beat) : beat);
     draft.paint(paintRange(base, anchor, anchor, value));
-    const onMove = (m: globalThis.MouseEvent) => draft.paint(paintRange(base, anchor, beatAt(m, left), value));
+    const onMove = (m: globalThis.MouseEvent) => draft.paint(paintRange(base, anchor, limit(beatAt(m, left)), value));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -117,7 +139,7 @@ export function LightingLane({
                 width: Math.max(2, (endMs - startMs) * pxPerMs),
                 boxSizing: "border-box",
                 background: background(block.effect),
-                border: "1px solid rgba(0, 0, 0, 0.4)",
+                border: block.from === draft.selectedBlock?.from ? "2px solid #fff" : "1px solid rgba(0, 0, 0, 0.4)",
                 fontSize: 11,
                 lineHeight: `${ROW_H - 4}px`,
                 color: "#fff",

@@ -1,7 +1,7 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
 import { Badge, Button, ColorInput, Group, NativeSelect, NumberInput, Slider, Stack, Text, TextInput } from "@mantine/core";
-import { EFFECT_NAMES, type LightingVersion, type Rgb } from "@textalive/shared";
+import { EFFECT_NAMES, type Effect, type LightingVersion, type Rgb } from "@textalive/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
@@ -28,7 +28,14 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
   const { session, settings } = useEngine();
   const noFixtures = Object.values(settings.fixtures).every((f) => f.address === null);
   const { confirm, element } = useConfirm();
-  const { mode, brush } = tool;
+  const { mode } = tool;
+  // ブロックを選んでいるときは、その動作を見せて変える。選んでいないときは、新しく塗る動作
+  const selectedBlock = draft.selectedBlock;
+  const brush = selectedBlock?.effect ?? tool.brush;
+  const change = (patch: Partial<Effect>) => {
+    if (selectedBlock) draft.editBlock(patch);
+    else setTool({ ...tool, brush: { ...brush, ...patch } });
+  };
 
   const detect = () =>
     data?.steps.some(Boolean) ? confirm("拍を検出し直すと、いまの編集内容は消えます。実行しますか？", draft.detect) : draft.detect();
@@ -125,8 +132,13 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
               <Button
                 key={name}
                 size="xs"
-                variant={mode === "paint" && brush.name === name ? "filled" : "light"}
-                onClick={() => setTool({ mode: "paint", brush: { ...brush, name } })}
+                variant={(selectedBlock || mode === "paint") && brush.name === name ? "filled" : "light"}
+                onClick={() => {
+                  if (selectedBlock) {
+                    draft.editBlock({ name });
+                    draft.endEdit();
+                  } else setTool({ mode: "paint", brush: { ...brush, name } });
+                }}
               >
                 {EFFECT_LABELS[name]}
               </Button>
@@ -134,18 +146,25 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
             <Button size="xs" color="gray" variant={mode === "bar" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "bar" })}>
               小節の頭を指定
             </Button>
-            <Button size="xs" variant="default" disabled={!draft.canUndo} onClick={draft.undo}>
-              元に戻す
-            </Button>
           </Group>
+          {selectedBlock && (
+            <Group gap="xs">
+              <Text size="xs" c="yellow">
+                選んでいるブロック（{selectedBlock.from + 1}〜{selectedBlock.to + 1} 拍目）の動作を変えています
+              </Text>
+              <Button size="compact-xs" variant="default" onClick={() => draft.select(null)}>
+                選択を解除
+              </Button>
+            </Group>
+          )}
           <Group gap="lg" align="flex-end">
             <Stack gap={2} w={220}>
               <Text size="xs">速さ（回/小節）: {brush.speed}</Text>
-              <Slider min={0.25} max={16} step={0.25} value={brush.speed} onChange={(speed) => setTool({ ...tool, brush: { ...brush, speed } })} />
+              <Slider min={0.25} max={16} step={0.25} value={brush.speed} onChange={(speed) => change({ speed })} onChangeEnd={draft.endEdit} />
             </Stack>
             <Stack gap={2} w={220}>
               <Text size="xs">明るさ: {brush.brightness}</Text>
-              <Slider min={0} max={1} step={0.01} value={brush.brightness} onChange={(brightness) => setTool({ ...tool, brush: { ...brush, brightness } })} />
+              <Slider min={0} max={1} step={0.01} value={brush.brightness} onChange={(brightness) => change({ brightness })} onChangeEnd={draft.endEdit} />
             </Stack>
             <ColorInput
               size="xs"
@@ -153,7 +172,8 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
               w={200}
               format="hex"
               value={toHex(brush.color)}
-              onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && setTool({ ...tool, brush: { ...brush, color: fromHex(hex) } })}
+              onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && change({ color: fromHex(hex) })}
+              onChangeEnd={draft.endEdit}
             />
           </Group>
           <Group gap="xs" align="center">
@@ -171,7 +191,7 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
             </Text>
           </Group>
           <Text size="xs" c="dimmed">
-            演出を選んで、上のタイムラインの「照明」の行をなぞると、なぞった拍にその演出が入ります。「削除」を選んでなぞるか、右クリックしながらなぞると、演出を消せます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
+            演出を選んで、上のタイムラインの「照明」の行の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。ブロックをクリックすると、つながった範囲ごと選んで、動作を変えられます。掴んで動かすこともできます。「削除」を選んでなぞるか、右クリックしながらなぞると、演出を消せます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
             黄色の線は小節の頭で、「小節の頭を指定」のあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。照明の出力を開いて音源を再生すると、いまの位置の演出が器具に出ます。
           </Text>
 

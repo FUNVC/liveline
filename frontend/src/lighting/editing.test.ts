@@ -1,6 +1,6 @@
 import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBeat, paintRange, resizeBlock, shiftBeats } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBeat, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats } from "./editing";
 
 const red: Effect = { name: "solid", speed: 1, color: [255, 0, 0], brightness: 1 };
 
@@ -140,5 +140,34 @@ describe("resizeBlock", () => {
     expect(resizeBlock(steps, block, "end", 5)).toEqual([B, null, A, A, A, B]);
     expect(resizeBlock(steps, block, "start", 9)).toEqual([B, null, null, A, null, B]);
     expect(resizeBlock(steps, block, "end", 0)).toEqual([B, null, A, null, null, B]);
+  });
+});
+
+describe("clampToEmpty", () => {
+  const steps = [red, null, null, null, red, null];
+
+  it("消灯の拍が続く範囲の中なら、そのまま", () => {
+    expect(clampToEmpty(steps, 2, 1)).toBe(1);
+    expect(clampToEmpty(steps, 2, 3)).toBe(3);
+  });
+
+  it("ブロックにぶつかる手前で止まる", () => {
+    expect(clampToEmpty(steps, 2, 0)).toBe(1);
+    expect(clampToEmpty(steps, 2, 5)).toBe(3);
+  });
+});
+
+describe("moveBlock", () => {
+  const block = { from: 2, to: 3, effect: red };
+  const steps = [red, null, red, red, null, null, red];
+
+  it("隣のブロックの手前までしか動かせない", () => {
+    expect(movableBeats(steps, block, 5)).toBe(2);
+    expect(movableBeats(steps, block, -5)).toBe(-1);
+    expect(movableBeats(steps, block, 1)).toBe(1);
+  });
+
+  it("動かした分だけ、元の拍が消灯になり、新しい拍に動作が入る", () => {
+    expect(moveBlock(steps, block, 1)).toEqual([red, null, null, red, red, null, red]);
   });
 });
