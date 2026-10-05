@@ -2,9 +2,9 @@
 //
 // プロジェクトは workspace/projects/<id>/ 以下に置く。
 //   project.json  自動保存の最新版
-//   assets/       コピーした音源
+//   assets/audio.<拡張子>  コピーした音源（差し替えで置き換わる）
+//   assets/versions/<バージョン id>/  素材バージョンの動画（追記だけ）
 //   versions.json  素材バージョンの台帳（追記だけ）
-//   versions/<バージョン id>/  バージョンの動画
 // workspace/lives/<id>.json はライブ（セットリストと、曲ごとに選んだバージョン）
 // workspace/cache/<音源の sha256>/ は ai が使う、歌声の確認の中間結果
 
@@ -164,9 +164,11 @@ export function createStorage(workspace: string) {
   async function registerAudio(projectId: string, source: string, originalName: string): Promise<ProjectData> {
     const project = await readProject(projectId);
     const assets = path.join(projectDir(projectId), "assets");
-    // 差し替え時に古い音源が残らないようにする
-    await rm(assets, { recursive: true, force: true });
     await mkdir(assets, { recursive: true });
+    // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
+    for (const name of await readdir(assets)) {
+      if (name.startsWith("audio.")) await rm(path.join(assets, name));
+    }
 
     // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
     const name = `audio${path.extname(originalName).toLowerCase()}`;
@@ -234,7 +236,7 @@ export function createStorage(workspace: string) {
 
   function versionDir(songId: string, versionId: string): string {
     if (!UUID.test(versionId)) throw new HttpError(404);
-    return path.join(projectDir(songId), "versions", versionId);
+    return path.join(projectDir(songId), "assets", "versions", versionId);
   }
 
   function liveFile(liveId: string): string {

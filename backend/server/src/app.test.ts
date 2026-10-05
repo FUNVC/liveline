@@ -217,6 +217,18 @@ describe("素材バージョンとライブ", () => {
     expect(video.status).toBe(200);
   });
 
+  test("音源を差し替えても、登録済みのバージョンの動画は残る", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    const version = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    expect(version.file).toMatch(/^assets\/versions\//);
+
+    await ctx.upload(song.id);
+
+    expect((await ctx.app.request(`/api/projects/${song.id}/versions/${version.id}/video`)).status).toBe(200);
+  });
+
   test("書き出しが済んでいない signature は登録できない", async () => {
     const ctx = setup();
     const song = await ctx.createProject("曲");

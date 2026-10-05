@@ -5,7 +5,7 @@ import { createApp } from "./app.ts";
 const root = path.resolve(import.meta.dirname, "../../..");
 
 const app = createApp({
-  workspace: process.env.TEXTALIVE_WORKSPACE ?? path.join(root, "backend", "workspace"),
+  workspace: process.env.TEXTALIVE_WORKSPACE ?? path.join(root, "workspace"),
   aiUrl: process.env.TEXTALIVE_AI_URL ?? "http://127.0.0.1:8001",
   frontendDist: path.join(root, "frontend", "dist"),
 });

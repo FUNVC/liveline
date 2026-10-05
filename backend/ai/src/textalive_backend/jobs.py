@@ -18,7 +18,7 @@ import numpy as np
 
 from .analysis import check
 
-WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path(__file__).resolve().parents[3] / "workspace"))
+WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path(__file__).resolve().parents[4] / "workspace"))
 
 
 class Cancelled(Exception):

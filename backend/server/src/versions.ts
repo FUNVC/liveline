@@ -54,7 +54,7 @@ export function versionsRoutes(storage: Storage) {
         kind: "lyric",
         name: `${info.width}×${info.height} ${info.fps}fps`,
         createdAt: new Date().toISOString(),
-        file: `versions/${id}/video.mp4`,
+        file: `assets/versions/${id}/video.mp4`,
         ...info,
         audioSha256: audio.sha256,
         sceneHash,
@@ -97,7 +97,7 @@ export function versionsRoutes(storage: Storage) {
           kind: "motion",
           name: originalName,
           createdAt: new Date().toISOString(),
-          file: `versions/${id}/video${ext}`,
+          file: `assets/versions/${id}/video${ext}`,
           ...info,
         };
         return { version, created: true };
