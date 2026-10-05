@@ -631,6 +631,12 @@ describe("AI 環境への中継", () => {
     expect((await json("POST", `/api/projects/${project.id}/check`, { taps: {} })).status).toBe(409);
   });
 
+  test("拍の検出は、音源がなければ ai に送らず 409", async () => {
+    const { json, createProject } = setup();
+    const project = await createProject();
+    expect((await json("POST", `/api/projects/${project.id}/beats`, {})).status).toBe(409);
+  });
+
   describe("ai が起動しているとき", () => {
     let stub: Server;
     let received: unknown;
@@ -641,7 +647,7 @@ describe("AI 環境への中継", () => {
         req.on("data", (c) => chunks.push(c));
         req.on("end", () => {
           received = chunks.length > 0 ? JSON.parse(Buffer.concat(chunks).toString()) : null;
-          res.writeHead(req.url === "/jobs" ? 200 : 409, { "Content-Type": "application/json" });
+          res.writeHead(req.url === "/jobs" || req.url === "/beats" ? 200 : 409, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ jobId: "j1" }));
         });
       });
@@ -667,6 +673,17 @@ describe("AI 環境への中継", () => {
         taps: { "0-0": 100 },
       });
       expect((await json("POST", "/api/jobs/x/cancel", {})).status).toBe(409);
+    });
+
+    test("拍の検出は、音源のパスだけを ai に渡す", async () => {
+      const { workspace, json, createProject, upload } = setup(aiUrl);
+      const project = await createProject();
+      await upload(project.id);
+
+      const res = await json("POST", `/api/projects/${project.id}/beats`, {});
+
+      expect(res.status).toBe(200);
+      expect(received).toEqual({ audio_path: path.join(workspace, "projects", project.id, "assets", "audio.wav") });
     });
   });
 });

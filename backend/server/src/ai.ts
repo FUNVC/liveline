@@ -48,6 +48,14 @@ export function aiRoutes(storage: Storage, aiUrl: string) {
     );
   });
 
+  // 拍の検出。数秒で終わるので、ジョブにせず結果をそのまま返す
+  app.post("/api/projects/:id/beats", async (c) => {
+    const projectId = c.req.param("id");
+    const project = await storage.readProject(projectId);
+    if (!project.audio) throw new HttpError(409, "音源を取り込んでから実行してください");
+    return forward(aiUrl, "/beats", post({ audio_path: path.join(storage.projectDir(projectId), project.audio.path) }));
+  });
+
   app.get("/api/jobs/:id", (c) => forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}`));
   app.post("/api/jobs/:id/cancel", (c) =>
     forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}/cancel`, { method: "POST" }),
