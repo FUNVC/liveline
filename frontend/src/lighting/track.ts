@@ -5,8 +5,9 @@ import type { Effect, LightingData } from "@textalive/shared";
 
 export type TrackHit = {
   effect: Effect;
-  // 演出が始まってからの拍数。ブロック（同じ動作が続く範囲）の最初の拍から数える
-  beats: number;
+  // 演出が始まってからの小節数（小数）。ブロック（同じ動作が続く範囲）の最初の拍から数える。
+  // 演出の速さが「1 小節あたりの回数」なので、演出にはこの単位で時間を渡す
+  bars: number;
 };
 
 export type Track = { at(posSec: number): TrackHit | null };
@@ -36,7 +37,7 @@ export function beatPosition(beats: readonly number[], posSec: number): number |
   return lo + (posSec - beats[lo]) / length;
 }
 
-export function compileTrack({ beats, steps }: Pick<LightingData, "beats" | "steps">): Track {
+export function compileTrack({ beats, steps, beatsPerBar }: Pick<LightingData, "beats" | "steps" | "beatsPerBar">): Track {
   // 各拍が属するブロックの最初の拍
   const blockStart: number[] = [];
   steps.forEach((step, i) => blockStart.push(i > 0 && sameEffect(step, steps[i - 1]) ? blockStart[i - 1] : i));
@@ -46,7 +47,7 @@ export function compileTrack({ beats, steps }: Pick<LightingData, "beats" | "ste
       if (position === null) return null;
       const index = Math.floor(position);
       const effect = steps[index];
-      return effect ? { effect, beats: position - blockStart[index] } : null;
+      return effect ? { effect, bars: (position - blockStart[index]) / beatsPerBar } : null;
     },
   };
 }

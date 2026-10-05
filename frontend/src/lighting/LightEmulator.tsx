@@ -25,7 +25,7 @@ export function LightEmulator({ track, audioRef }: { track: Track; audioRef: Ref
       const hit = track.at(audioRef.current?.currentTime ?? 0);
       lampRefs.current.forEach((lamp, i) => {
         if (!lamp) return;
-        const rgb: Rgb = hit ? renderEffect(hit.effect, hit.beats, i, FIXTURE_IDS.length) : [0, 0, 0];
+        const rgb: Rgb = hit ? renderEffect(hit.effect, hit.bars, i, FIXTURE_IDS.length) : [0, 0, 0];
         Object.assign(lamp.style, glow(rgb));
       });
       id = requestAnimationFrame(tick);

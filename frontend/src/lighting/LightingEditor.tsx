@@ -140,8 +140,8 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
           </Group>
           <Group gap="lg" align="flex-end">
             <Stack gap={2} w={220}>
-              <Text size="xs">速さ（回/拍）: {brush.speed}</Text>
-              <Slider min={0.05} max={4} step={0.05} value={brush.speed} onChange={(speed) => setTool({ ...tool, brush: { ...brush, speed } })} />
+              <Text size="xs">速さ（回/小節）: {brush.speed}</Text>
+              <Slider min={0.25} max={16} step={0.25} value={brush.speed} onChange={(speed) => setTool({ ...tool, brush: { ...brush, speed } })} />
             </Stack>
             <Stack gap={2} w={220}>
               <Text size="xs">明るさ: {brush.brightness}</Text>

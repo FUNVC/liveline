@@ -16,7 +16,7 @@ export type Mode = "paint" | "erase" | "bar";
 
 export type Tool = { mode: Mode; brush: Effect };
 
-const DEFAULT_TOOL: Tool = { mode: "paint", brush: { name: "chase", speed: 0.25, color: [255, 0, 0], brightness: 1 } };
+const DEFAULT_TOOL: Tool = { mode: "paint", brush: { name: "chase", speed: 1, color: [255, 0, 0], brightness: 1 } };
 
 // 編集が止まってからこの時間がたったら保存する。なぞっている間は保存しない
 const AUTOSAVE_MS = 400;

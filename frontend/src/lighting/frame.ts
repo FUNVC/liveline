@@ -34,7 +34,7 @@ function colorOf(scene: Scene, id: FixtureId, t: number, i: number, n: number): 
       return isFlashing(t) ? WHITE : BLACK;
     case "track": {
       const hit = scene.track.at(t);
-      return hit ? renderEffect(hit.effect, hit.beats, i, n) : BLACK;
+      return hit ? renderEffect(hit.effect, hit.bars, i, n) : BLACK;
     }
   }
 }
