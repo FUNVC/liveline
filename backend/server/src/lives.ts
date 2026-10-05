@@ -9,6 +9,7 @@ import {
   MAX_ADDRESS,
   OUTPUT_ROLES,
   LIVE_IMAGE_SLOTS,
+  LATEST_VERSION,
   MAX_FADE_SEC,
   type AssetVersion,
   type Live,
@@ -48,7 +49,7 @@ async function parseSetlist(storage: Storage, liveId: string, value: unknown): P
     }
     const ledger = ledgers.get(songId)!;
     const check = (versionId: unknown, kind: AssetVersion["kind"]) => {
-      if (versionId === null) return null;
+      if (versionId === null || versionId === LATEST_VERSION) return versionId;
       if (!ledger.some((v) => v.id === versionId && v.kind === kind)) {
         throw new HttpError(422, `存在しない ${kind} のバージョンです`);
       }

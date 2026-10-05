@@ -112,7 +112,10 @@ export const MOTION_SIZES: readonly (readonly [width: number, height: number])[]
 // モーション映像の尺が曲の尺とこれ以上ずれていたら、画面で警告する
 export const MOTION_DURATION_TOLERANCE_MS = 500;
 
-// ライブで使う素材のバージョンは、曲ごとに明示して選ぶ。未選択は null
+// バージョンの選択に入れる「最新」。再生やパッケージの書き出しのたびに、その時点で一番新しいバージョンに決まる
+export const LATEST_VERSION = "latest";
+
+// ライブで使う素材のバージョンは、曲ごとに選ぶ。バージョンの id か LATEST_VERSION。未選択は null
 export type SetlistItem = {
   id: string;
   songId: string;
@@ -121,6 +124,16 @@ export type SetlistItem = {
   // 照明は必須ではない。未選択の曲は消灯
   lightingVersionId: string | null;
 };
+
+// 選択（id・最新・未選択）が指すバージョン。台帳は追記順なので、最新は種類が合う最後のもの。なければ undefined
+export function resolveVersion<K extends AssetVersion["kind"]>(
+  ledger: readonly AssetVersion[],
+  kind: K,
+  choice: string | null,
+): Extract<AssetVersion, { kind: K }> | undefined {
+  const ofKind = ledger.filter((v): v is Extract<AssetVersion, { kind: K }> => v.kind === kind);
+  return choice === LATEST_VERSION ? ofKind[ofKind.length - 1] : ofKind.find((v) => v.id === choice);
+}
 
 // 曲間の映像の切り替え方式。音声は方式によらず、通常の音量で最後まで再生して次曲へつなぐ
 export type TransitionMode = "cut" | "fadeOutIn" | "crossfade";

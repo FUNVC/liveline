@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, FileButton, Group, NativeSelect, Table, Text } from "@mantine/core";
 import { IconUpload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import type { AssetVersion, LightingVersion, LyricVersion, MotionVersion, SetlistItem } from "@textalive/shared";
+import { LATEST_VERSION, resolveVersion, type AssetVersion, type LightingVersion, type LyricVersion, type MotionVersion, type SetlistItem } from "@textalive/shared";
 import { api, type Project } from "../shared/api";
 import { formatDateTime, formatTime } from "../shared/format";
 import { notifyError } from "../shared/notify";
@@ -78,9 +78,10 @@ export function VersionCells({
   const lyrics = song?.versions.filter(isLyric) ?? [];
   const motions = song?.versions.filter(isMotion) ?? [];
   const lightings = song?.versions.filter(isLighting) ?? [];
-  const lyric = lyrics.find((v) => v.id === item.lyricVersionId);
-  const motion = motions.find((v) => v.id === item.motionVersionId);
-  const lighting = lightings.find((v) => v.id === item.lightingVersionId);
+  const ledger = song?.versions ?? [];
+  const lyric = resolveVersion(ledger, "lyric", item.lyricVersionId);
+  const motion = resolveVersion(ledger, "motion", item.motionVersionId);
+  const lighting = resolveVersion(ledger, "lighting", item.lightingVersionId);
   const mismatches = lyric && song ? lyricMismatches(lyric, { audioSha256: song.project.audio?.sha256 ?? null, sceneHash: song.sceneHash }) : [];
   return (
     <>
@@ -163,6 +164,8 @@ function VersionSelect<T extends AssetVersion>({
   unselectedLabel?: string;
 }) {
   const newest = versions[versions.length - 1];
+  // 再生リンクは、最新を選んでいるときも実際に使うバージョンを指す
+  const shown = selected === LATEST_VERSION ? newest : versions.find((v) => v.id === selected);
   return (
     <>
       <NativeSelect
@@ -171,17 +174,18 @@ function VersionSelect<T extends AssetVersion>({
         value={selected ?? ""}
         data={[
           { value: "", label: versions.length === 0 ? "バージョンがありません" : unselectedLabel },
+          ...(newest ? [{ value: LATEST_VERSION, label: `最新（${describe(newest)}）` }] : []),
           ...[...versions].reverse().map((v) => ({ value: v.id, label: describe(v) })),
         ]}
         onChange={(e) => onSelect(e.currentTarget.value || null)}
       />
       <Group gap="xs">
-        {selected && previewUrl && (
-          <Anchor size="xs" href={previewUrl(selected)} target="_blank">
+        {shown && previewUrl && (
+          <Anchor size="xs" href={previewUrl(shown.id)} target="_blank">
             再生
           </Anchor>
         )}
-        {selected && newest && selected !== newest.id && (
+        {selected && selected !== LATEST_VERSION && newest && selected !== newest.id && (
           <Text size="xs" c="dimmed">
             より新しいバージョンがあります
           </Text>

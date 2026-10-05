@@ -47,6 +47,15 @@ describe("planFromLive", () => {
     expect(lit("la").problems).toHaveLength(1);
   });
 
+  it("最新を選ぶと、その時点で一番新しいバージョンを使う。バージョンがなければ、映像は問題・照明は消灯", () => {
+    const src = new Map<string, SongSource>([["a", { name: "曲A", audio: audio(100_000), versions: [version("l1", "lyric"), version("l2", "lyric"), version("ma", "motion")] }]]);
+    const latest = planFromLive(live([{ ...item("1", "a", "latest", "latest"), lightingVersionId: "latest" }]), src);
+    expect(latest).toMatchObject({ problems: [], plan: { songs: [{ lyricUrl: "/api/lives/l/songs/a/versions/l2/video", lightingUrl: "" }] } });
+
+    const none = planFromLive(live([{ ...item("1", "b", "latest", "latest"), lightingVersionId: "latest" }]), sources);
+    expect(none.problems.map((p) => p.asset)).toEqual(["モーション映像"]);
+  });
+
   it("種類の違うバージョンや存在しないバージョンは見つからない扱い", () => {
     const { problems } = planFromLive(live([item("1", "a", "ma", "missing")]), sources);
     expect(problems.map((p) => [p.asset, p.reason])).toEqual([

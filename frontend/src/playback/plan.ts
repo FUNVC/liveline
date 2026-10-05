@@ -1,6 +1,6 @@
 // ライブのセットリストから再生計画を作り、必須素材の不足を洗い出す
 
-import type { AssetVersion, AudioInfo, Live } from "@textalive/shared";
+import { LATEST_VERSION, resolveVersion, type AssetVersion, type AudioInfo, type Live } from "@textalive/shared";
 import { api } from "../shared/api";
 import { buildPlan, type Plan } from "./timeline";
 
@@ -33,20 +33,22 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
         problem(asset, "バージョンが選ばれていません");
         return "";
       }
-      if (!source.versions.some((v) => v.id === versionId && v.kind === kind)) {
+      const version = resolveVersion(source.versions, kind, versionId);
+      if (!version) {
         problem(asset, "選ばれたバージョンが見つかりません");
         return "";
       }
-      return api.versionVideoUrl(live.id, item.songId, versionId);
+      return api.versionVideoUrl(live.id, item.songId, version.id);
     };
-    // 照明は必須ではない。選ばれていなければ消灯、選ばれたのに見つからなければ問題にする
+    // 照明は必須ではない。選ばれていなければ消灯、選ばれたのに見つからなければ問題にする。最新を選んでバージョンがなければ消灯
     const lightingUrl = () => {
       if (!item.lightingVersionId) return "";
-      if (!source.versions.some((v) => v.id === item.lightingVersionId && v.kind === "lighting")) {
-        problem("照明の演出データ", "選ばれたバージョンが見つかりません");
+      const version = resolveVersion(source.versions, "lighting", item.lightingVersionId);
+      if (!version) {
+        if (item.lightingVersionId !== LATEST_VERSION) problem("照明の演出データ", "選ばれたバージョンが見つかりません");
         return "";
       }
-      return api.versionLightingUrl(live.id, item.songId, item.lightingVersionId);
+      return api.versionLightingUrl(live.id, item.songId, version.id);
     };
     return {
       itemId: item.id,

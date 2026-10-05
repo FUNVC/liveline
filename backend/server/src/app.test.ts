@@ -356,6 +356,8 @@ describe("素材バージョンとライブ", () => {
     expect((await put([item("a", { lightingVersionId: motion.id })])).status).toBe(422);
     expect((await put([item("a", { motionVersionId: lighting.id })])).status).toBe(422);
     expect((await put([item("a", { lightingVersionId: lighting.id })])).status).toBe(200);
+    // 「最新」は、どの種類にも選べる
+    expect((await put([item("a", { lyricVersionId: "latest", motionVersionId: "latest", lightingVersionId: "latest" })])).status).toBe(200);
     expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(1);
   });
 

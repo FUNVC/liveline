@@ -3,7 +3,7 @@
 
 import { copyFile, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import type { AssetVersion, Live } from "@textalive/shared";
+import { LATEST_VERSION, resolveVersion, type AssetVersion, type Live } from "@textalive/shared";
 import { Hono } from "hono";
 import { HttpError } from "./errors.ts";
 import { SCHEMA_VERSION, SHA256, createStorage, type ProjectData, type Storage } from "./storage.ts";
@@ -99,16 +99,17 @@ async function plan(src: Storage, dst: Storage, live: Live) {
     for (const [kind, asset, versionId, required] of [
       ["lyric", "リリック映像", item.lyricVersionId, true],
       ["motion", "モーション映像", item.motionVersionId, true],
-      // 照明は必須ではない。選ばれていなければ入れない
+      // 照明は必須ではない。選ばれていなければ入れない。「最新」は、書き出す時点の最新を入れる
       ["lighting", "照明の演出データ", item.lightingVersionId, false],
     ] as const) {
       if (!versionId) {
         if (required) problem(asset, "バージョンが選ばれていません");
         continue;
       }
-      const version = song.ledger.find((v) => v.id === versionId && v.kind === kind);
+      const version = resolveVersion(song.ledger, kind, versionId);
       if (!version) {
-        problem(asset, "選ばれたバージョンが見つかりません");
+        // 最新は、バージョンが 1 つもないときだけ見つからない
+        if (required || versionId !== LATEST_VERSION) problem(asset, versionId === LATEST_VERSION ? "バージョンがありません" : "選ばれたバージョンが見つかりません");
         continue;
       }
       if (song.versionIds.has(version.id)) continue;
