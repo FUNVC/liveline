@@ -71,15 +71,22 @@ class LightingEngine {
   }
 
   // 待機中は、同期確認と DMX タブの場面を出す。再生の開始後は、再生位置にある曲の演出データを引く
+  // 曲の編集画面が、音源の再生位置にある演出を確かめるためのプレビュー。待機中の DMX タブの場面より優先する
+  private preview: { track: Track; position: () => number } | null = null;
+
+  setPreview(preview: { track: Track; position: () => number } | null) {
+    this.preview = preview;
+  }
+
   private tick = () => {
     const { settings, session, plan } = playback.getSnapshot();
     const { fixtures } = settings;
     const anchor = playback.syncTestAnchor();
     let frame: Uint8Array;
     if (session.status === "standby") {
-      frame = anchor
-        ? composeFrame(fixtures, SYNC, expectedPos(anchor, nowEpochMs()))
-        : composeFrame(fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000);
+      if (anchor) frame = composeFrame(fixtures, SYNC, expectedPos(anchor, nowEpochMs()));
+      else if (this.preview) frame = composeFrame(fixtures, { kind: "track", track: this.preview.track }, this.preview.position());
+      else frame = composeFrame(fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000);
     } else if (session.status === "ended") {
       frame = composeFrame(fixtures, OFF, 0);
     } else {

@@ -1,6 +1,8 @@
 import type {
   AssetVersion,
   Job,
+  LightingData,
+  LightingVersion,
   LyricVersion,
   Live,
   LiveImageSlot,
@@ -97,6 +99,14 @@ export const api = {
     }),
   versionVideoUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/video`,
   versionLightingUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/lighting`,
+  getLighting: (songId: string, versionId: string) =>
+    request<LightingData>(`/api/projects/${songId}/versions/${versionId}/lighting`),
+  // 保存のたびに新しいバージョンになる
+  saveLighting: (songId: string, name: string, data: LightingData) =>
+    request<LightingVersion>(`/api/projects/${songId}/versions/lighting`, json("POST", { name, data })),
+  // 音源から拍を検出する（AI 環境が要る）。検出できなければ beats は空
+  detectBeats: (songId: string) =>
+    request<{ beats: number[]; bpm: number | null }>(`/api/projects/${songId}/beats`, json("POST", {})),
   listLives: () => request<LiveSummary[]>("/api/lives"),
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),

@@ -11,7 +11,7 @@ export type TrackHit = {
 
 export type Track = { at(posSec: number): TrackHit | null };
 
-const sameEffect = (a: Effect | null, b: Effect | null) =>
+export const sameEffect = (a: Effect | null, b: Effect | null) =>
   a === b ||
   (a !== null && b !== null && a.name === b.name && a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]));
 
