@@ -13,6 +13,7 @@ import type { LightingDraft } from "../lighting/useLightingDraft";
 import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from "./SourceLanes";
 import { sourceGroups, type VoiceView } from "../timing/laneData";
 import { CANVAS_H, drawWaveform } from "../timing/waveform";
+import { useSongLiveId } from "../shared/songLive";
 
 const CHORUS_H = 14;
 // 確定値の 3 段（見出しの下）
@@ -76,6 +77,7 @@ export function Timeline({
   const confirmed = project.timings?.confirmed ?? EMPTY_TIMINGS;
   const durationMs = project.audio!.durationMs;
 
+  const liveId = useSongLiveId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
@@ -91,13 +93,13 @@ export function Timeline({
 
   useEffect(() => {
     let cancelled = false;
-    loadPeaks(api.audioUrl(project.id))
+    loadPeaks(api.audioUrl(liveId, project.id))
       .then((p) => !cancelled && setPeaks(p))
       .catch(notifyError);
     return () => {
       cancelled = true;
     };
-  }, [project.id]);
+  }, [liveId, project.id]);
 
   useEffect(() => {
     const el = scrollRef.current;

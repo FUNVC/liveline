@@ -31,11 +31,12 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export function startExport(project: Project, scene: Scene, settings: VideoSettings) {
+export function startExport(liveId: string, project: Project, scene: Scene, settings: VideoSettings) {
   if (jobs.get(project.id)?.running) return;
   const controller = new AbortController();
   set(project.id, { projectId: project.id, projectName: project.name, running: true, progress: null, result: null, controller });
   exportVideo({
+    liveId,
     project,
     scene,
     settings,

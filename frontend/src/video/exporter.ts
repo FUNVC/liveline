@@ -99,13 +99,14 @@ export type ExportResult = {
 // 書き出しを行い、結果を project の曲の新しいリリック映像バージョンとして登録する。
 // 描画内容が同じ書き出しをやり直すと、送信済みのセグメントは再利用して続きから再開する
 export async function exportVideo(opts: {
+  liveId: string;
   project: Project;
   scene: Scene;
   settings: VideoSettings;
   signal: AbortSignal;
   onProgress: (progress: ExportProgress) => void;
 }): Promise<ExportResult> {
-  const { project, scene, settings, signal, onProgress } = opts;
+  const { liveId, project, scene, settings, signal, onProgress } = opts;
   if (typeof VideoEncoder === "undefined") throw new Error("WebCodecs が使えません。Chrome で開いてください");
   const { width, height } = videoSize(settings.aspect, settings.resolution);
   const { fps } = settings;
@@ -115,10 +116,10 @@ export async function exportVideo(opts: {
   const segments = Math.ceil(totalFrames / segmentFrames);
 
   const signature = await sha256(JSON.stringify({ scene, settings, durationMs, audio: project.audio!.sha256 }));
-  const existing = await api.exportStatus(project.id, signature);
+  const existing = await api.exportStatus(liveId, project.id, signature);
   const register = async (): Promise<ExportResult> => ({
-    url: api.exportVideoUrl(project.id, signature),
-    ...(await api.registerLyricVersion(project.id, signature, await sceneHash(scene))),
+    url: api.exportVideoUrl(liveId, project.id, signature),
+    ...(await api.registerLyricVersion(liveId, project.id, signature, await sceneHash(scene))),
   });
   if (existing.done) return register();
 
@@ -137,10 +138,10 @@ export async function exportVideo(opts: {
         Math.min((s + 1) * segmentFrames, totalFrames),
         signal,
       );
-      await api.putSegment(project.id, signature, s, bytes);
+      await api.putSegment(liveId, project.id, signature, s, bytes);
     }
     onProgress({ segment: segments, segments, resumed: have.size });
-    await api.finishExport(project.id, signature, segments, durationMs);
+    await api.finishExport(liveId, project.id, signature, segments, durationMs);
     return register();
   } finally {
     renderer.destroy();

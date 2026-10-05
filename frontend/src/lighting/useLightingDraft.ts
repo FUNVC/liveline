@@ -23,7 +23,7 @@ const AUTOSAVE_MS = 400;
 
 type Steps = (Effect | null)[];
 
-export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudioElement | null>, persist: (data: LightingData) => void) {
+export function useLightingDraft(liveId: string, project: Project, audioRef: RefObject<HTMLAudioElement | null>, persist: (data: LightingData) => void) {
   const songId = project.id;
   const audioSha256 = project.audio!.sha256;
 
@@ -76,7 +76,7 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
   useEffect(() => {
     let cancelled = false;
     api
-      .listVersions(songId)
+      .listVersions(liveId, songId)
       .then((all) => !cancelled && setVersions(all.filter((v): v is LightingVersion => v.kind === "lighting")))
       .catch(notifyError);
     return () => {
@@ -124,7 +124,7 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
   const detect = async () => {
     setDetecting(true);
     try {
-      const found = await api.detectBeats(songId, bpm);
+      const found = await api.detectBeats(liveId, songId, bpm);
       if (found.beats.length === 0) throw new Error("拍を検出できませんでした");
       show(emptyLightingData(audioSha256, found.beats, found.bpm));
     } catch (e) {
@@ -139,7 +139,7 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
     const version = versions.find((v) => v.id === id);
     if (!version) return;
     try {
-      show(await api.getLighting(songId, version.id), version);
+      show(await api.getLighting(liveId, songId, version.id), version);
     } catch (e) {
       notifyError(e);
     }
@@ -149,7 +149,7 @@ export function useLightingDraft(project: Project, audioRef: RefObject<HTMLAudio
   const register = async () => {
     if (!data) return;
     try {
-      const version = await api.saveLighting(songId, name.trim() || "演出", data);
+      const version = await api.saveLighting(liveId, songId, name.trim() || "演出", data);
       setVersions((all) => [...all, version]);
       setSelectedVersion(version.id);
       notifications.show({ color: "green", message: `「${version.name}」をバージョンとして登録しました` });

@@ -1,5 +1,5 @@
 import { ActionIcon, Anchor, Group, Text, Title } from "@mantine/core";
-import { IconArrowLeft, IconSettings } from "@tabler/icons-react";
+import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { runningCheckCount } from "./editor/useCheckJob";
@@ -8,12 +8,14 @@ import { HomePage } from "./pages/HomePage";
 import { PageTitleProvider } from "./pageTitle";
 import { LivePage } from "./pages/LivePage";
 import { SongPage } from "./pages/SongPage";
-import { livePath, SETTINGS_PATH, songPath } from "./routes";
-import { SettingsPage } from "./pages/SettingsPage";
+import { livePath, songPath } from "./routes";
 import { runningExportCount, useRunningExports } from "./video/exportJobs";
 
 const RedirectToLive = () => <Navigate to={livePath(useParams().liveId ?? "")} replace />;
-const RedirectToSong = () => <Navigate to={songPath(useParams().songId ?? "")} replace />;
+const RedirectToSong = () => {
+  const { liveId = "", songId = "" } = useParams();
+  return <Navigate to={songPath(liveId, songId)} replace />;
+};
 
 export function App() {
   const exporting = useRunningExports();
@@ -56,11 +58,8 @@ export function App() {
                 再生中: {playingLive.name}
               </Anchor>
             )}
-            <ActionIcon component={Link} to={SETTINGS_PATH} variant="subtle" ml="auto" title="設定" aria-label="設定">
-              <IconSettings size={18} />
-            </ActionIcon>
             {exporting.map((job) => (
-              <Text key={job.projectId} size="xs" c="dimmed">
+              <Text key={job.projectId} size="xs" c="dimmed" ml="auto">
                 書き出し中: {job.projectName}
                 {job.progress && `（${job.progress.segment} / ${job.progress.segments} 区間）`}
               </Text>
@@ -70,9 +69,8 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/lives/:liveId" element={<RedirectToLive />} />
             <Route path="/lives/:liveId/:tab" element={<LivePage />} />
-            <Route path="/songs/:songId" element={<RedirectToSong />} />
-            <Route path="/songs/:songId/:tab" element={<SongPage />} />
-            <Route path={SETTINGS_PATH} element={<SettingsPage />} />
+            <Route path="/lives/:liveId/songs/:songId" element={<RedirectToSong />} />
+            <Route path="/lives/:liveId/songs/:songId/:tab" element={<SongPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>

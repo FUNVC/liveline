@@ -16,8 +16,8 @@ type Song = {
   sceneHash: string | null;
 };
 
-async function loadSong(id: string): Promise<Song> {
-  const [project, versions] = await Promise.all([api.getProject(id), api.listVersions(id)]);
+async function loadSong(liveId: string, id: string): Promise<Song> {
+  const [project, versions] = await Promise.all([api.getProject(liveId, id), api.listVersions(liveId, id)]);
   const { lyrics, timings } = project;
   const hash = lyrics && timings ? await sceneHash(buildScene(lyrics, timings.confirmed, project.chorusSections ?? [], project.alignment)) : null;
   return { project, versions, sceneHash: hash };
@@ -48,7 +48,7 @@ export function VersionsPanel({
   const missing = songIds.filter((id) => !songs.has(id));
   useEffect(() => {
     for (const id of missing) {
-      loadSong(id)
+      loadSong(live.id, id)
         .then((song) => setSongs((all) => new Map(all).set(id, song)))
         .catch(notifyError);
     }
@@ -60,7 +60,7 @@ export function VersionsPanel({
   const registerMotion = async (item: SetlistItem, file: File | null) => {
     if (!file) return;
     try {
-      const version = await api.uploadMotion(item.songId, file);
+      const version = await api.uploadMotion(live.id, item.songId, file);
       setSongs((all) => {
         const song = all.get(item.songId);
         return song ? new Map(all).set(item.songId, { ...song, versions: [...song.versions, version] }) : all;
@@ -115,7 +115,7 @@ export function VersionsPanel({
                     selected={item.lyricVersionId}
                     onSelect={(id) => updateItem(item.id, { lyricVersionId: id })}
                     describe={describeVideo}
-                    previewUrl={(id) => api.versionVideoUrl(item.songId, id)}
+                    previewUrl={(id) => api.versionVideoUrl(live.id, item.songId, id)}
                   />
                   {mismatches.map((reason) => (
                     <Text key={reason} size="xs" c="yellow">
@@ -132,7 +132,7 @@ export function VersionsPanel({
                         selected={item.motionVersionId}
                         onSelect={(id) => updateItem(item.id, { motionVersionId: id })}
                         describe={describeVideo}
-                        previewUrl={(id) => api.versionVideoUrl(item.songId, id)}
+                        previewUrl={(id) => api.versionVideoUrl(live.id, item.songId, id)}
                       />
                       {motion && song?.project.audio && motionDurationDiffers(motion, song.project.audio.durationMs) && (
                         <Text size="xs" c="yellow">

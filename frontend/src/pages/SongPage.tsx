@@ -6,12 +6,24 @@ import { ExportPanel } from "../editor/ExportPanel";
 import { Editor, EDITOR_TABS, type EditorTab } from "../editor/Editor";
 import { usePageTitle } from "../pageTitle";
 import { songPath } from "../routes";
+import { engine, useEngine } from "../playback/engine";
 import { api, type Project } from "../shared/api";
+import { SongLiveContext } from "../shared/songLive";
 import { notifyError } from "../shared/notify";
 
 export function SongPage() {
-  const { songId = "", tab } = useParams();
+  const { liveId = "" } = useParams();
+  return (
+    <SongLiveContext.Provider value={liveId}>
+      <SongPageBody />
+    </SongLiveContext.Provider>
+  );
+}
+
+function SongPageBody() {
+  const { liveId = "", songId = "", tab } = useParams();
   const navigate = useNavigate();
+  const { live: playingLive, session } = useEngine();
   const [song, setSong] = useState<Project | null>(null);
   const [notFound, setNotFound] = useState(false);
   usePageTitle("楽曲", song?.name ?? null);
@@ -21,7 +33,7 @@ export function SongPage() {
     setSong(null);
     setNotFound(false);
     api
-      .getProject(songId)
+      .getProject(liveId, songId)
       .then((loaded) => !cancelled && setSong(loaded))
       .catch((e) => {
         if (cancelled) return;
@@ -31,18 +43,28 @@ export function SongPage() {
     return () => {
       cancelled = true;
     };
-  }, [songId]);
+  }, [liveId, songId]);
+
+  // 照明のプレビューは、この曲のライブの器具の設定で出す。ほかのライブを再生中は、そのライブを差し替えない
+  const otherPlaying = session.status === "playing" && playingLive !== null && playingLive.id !== liveId;
+  useEffect(() => {
+    if (otherPlaying || engine.getSnapshot().live?.id === liveId) return;
+    api
+      .getLive(liveId)
+      .then((live) => engine.setLive(live))
+      .catch(notifyError);
+  }, [liveId, otherPlaying]);
 
   const pickAudio = async (file: File | null) => {
     if (!song || !file) return;
     try {
-      setSong(await api.uploadAudio(song.id, file));
+      setSong(await api.uploadAudio(liveId, song.id, file));
     } catch (e) {
       notifyError(e);
     }
   };
 
-  if (!EDITOR_TABS.includes(tab as EditorTab)) return <Navigate to={songPath(songId)} replace />;
+  if (!EDITOR_TABS.includes(tab as EditorTab)) return <Navigate to={songPath(liveId, songId)} replace />;
   if (notFound) return <Text p="md" c="dimmed">楽曲が見つかりません。</Text>;
   if (!song) return null;
 
@@ -73,7 +95,7 @@ export function SongPage() {
 
   // 音源がないうちは、歌詞などの作業ができないので、「一般」だけを出す
   if (!song.audio) {
-    if (tab !== "general") return <Navigate to={songPath(song.id, "general")} replace />;
+    if (tab !== "general") return <Navigate to={songPath(liveId, song.id, "general")} replace />;
     return (
       <Tabs value="general" style={{ flex: 1, minHeight: 0 }}>
         <Tabs.List px="md">
@@ -93,7 +115,7 @@ export function SongPage() {
       <Editor
         project={song}
         tab={tab as EditorTab}
-        onTabChange={(next, options) => navigate(songPath(song.id, next), options)}
+        onTabChange={(next, options) => navigate(songPath(liveId, song.id, next), options)}
         onChange={setSong}
         general={general}
         key={song.id + song.audio.sha256}

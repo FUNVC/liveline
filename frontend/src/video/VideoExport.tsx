@@ -5,8 +5,10 @@ import type { VideoSettings } from "../shared/presets";
 import { usePlaying } from "../playback/engine";
 import { cancelExport, startExport, useExportJob } from "./exportJobs";
 import type { Scene } from "./scene";
+import { useSongLiveId } from "../shared/songLive";
 
 export function VideoExport({ project, scene, settings }: { project: Project; scene: Scene; settings: VideoSettings }) {
+  const liveId = useSongLiveId();
   const [confirmed, setConfirmed] = useState(false);
   const job = useExportJob(project.id);
   const playing = usePlaying();
@@ -26,7 +28,7 @@ export function VideoExport({ project, scene, settings }: { project: Project; sc
           取り消す
         </Button>
       ) : (
-        <Button size="xs" disabled={!confirmed || playing} onClick={() => startExport(project, scene, settings)}>
+        <Button size="xs" disabled={!confirmed || playing} onClick={() => startExport(liveId, project, scene, settings)}>
           MP4 を書き出す
         </Button>
       )}

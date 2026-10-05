@@ -9,7 +9,8 @@ import { EFFECT_LABELS } from "./effects";
 import { useEngine } from "../playback/engine";
 import { Anchor } from "@mantine/core";
 import { Link } from "react-router";
-import { SETTINGS_PATH } from "../routes";
+import { livePath } from "../routes";
+import { useSongLiveId } from "../shared/songLive";
 import { lighting, liveHoldsLighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 import { LightEmulator } from "./LightEmulator";
@@ -21,6 +22,7 @@ const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i,
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
 export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audioRef: RefObject<HTMLAudioElement | null> }) {
+  const liveId = useSongLiveId();
   const { data, tool, setTool } = draft;
   const { status } = useLighting();
   const { session, settings } = useEngine();
@@ -90,8 +92,8 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
       {noFixtures && (
         <Text size="xs" c="yellow">
           器具が設定されていません。
-          <Anchor component={Link} to={SETTINGS_PATH} size="xs">
-            設定の照明プロファイル
+          <Anchor component={Link} to={livePath(liveId, "lighting")} size="xs">
+            ライブの照明プロファイル
           </Anchor>
           で、器具の開始アドレスを入れてください。
         </Text>

@@ -8,6 +8,7 @@ import type {
   LiveImageSlot,
   LiveSummary,
   MotionVersion,
+  OutputSettings,
   ProjectCore,
   ProjectSummary,
   SplitPhrase,
@@ -60,59 +61,63 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+// 曲はライブの中にある
+const songUrl = (liveId: string, songId: string) => `/api/lives/${liveId}/songs/${songId}`;
+
 export const api = {
-  listProjects: () => request<ProjectSummary[]>("/api/projects"),
-  createProject: (name: string) => request<Project>("/api/projects", json("POST", { name })),
+  listSongs: (liveId: string) => request<ProjectSummary[]>(`/api/lives/${liveId}/songs`),
+  createSong: (liveId: string, name: string) => request<Project>(`/api/lives/${liveId}/songs`, json("POST", { name })),
   textaliveToken: () => request<{ token: string }>("/api/textalive-token").then((r) => r.token),
   splitLyrics: (text: string) =>
     request<{ phrases: SplitPhrase[] }>("/api/lyrics/split", json("POST", { text })).then((r) => r.phrases),
   lyricsReadings: (words: string[]) =>
     request<{ readings: string[] }>("/api/lyrics/readings", json("POST", { words })).then((r) => r.readings),
-  getProject: (id: string) => request<Project>(`/api/projects/${id}`),
-  saveProject: (project: Project) =>
-    request<Project>(`/api/projects/${project.id}`, json("PUT", project)),
-  uploadAudio: (id: string, file: File) => {
+  getProject: (liveId: string, id: string) => request<Project>(songUrl(liveId, id)),
+  saveProject: (liveId: string, project: Project) => request<Project>(songUrl(liveId, project.id), json("PUT", project)),
+  uploadAudio: (liveId: string, id: string, file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<Project>(`/api/projects/${id}/audio`, { method: "POST", body: form });
+    return request<Project>(`${songUrl(liveId, id)}/audio`, { method: "POST", body: form });
   },
-  startCheck: (id: string, taps: Record<string, number>) =>
-    request<{ jobId: string }>(`/api/projects/${id}/check`, json("POST", { taps })).then((r) => r.jobId),
+  startCheck: (liveId: string, id: string, taps: Record<string, number>) =>
+    request<{ jobId: string }>(`${songUrl(liveId, id)}/check`, json("POST", { taps })).then((r) => r.jobId),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
   cancelJob: (jobId: string) => request<unknown>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
-  exportStatus: (id: string, signature: string) =>
-    request<{ segments: number[]; done: boolean }>(`/api/projects/${id}/exports/${signature}`),
-  putSegment: (id: string, signature: string, index: number, bytes: ArrayBuffer) =>
-    request<unknown>(`/api/projects/${id}/exports/${signature}/segments/${index}`, { method: "PUT", body: bytes }),
-  finishExport: (id: string, signature: string, count: number, durationMs: number) =>
-    request<{ durationMs: number }>(`/api/projects/${id}/exports/${signature}/finish`, json("POST", { count, durationMs })),
-  exportVideoUrl: (id: string, signature: string) => `/api/projects/${id}/exports/${signature}/video`,
-  listVersions: (songId: string) => request<AssetVersion[]>(`/api/projects/${songId}/versions`),
-  registerLyricVersion: (songId: string, signature: string, sceneHash: string) =>
+  exportStatus: (liveId: string, id: string, signature: string) =>
+    request<{ segments: number[]; done: boolean }>(`${songUrl(liveId, id)}/exports/${signature}`),
+  putSegment: (liveId: string, id: string, signature: string, index: number, bytes: ArrayBuffer) =>
+    request<unknown>(`${songUrl(liveId, id)}/exports/${signature}/segments/${index}`, { method: "PUT", body: bytes }),
+  finishExport: (liveId: string, id: string, signature: string, count: number, durationMs: number) =>
+    request<{ durationMs: number }>(`${songUrl(liveId, id)}/exports/${signature}/finish`, json("POST", { count, durationMs })),
+  exportVideoUrl: (liveId: string, id: string, signature: string) => `${songUrl(liveId, id)}/exports/${signature}/video`,
+  listVersions: (liveId: string, songId: string) => request<AssetVersion[]>(`${songUrl(liveId, songId)}/versions`),
+  registerLyricVersion: (liveId: string, songId: string, signature: string, sceneHash: string) =>
     request<{ version: LyricVersion; created: boolean }>(
-      `/api/projects/${songId}/versions/lyric`,
+      `${songUrl(liveId, songId)}/versions/lyric`,
       json("POST", { signature, sceneHash }),
     ),
   // 数 GB になりうるので、フォームにせず本体にそのまま載せる
-  uploadMotion: (songId: string, file: File) =>
-    request<MotionVersion>(`/api/projects/${songId}/versions/motion?name=${encodeURIComponent(file.name)}`, {
+  uploadMotion: (liveId: string, songId: string, file: File) =>
+    request<MotionVersion>(`${songUrl(liveId, songId)}/versions/motion?name=${encodeURIComponent(file.name)}`, {
       method: "POST",
       body: file,
     }),
-  versionVideoUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/video`,
-  versionLightingUrl: (songId: string, versionId: string) => `/api/projects/${songId}/versions/${versionId}/lighting`,
-  getLighting: (songId: string, versionId: string) =>
-    request<LightingData>(`/api/projects/${songId}/versions/${versionId}/lighting`),
+  versionVideoUrl: (liveId: string, songId: string, versionId: string) => `${songUrl(liveId, songId)}/versions/${versionId}/video`,
+  versionLightingUrl: (liveId: string, songId: string, versionId: string) => `${songUrl(liveId, songId)}/versions/${versionId}/lighting`,
+  getLighting: (liveId: string, songId: string, versionId: string) =>
+    request<LightingData>(`${songUrl(liveId, songId)}/versions/${versionId}/lighting`),
   // 保存のたびに新しいバージョンになる
-  saveLighting: (songId: string, name: string, data: LightingData) =>
-    request<LightingVersion>(`/api/projects/${songId}/versions/lighting`, json("POST", { name, data })),
+  saveLighting: (liveId: string, songId: string, name: string, data: LightingData) =>
+    request<LightingVersion>(`${songUrl(liveId, songId)}/versions/lighting`, json("POST", { name, data })),
   // 音源から拍を検出する（AI 環境が要る）。bpm を渡すと、そのテンポの等間隔の拍にする。検出できなければ beats は空
-  detectBeats: (songId: string, bpm: number | null) =>
-    request<{ beats: number[]; bpm: number | null }>(`/api/projects/${songId}/beats`, json("POST", { bpm })),
+  detectBeats: (liveId: string, songId: string, bpm: number | null) =>
+    request<{ beats: number[]; bpm: number | null }>(`${songUrl(liveId, songId)}/beats`, json("POST", { bpm })),
   listLives: () => request<LiveSummary[]>("/api/lives"),
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),
   saveLive: (live: Live) => request<Live>(`/api/lives/${live.id}`, json("PUT", live)),
+  // 出力の設定は再生中にも変えるので、セットリストなどとは別に保存する
+  saveOutputs: (liveId: string, outputs: OutputSettings) => request<Live>(`/api/lives/${liveId}/outputs`, json("PUT", outputs)),
   // 画像のファイル名は置き換えるたびに変わるので、query に付けて古い画像のキャッシュを避ける
   liveImageUrl: (liveId: string, slot: LiveImageSlot, file: string) =>
     `/api/lives/${liveId}/images/${slot}?f=${encodeURIComponent(file)}`,
@@ -131,5 +136,5 @@ export const api = {
     if (exists) return { exists: true as const, name: body.name as string };
     return { exists: false as const, ...(body as { liveId: string; name: string; songs: number; files: number; bytes: number }) };
   },
-  audioUrl: (id: string) => `/api/projects/${id}/audio`,
+  audioUrl: (liveId: string, id: string) => `${songUrl(liveId, id)}/audio`,
 };

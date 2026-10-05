@@ -22,7 +22,7 @@ describe("planFromLive", () => {
     expect(problems).toEqual([]);
     expect(plan.songs.map((s) => s.startSec)).toEqual([0, 100]);
     expect(plan.totalSec).toBe(200);
-    expect(plan.songs[0].lyricUrl).toBe("/api/projects/a/versions/la/video");
+    expect(plan.songs[0].lyricUrl).toBe("/api/lives/l/songs/a/versions/la/video");
   });
 
   it("音源・リリック映像・モーション映像の不足を曲と素材ごとに挙げる", () => {
@@ -41,7 +41,7 @@ describe("planFromLive", () => {
     const lit = (id: string | null) => planFromLive(live([{ ...item("1", "a", "la", "ma"), lightingVersionId: id }]), withLighting);
 
     expect(lit(null)).toMatchObject({ problems: [], plan: { songs: [{ lightingUrl: "" }] } });
-    expect(lit("li")).toMatchObject({ problems: [], plan: { songs: [{ lightingUrl: "/api/projects/a/versions/li/lighting" }] } });
+    expect(lit("li")).toMatchObject({ problems: [], plan: { songs: [{ lightingUrl: "/api/lives/l/songs/a/versions/li/lighting" }] } });
     expect(lit("missing").problems).toEqual([{ itemId: "1", songName: "曲A", asset: "照明の演出データ", reason: "選ばれたバージョンが見つかりません" }]);
     // 映像のバージョンは、照明には選べない
     expect(lit("la").problems).toHaveLength(1);

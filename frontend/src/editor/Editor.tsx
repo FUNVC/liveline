@@ -17,6 +17,7 @@ import { VideoPanel } from "../video/VideoPanel";
 import { TransportBar } from "./TransportBar";
 import { seekTarget, transportAction } from "../timing/shortcuts";
 import { useCheckJob } from "./useCheckJob";
+import { useSongLiveId } from "../shared/songLive";
 
 // Undo / Redo の対象。打ったタイミング（taps）や音源情報は含めない
 const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections"] as const;
@@ -48,10 +49,11 @@ export function Editor({
   // 「一般」タブの中身。音源がなくても開けるので、Editor の外（SongPage）で作る
   general: ReactNode;
 }) {
+  const liveId = useSongLiveId();
   const audioRef = useRef<HTMLAudioElement>(null);
   // 照明の自動保存は、待っている間に歌詞などが変わっても、そのときの最新の状態に重ねて保存する
   const commitRef = useRef<(patch: Partial<Project>) => void>(() => {});
-  const lightingDraft = useLightingDraft(project, audioRef, (lighting) => commitRef.current({ lighting }));
+  const lightingDraft = useLightingDraft(liveId, project, audioRef, (lighting) => commitRef.current({ lighting }));
   const [rate, setRate] = useState(1);
   const [returnOnPause, setReturnOnPause] = useState(false);
   // 再生を始めた位置。Space で一時停止したときの巻き戻し先
@@ -64,7 +66,7 @@ export function Editor({
   const commit = (patch: Partial<Project>) => {
     const updated = { ...project, ...patch };
     onChange(updated);
-    api.saveProject(updated);
+    api.saveProject(liveId, updated);
   };
   commitRef.current = commit;
 
@@ -77,7 +79,7 @@ export function Editor({
 
   // 歌声で確認した結果は保存せず、画面で持つ。補正は、打ったタップと結果から毎回計算する
   const [check, setCheck] = useState<Check | null>(null);
-  const job = useCheckJob(project.id, (vocal, taps) => setCheck({ vocal, taps }));
+  const job = useCheckJob(liveId, project.id, (vocal, taps) => setCheck({ vocal, taps }));
   const correction = useMemo(
     () => (check && project.lyrics ? correctTaps(project.lyrics, project.taps ?? {}, check.vocal) : null),
     [check, project.lyrics, project.taps],
@@ -174,7 +176,7 @@ export function Editor({
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <audio ref={audioRef} src={api.audioUrl(project.id)} preload="auto" />
+      <audio ref={audioRef} src={api.audioUrl(liveId, project.id)} preload="auto" />
       <TransportBar
         audioRef={audioRef}
         durationMs={project.audio!.durationMs}

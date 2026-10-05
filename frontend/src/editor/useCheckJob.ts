@@ -10,6 +10,7 @@ export const runningCheckCount = () => runningJobs.size;
 // 歌声で確認するジョブを開始し、完了まで 1 秒ごとに状態を確認する。
 // 完了の通知は、確認を始めたときのタップと一緒に行う（待っている間に打ち直されたかを、あとで見分けるため）
 export function useCheckJob(
+  liveId: string,
   projectId: string,
   onDone: (result: CheckResult, taps: Record<string, number>) => void,
 ) {
@@ -50,7 +51,7 @@ export function useCheckJob(
       try {
         setStage("開始中");
         tapsRef.current = taps;
-        setJobId(await api.startCheck(projectId, taps));
+        setJobId(await api.startCheck(liveId, projectId, taps));
       } catch (e) {
         notifyError(e);
       }

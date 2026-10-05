@@ -7,6 +7,7 @@ import { notifyError } from "../shared/notify";
 import { loadPeaks } from "../timing/peaks";
 import { LaneToggles, lanesHeight, SourceLanes } from "./SourceLanes";
 import { CANVAS_H, drawWaveform } from "../timing/waveform";
+import { useSongLiveId } from "../shared/songLive";
 
 const MIN_ZOOM = 10;
 const MAX_ZOOM = 800;
@@ -24,6 +25,7 @@ export function TapTimeline({
   audioRef: RefObject<HTMLAudioElement | null>;
   voice: VoiceView | null;
 }) {
+  const liveId = useSongLiveId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
@@ -38,13 +40,13 @@ export function TapTimeline({
 
   useEffect(() => {
     let cancelled = false;
-    loadPeaks(api.audioUrl(project.id))
+    loadPeaks(api.audioUrl(liveId, project.id))
       .then((p) => !cancelled && setPeaks(p))
       .catch(notifyError);
     return () => {
       cancelled = true;
     };
-  }, [project.id]);
+  }, [liveId, project.id]);
 
   useEffect(() => {
     const el = scrollRef.current;

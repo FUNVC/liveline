@@ -2,9 +2,9 @@ import { Anchor, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import type { LiveSummary, ProjectSummary } from "@textalive/shared";
+import type { LiveSummary } from "@textalive/shared";
 import { usePlaying } from "../playback/engine";
-import { livePath, songPath } from "../routes";
+import { livePath } from "../routes";
 import { api } from "../shared/api";
 import { formatGB } from "../shared/format";
 import { notifyError } from "../shared/notify";
@@ -14,11 +14,9 @@ export function HomePage() {
   // 本番再生中は、ライブの作成・読み込みをしない（再生中のライブの内容が変わりうるため）
   const playing = usePlaying();
   const [lives, setLives] = useState<LiveSummary[] | null>(null);
-  const [songs, setSongs] = useState<ProjectSummary[] | null>(null);
 
   useEffect(() => {
     api.listLives().then(setLives).catch(notifyError);
-    api.listProjects().then(setSongs).catch(notifyError);
   }, []);
 
   const createLive = async () => {
@@ -26,16 +24,6 @@ export function HomePage() {
     if (!name) return;
     try {
       navigate(livePath((await api.createLive(name)).id));
-    } catch (e) {
-      notifyError(e);
-    }
-  };
-
-  const createSong = async () => {
-    const name = window.prompt("楽曲名");
-    if (!name) return;
-    try {
-      navigate(songPath((await api.createProject(name)).id));
     } catch (e) {
       notifyError(e);
     }
@@ -82,20 +70,6 @@ export function HomePage() {
         {lives?.map((live) => (
           <Anchor key={live.id} component={Link} to={livePath(live.id)}>
             {live.name}
-          </Anchor>
-        ))}
-      </Stack>
-      <Stack gap="xs">
-        <Group>
-          <Title order={4}>楽曲</Title>
-          <Button size="xs" variant="light" onClick={createSong}>
-            新規楽曲
-          </Button>
-        </Group>
-        {songs?.length === 0 && <Text c="dimmed">楽曲がありません。新規に作成してください。</Text>}
-        {songs?.map((song) => (
-          <Anchor key={song.id} component={Link} to={songPath(song.id)}>
-            {song.name}
           </Anchor>
         ))}
       </Stack>

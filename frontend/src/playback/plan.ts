@@ -37,7 +37,7 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
         problem(asset, "選ばれたバージョンが見つかりません");
         return "";
       }
-      return api.versionVideoUrl(item.songId, versionId);
+      return api.versionVideoUrl(live.id, item.songId, versionId);
     };
     // 照明は必須ではない。選ばれていなければ消灯、選ばれたのに見つからなければ問題にする
     const lightingUrl = () => {
@@ -46,14 +46,14 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
         problem("照明の演出データ", "選ばれたバージョンが見つかりません");
         return "";
       }
-      return api.versionLightingUrl(item.songId, item.lightingVersionId);
+      return api.versionLightingUrl(live.id, item.songId, item.lightingVersionId);
     };
     return {
       itemId: item.id,
       songId: item.songId,
       name: songName,
       durationSec: (source.audio?.durationMs ?? 0) / 1000,
-      audioUrl: source.audio ? api.audioUrl(item.songId) : "",
+      audioUrl: source.audio ? api.audioUrl(live.id, item.songId) : "",
       lyricUrl: videoUrl("lyric", item.lyricVersionId, "リリック映像"),
       motionUrl: videoUrl("motion", item.motionVersionId, "モーション映像"),
       lightingUrl: lightingUrl(),
