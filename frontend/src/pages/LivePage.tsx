@@ -83,7 +83,7 @@ export function LivePage() {
         <Tabs.Tab value="setlist">セットリスト</Tabs.Tab>
         <Tabs.Tab value="lighting">照明プロファイル</Tabs.Tab>
         <Tabs.Tab value="settings">ライブ設定</Tabs.Tab>
-        <Tabs.Tab value="playback">通し確認・本番再生</Tabs.Tab>
+        <Tabs.Tab value="playback">本番再生</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
