@@ -24,14 +24,6 @@ tasks:
     cmds:
       - uv run python -m textalive_backend.analysis.ml prefetch
 
-  check:
-    desc: テスト、型チェック、lint をまとめて実行する
-    cmds:
-      - cd backend/ai && uv run pytest -q && uv run ruff check src tests
-      - cd backend/server && nr test && nr typecheck
-      - cd frontend && nr test && nr typecheck
-      - cd playback-lab && nr test && nr typecheck
-
   dev:
     desc: server、ai、Vite dev server、デスクトップアプリ（Electron）を mprocs のペインで同時に起動する（Vite は http://localhost:5173。ブラウザでも開ける）。mprocs は brew install mprocs（0.10 以降のコマンド名は dekit）
     cmds:
@@ -66,6 +58,14 @@ tasks:
       APP_URL: http://localhost:5173
     cmds:
       - nr start
+
+  check:
+    desc: テスト、型チェック、lint をまとめて実行する
+    cmds:
+      - cd backend/ai && uv run pytest -q && uv run ruff check src tests
+      - cd backend/server && nr test && nr typecheck
+      - cd frontend && nr test && nr typecheck
+      - cd playback-lab && nr test && nr typecheck
 
   build:
     desc: フロントエンドをビルドする
