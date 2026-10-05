@@ -96,7 +96,12 @@ export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
     if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(404);
     const info = await stat(file).catch(() => null);
     if (info?.isDirectory()) file = path.join(file, "index.html");
-    if (!(await stat(file).catch(() => null))?.isFile()) throw new HttpError(404);
+    if (!(await stat(file).catch(() => null))?.isFile()) {
+      // 画面の URL（/lives/<id>/setlist など）は、リロードしても開けるよう index.html を返す。ファイルや API の取り違えは 404 のまま
+      if (path.extname(c.req.path) !== "" || c.req.path.startsWith("/api/")) throw new HttpError(404);
+      file = path.join(root, "index.html");
+      if (!(await stat(file).catch(() => null))?.isFile()) throw new HttpError(404);
+    }
     return serveFile(c.req.raw, file);
   });
 

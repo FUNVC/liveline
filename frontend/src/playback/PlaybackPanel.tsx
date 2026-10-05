@@ -31,7 +31,7 @@ export function PlaybackPanel() {
   const [drag, setDrag] = useState<number | null>(null);
   const [preview, setPreview] = useState(false);
 
-  if (!live) return <Text c="dimmed">ライブを選ぶか、新規に作成してください。</Text>;
+  if (!live) return null;
 
   const { status } = session;
   const [statusLabel, statusColor] = STATUS_LABELS[status];

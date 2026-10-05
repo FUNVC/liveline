@@ -547,6 +547,18 @@ describe("素材バージョンとライブ", () => {
     });
   });
 
+  test("画面の URL は index.html を返し、存在しないファイルと API は 404", async () => {
+    const dist = path.join(dir, "dist");
+    mkdirSync(path.join(dist, "assets"), { recursive: true });
+    writeFileSync(path.join(dist, "index.html"), "<div id=root></div>");
+    writeFileSync(path.join(dist, "assets", "app.js"), "//");
+    const app = createApp({ workspace: path.join(dir, "ws-dist"), aiUrl: "http://127.0.0.1:1", frontendDist: dist });
+    expect(await (await app.request("/lives/x/playback")).text()).toBe("<div id=root></div>");
+    expect((await app.request("/assets/app.js")).status).toBe(200);
+    expect((await app.request("/assets/missing.js")).status).toBe(404);
+    expect((await app.request("/api/nothing")).status).toBe(404);
+  });
+
   test("UUID 形式でないライブ id は 404", async () => {
     const { app } = setup();
     expect((await app.request("/api/lives/..%2Fx")).status).toBe(404);

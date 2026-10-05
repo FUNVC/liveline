@@ -12,7 +12,7 @@ export function SetlistPanel({
   onSave,
   onChange,
 }: {
-  live: Live | null;
+  live: Live;
   songs: ProjectSummary[];
   // 本番再生中は曲順を変えられない
   locked: boolean;
@@ -20,7 +20,6 @@ export function SetlistPanel({
   onChange: (live: Live) => void;
 }) {
   const [adding, setAdding] = useState<string | null>(null);
-  if (!live) return <Text c="dimmed">ライブを選ぶか、新規に作成してください。</Text>;
 
   const { setlist } = live;
   const move = (index: number, delta: number) => {

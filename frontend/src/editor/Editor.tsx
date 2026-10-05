@@ -29,11 +29,19 @@ const snapshotOf = (p: Project): Snapshot => ({
   chorusSections: p.chorusSections,
 });
 
+export const EDITOR_TABS = ["lyrics", "annotate", "check", "video", "export"] as const;
+export type EditorTab = (typeof EDITOR_TABS)[number];
+
 export function Editor({
   project,
+  tab,
+  onTabChange,
   onChange,
 }: {
   project: Project;
+  // 開いているタブは URL で持つ
+  tab: EditorTab;
+  onTabChange: (tab: EditorTab, options?: { replace?: boolean }) => void;
   onChange: (project: Project) => void;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -41,7 +49,6 @@ export function Editor({
   const [returnOnPause, setReturnOnPause] = useState(false);
   // 再生を始めた位置。Space で一時停止したときの巻き戻し先
   const playStartRef = useRef(0);
-  const [tab, setTab] = useState<string | null>("lyrics");
   const [selection, setSelection] = useState<CharRange | null>(null);
   // 補正・確定の要確認から見本タップに飛ぶときの、打つフレーズ。タブを直接開いたときは使わない
   const [tapPhrase, setTapPhrase] = useState<number | null>(null);
@@ -151,6 +158,11 @@ export function Editor({
     export: "「補正・確定」で確定値を作ると開けます",
   };
   // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある
+  // URL で、まだ開けないタブ（歌詞がない・確定値がないなど）を指していたら、最初のタブへ戻す
+  const allowed = { lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, export: !!ready }[tab];
+  useEffect(() => {
+    if (!allowed) onTabChange("lyrics", { replace: true });
+  });
   const nextStep = !hasLyrics ? blocked.annotate : !hasTaps && !ready ? blocked.check : !ready ? blocked.video : null;
 
   return (
@@ -184,7 +196,7 @@ export function Editor({
       <Tabs
         value={tab}
         onChange={(next) => {
-          setTab(next);
+          onTabChange(next as EditorTab);
           setTapPhrase(null);
         }}
         keepMounted={false}
@@ -233,7 +245,7 @@ export function Editor({
             playFrom={playFrom}
             onTap={(phrase) => {
               setTapPhrase(phrase);
-              setTab("annotate");
+              onTabChange("annotate");
             }}
           />
         </Tabs.Panel>

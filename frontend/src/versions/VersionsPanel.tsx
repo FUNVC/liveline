@@ -32,7 +32,7 @@ export function VersionsPanel({
   locked,
   onSave,
 }: {
-  live: Live | null;
+  live: Live;
   songs: ProjectSummary[];
   // 本番再生中は使用バージョンを変えられない
   locked: boolean;
@@ -40,7 +40,7 @@ export function VersionsPanel({
 }) {
   const [songs, setSongs] = useState<ReadonlyMap<string, Song>>(new Map());
 
-  const songIds = [...new Set(live?.setlist.map((item) => item.songId))];
+  const songIds = [...new Set(live.setlist.map((item) => item.songId))];
   const missing = songIds.filter((id) => !songs.has(id));
   useEffect(() => {
     for (const id of missing) {
@@ -49,8 +49,6 @@ export function VersionsPanel({
         .catch(notifyError);
     }
   }, [missing.join()]);
-
-  if (!live) return <Text c="dimmed">ライブを選ぶか、新規に作成してください。</Text>;
 
   const updateItem = (id: string, patch: Partial<SetlistItem>) =>
     onSave({ setlist: live.setlist.map((item) => (item.id === id ? { ...item, ...patch } : item)) });

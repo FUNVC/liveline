@@ -1,5 +1,5 @@
-// 書き出しの状態をプロジェクトごとに画面の外で持つ。Editor やタブが作り直されても書き出しは止まらず、
-// 書き出し先は開始したときのプロジェクトのまま
+// 書き出しの状態を楽曲ごとに画面の外で持つ。Editor やタブが作り直されても書き出しは止まらず、
+// 書き出し先は開始したときの楽曲のまま
 import { useSyncExternalStore } from "react";
 import type { Project } from "../shared/api";
 import { notifyError } from "../shared/notify";

@@ -7,7 +7,7 @@ export type AudioInfo = {
   sha256: string;
 };
 
-// 歌声で確認した結果（ローカル音源のミリ秒）。画面で持ち、プロジェクトには保存しない
+// 歌声で確認した結果（ローカル音源のミリ秒）。画面で持ち、楽曲には保存しない
 export type CheckResult = {
   // [時刻, 強さ]
   onsets: [number, number][];
