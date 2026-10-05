@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import type { Effect } from "./effects";
+import { DEFAULT_FIXTURES } from "./fixtures";
+import { composeFrame, DMX_SLOTS } from "./frame";
+
+const fixtures = {
+  ...DEFAULT_FIXTURES,
+  a: { address: 1, delayMs: 0 },
+  c: { address: 509, delayMs: 0 },
+};
+
+const solid: Effect = { name: "solid", speed: 1, color: [10, 20, 30], brightness: 1 };
+
+describe("composeFrame", () => {
+  it("CH1 は 255、CH2〜4 が色で、CH5 以降は 0 のまま", () => {
+    const frame = composeFrame(fixtures, { kind: "effect", effect: solid }, 0);
+    expect(frame.length).toBe(DMX_SLOTS);
+    expect([...frame.slice(0, 8)]).toEqual([255, 10, 20, 30, 0, 0, 0, 0]);
+  });
+
+  it("開始アドレスの上限 509 でも 512 に収まる", () => {
+    const frame = composeFrame(fixtures, { kind: "effect", effect: solid }, 0);
+    expect([...frame.slice(508, 512)]).toEqual([255, 10, 20, 30]);
+  });
+
+  it("アドレス未設定の器具は何も書かない", () => {
+    const frame = composeFrame({ ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0 } }, { kind: "effect", effect: solid }, 0);
+    expect(frame.slice(4).every((v) => v === 0)).toBe(true);
+  });
+
+  it("1 台だけ点灯では、ほかの器具は消灯のまま", () => {
+    const frame = composeFrame(fixtures, { kind: "single", id: "c" }, 0);
+    expect([...frame.slice(0, 4)]).toEqual([255, 0, 0, 0]);
+    expect([...frame.slice(508, 512)]).toEqual([255, 255, 255, 255]);
+  });
+
+  it("遅延のある器具は、その分だけ先の時刻の色になる", () => {
+    const flash: Effect = { name: "flash", speed: 1, color: [255, 0, 0], brightness: 1 };
+    const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0 }, b: { address: 5, delayMs: 300 } };
+    // t=0.3 は点灯の終わり際。300ms 先の b は消灯の半周期に入っている
+    const frame = composeFrame(delayed, { kind: "effect", effect: flash }, 0.3);
+    expect(frame[1]).toBe(255);
+    expect(frame[5]).toBe(0);
+  });
+});
