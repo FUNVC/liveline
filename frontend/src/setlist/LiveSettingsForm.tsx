@@ -1,4 +1,5 @@
-import { Button, FileButton, Group, Image, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Button, FileButton, Group, Image, SegmentedControl, Stack, Text, TextInput, Title } from "@mantine/core";
+import { useEffect, useState } from "react";
 import { LIVE_IMAGE_SLOTS, MAX_FADE_SEC, type Live, type LiveImageSlot, type TransitionMode } from "@textalive/shared";
 import { api } from "../shared/api";
 import { CommitNumber } from "../shared/CommitNumber";
@@ -35,12 +36,31 @@ export function LiveSettingsForm({
   const setTransition = (patch: Partial<Live["settings"]["transition"]>) =>
     onSave({ settings: { ...settings, transition: { ...transition, ...patch } } });
 
+  // 入力途中の名前で保存が走らないよう、Enter かフォーカスを外したときに確定する。空の名前はサーバーが拒否するので戻す
+  const [name, setName] = useState(live.name);
+  useEffect(() => setName(live.name), [live.name]);
+  const commitName = () => {
+    const next = name.trim();
+    if (next && next !== live.name) onSave({ name: next });
+    else setName(live.name);
+  };
+
   const upload = (slot: LiveImageSlot, file: File | null) => {
     if (file) api.putLiveImage(live.id, slot, file).then(onChange).catch(notifyError);
   };
 
   return (
     <Stack gap="md">
+      <TextInput
+        size="xs"
+        w={300}
+        label="ライブ名"
+        disabled={locked}
+        value={name}
+        onChange={(e) => setName(e.currentTarget.value)}
+        onBlur={commitName}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
       <Title order={5}>曲間の切り替え</Title>
       <SegmentedControl
         size="xs"
