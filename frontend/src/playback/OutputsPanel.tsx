@@ -9,7 +9,7 @@ import { OUTPUT_ROLES } from "@textalive/shared";
 import { ROLE_LABELS } from "./protocol";
 
 export function OutputsPanel() {
-  const { settings, outputs, session, syncTesting } = useEngine();
+  const { settings, outputs, session, syncTesting, drift } = useEngine();
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [audioOutputs, setAudioOutputs] = useState<{ id: string; label: string }[]>([]);
   // 再生中は出力先を変えられない。映像のタイミング補正は、再生しながら聞き見て合わせるので変えられる
@@ -144,6 +144,59 @@ export function OutputsPanel() {
       <Text size="xs" c="dimmed">
         選んだ音声出力から短い音を 1 秒おきに 5 回鳴らし、同じ時刻に映像 3 出力を白く点滅させます。実際の機器で見聞きしながら補正を手で調整してください（遅延は自動では測りません）。
         照明プロファイルで照明の出力を開いておくと、設定した全器具も同じ時刻に白く点滅します。待機中にだけ使えます。
+      </Text>
+      <Group justify="space-between" maw={760}>
+        <Text size="sm" fw={500}>
+          映像のずれ（再生中に出力ウィンドウが測定）
+        </Text>
+        <Button size="compact-xs" variant="default" onClick={() => engine.resetDrift()}>
+          集計をリセット
+        </Button>
+      </Group>
+      <Table verticalSpacing={4} maw={760}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>出力</Table.Th>
+            <Table.Th>フレーム数</Table.Th>
+            <Table.Th>最大（ms）</Table.Th>
+            <Table.Th>95%（ms）</Table.Th>
+            <Table.Th>1 フレーム超</Table.Th>
+            <Table.Th>補正シーク</Table.Th>
+            <Table.Th>落ちたフレーム</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {OUTPUT_ROLES.map((role) => {
+            const d = drift[role];
+            return (
+              <Table.Tr key={role}>
+                <Table.Td>{ROLE_LABELS[role]}</Table.Td>
+                {d ? (
+                  <>
+                    <Table.Td>{d.count}</Table.Td>
+                    <Table.Td>{d.maxAbsMs.toFixed(1)}</Table.Td>
+                    <Table.Td>{d.p95AbsMs.toFixed(1)}</Table.Td>
+                    <Table.Td>{d.count ? ((d.overFrameCount / d.count) * 100).toFixed(2) : "0"}%</Table.Td>
+                    <Table.Td>{d.seekCount}</Table.Td>
+                    <Table.Td>
+                      {d.droppedFrames} / {d.totalFrames}
+                    </Table.Td>
+                  </>
+                ) : (
+                  <Table.Td colSpan={6}>
+                    <Text size="xs" c="dimmed">
+                      未接続
+                    </Text>
+                  </Table.Td>
+                )}
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+      <Text size="xs" c="dimmed">
+        音声の基準時計から決めた位置と、出力ウィンドウが実際に表示した映像の位置の差です。補正（ms）を足したあとの位置と比べます。
+        PC の中での追従の精度を見るもので、プロジェクターなど機器そのものの表示遅延は含みません。そちらは同期確認のテスト再生で合わせてください。開始・シーク直後の 2 秒は集計に入れません。
       </Text>
     </Stack>
   );

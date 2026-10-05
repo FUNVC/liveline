@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { correct, expectedPos } from "./clock";
+import { correct, DriftStats, expectedPos } from "./clock";
 
 describe("expectedPos", () => {
   it("アンカーからの経過時間を位置に足す", () => {
@@ -29,5 +29,24 @@ describe("correct", () => {
   it("100ms 以上ずれたらシークで戻す", () => {
     expect(correct(0.2, frame)).toEqual({ kind: "seek" });
     expect(correct(-0.1, frame)).toEqual({ kind: "seek" });
+  });
+});
+
+describe("DriftStats", () => {
+  it("最大値・95 パーセンタイル・1 フレーム超の数を出す", () => {
+    const stats = new DriftStats();
+    for (let i = 0; i < 99; i++) stats.add(0.002, 1 / 60);
+    stats.add(-0.05, 1 / 60);
+    expect(stats.count).toBe(100);
+    expect(stats.maxAbsMs).toBeCloseTo(50);
+    expect(stats.overFrameCount).toBe(1);
+    expect(stats.percentileMs(0.95)).toBeLessThan(3);
+  });
+
+  it("200ms を超えるずれも最大値には残る", () => {
+    const stats = new DriftStats();
+    stats.add(1, 1 / 30);
+    expect(stats.maxAbsMs).toBeCloseTo(1000);
+    expect(stats.percentileMs(0.95)).toBe(200.5);
   });
 });

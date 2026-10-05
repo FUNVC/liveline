@@ -24,6 +24,7 @@ import {
   CHANNEL_NAME,
   nowEpochMs,
   ROLE_LABELS,
+  type DriftReport,
   type Message,
   type OutputState,
 } from "./protocol";
@@ -44,6 +45,8 @@ export type EngineSnapshot = {
   // 読み込んだライブの出力の設定。ライブがなければ既定
   settings: OutputSettings;
   syncTesting: boolean;
+  // 出力ウィンドウごとの、映像のずれの直近の集計
+  drift: Partial<Record<OutputRole, DriftReport>>;
 };
 
 const TICK_MS = 100;
@@ -89,6 +92,7 @@ class PlaybackEngine {
       outputs: { lyricA: DISCONNECTED, lyricB: DISCONNECTED, motion: DISCONNECTED },
       settings: DEFAULT_OUTPUT_SETTINGS,
       syncTesting: false,
+      drift: {},
     };
     this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
     setInterval(() => this.session.tick(), TICK_MS);
@@ -149,7 +153,9 @@ class PlaybackEngine {
   }
 
   private onMessage(msg: Message) {
-    if (msg.type === "hello") {
+    if (msg.type === "drift") {
+      this.update({ drift: { ...this.snapshot.drift, [msg.role]: msg } });
+    } else if (msg.type === "hello") {
       this.publish();
       if (msg.role in this.snapshot.outputs) this.setOutput(msg.role as OutputRole, { connected: true, error: null });
     } else if (msg.type === "error" && msg.role in this.snapshot.outputs) {
@@ -311,6 +317,12 @@ class PlaybackEngine {
   }
 
   // --- 同期確認 ---
+
+  /** 出力ウィンドウのずれの集計をやり直す。補正を変えたあとに、その効果だけを見るため */
+  resetDrift() {
+    this.channel.postMessage({ type: "resetDrift" } satisfies Message);
+    this.update({ drift: {} });
+  }
 
   async startSyncTest() {
     if (this.session.state.status !== "standby") return;

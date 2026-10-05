@@ -41,10 +41,25 @@ export type OutputState = {
   syncTest: Anchor | null;
 };
 
-export type ToOutput = OutputState | { type: "retry"; role: Role };
+// 出力ウィンドウが測った、音声の基準時計に対する映像のずれ
+export type DriftReport = {
+  type: "drift";
+  role: OutputRole;
+  frameDurMs: number;
+  count: number;
+  maxAbsMs: number;
+  p95AbsMs: number;
+  overFrameCount: number;
+  seekCount: number;
+  droppedFrames: number;
+  totalFrames: number;
+};
+
+export type ToOutput = OutputState | { type: "retry"; role: Role } | { type: "resetDrift" };
 
 export type FromOutput =
   | { type: "hello"; role: Role }
+  | DriftReport
   | { type: "error"; role: Role; songIndex: number; asset: "lyric" | "motion"; reason: string };
 
 export type Message = ToOutput | FromOutput;

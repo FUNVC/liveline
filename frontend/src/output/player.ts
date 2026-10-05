@@ -2,9 +2,9 @@
 // 音声の基準時計から決めた期待位置に映像を合わせる（ずれが大きければシークし直し、小さければ再生速度で追従する）。
 // 次の曲は、もう一方の <video> に先読みしておき、曲の境目で切り替える。
 
-import { correct, expectedPos } from "../playback/clock";
+import { correct, DriftStats, expectedPos } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
-import type { OutputRole } from "@textalive/shared";
+import { OUTPUT_ROLES, type OutputRole } from "@textalive/shared";
 import { isFlashing } from "../playback/syncTest";
 import { visualAt } from "../playback/transition";
 
@@ -12,6 +12,9 @@ import { visualAt } from "../playback/transition";
 const SKIP_SEEK_SEC = 0.1;
 // seeked が来ないシークで追従が止まったままにならないよう、待つ時間に上限を置く
 const SEEK_TIMEOUT_MS = 2000;
+// 開始・シーク直後は追従している途中なので、ずれの集計に入れない
+const SETTLE_MS = 2000;
+const DRIFT_REPORT_MS = 1000;
 
 class Slot {
   index = -1;
@@ -57,6 +60,9 @@ export class OutputPlayer {
   private seekLatencySec = 0.2;
   // 新しい操作が来たら、前の操作の続きを止めるための番号
   private token = 0;
+  private drift = new DriftStats();
+  private seekCount = 0;
+  private settleUntil = 0;
 
   constructor(
     root: HTMLElement,
@@ -83,7 +89,13 @@ export class OutputPlayer {
       const msg = e.data;
       if (msg.type === "state") this.onState(msg);
       else if (msg.type === "retry" && msg.role === this.role) this.retry();
+      else if (msg.type === "resetDrift") {
+        this.drift = new DriftStats();
+        this.seekCount = 0;
+      }
     };
+    // プレビューは補正しないので測らない
+    if ((OUTPUT_ROLES as readonly Role[]).includes(role)) setInterval(() => this.reportDrift(role as OutputRole), DRIFT_REPORT_MS);
     this.channel.postMessage({ type: "hello", role } satisfies Message);
     requestAnimationFrame(this.render);
   }
@@ -123,6 +135,22 @@ export class OutputPlayer {
       songIndex: slot.index,
       asset: this.kind,
       reason: error?.message || `読み込めません（コード ${error?.code}）`,
+    } satisfies Message);
+  }
+
+  private reportDrift(role: OutputRole) {
+    const quality = this.slots.map((slot) => slot.video.getVideoPlaybackQuality());
+    this.channel.postMessage({
+      type: "drift",
+      role,
+      frameDurMs: (this.active?.frameDurSec ?? 0) * 1000,
+      count: this.drift.count,
+      maxAbsMs: this.drift.maxAbsMs,
+      p95AbsMs: this.drift.percentileMs(0.95),
+      overFrameCount: this.drift.overFrameCount,
+      seekCount: this.seekCount,
+      droppedFrames: quality.reduce((sum, q) => sum + q.droppedVideoFrames, 0),
+      totalFrames: quality.reduce((sum, q) => sum + q.totalVideoFrames, 0),
     } satisfies Message);
   }
 
@@ -181,6 +209,7 @@ export class OutputPlayer {
         clearTimeout(timer);
         slot.video.removeEventListener("seeked", done);
         slot.seeking = false;
+        this.settleUntil = performance.now() + SETTLE_MS;
         resolve();
       };
       const timer = setTimeout(done, SEEK_TIMEOUT_MS);
@@ -216,6 +245,7 @@ export class OutputPlayer {
       await new Promise((resolve) => setTimeout(resolve, untilStartSec * 1000));
       if (token !== this.token || slot !== this.active) return;
     }
+    this.settleUntil = performance.now() + SETTLE_MS;
     await video.play().catch(() => this.reportError(slot));
   }
 
@@ -232,9 +262,13 @@ export class OutputPlayer {
     const expected = this.localAt(s, performance.timeOrigin + meta.expectedDisplayTime, slot);
     // 曲の頭より前や動画の終わり以降は、合わせる位置がない
     if (expected <= 0 || expected >= slot.video.duration - 0.2) return;
-    const c = correct(meta.mediaTime - expected, slot.frameDurSec);
-    if (c.kind === "seek") void this.seekToExpected(slot, s);
-    else slot.video.playbackRate = c.rate;
+    const driftSec = meta.mediaTime - expected;
+    if (performance.now() >= this.settleUntil) this.drift.add(driftSec, slot.frameDurSec);
+    const c = correct(driftSec, slot.frameDurSec);
+    if (c.kind === "seek") {
+      this.seekCount++;
+      void this.seekToExpected(slot, s);
+    } else slot.video.playbackRate = c.rate;
   }
 
   private show(opacity: { video: number; hold: number; cover: number; still: number; flash: number }) {

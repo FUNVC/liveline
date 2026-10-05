@@ -22,3 +22,33 @@ export function correct(driftSec: number, frameDurSec: number): Correction {
   const delta = Math.max(-MAX_RATE_DELTA, Math.min(MAX_RATE_DELTA, -driftSec));
   return { kind: "rate", rate: 1 + delta };
 }
+
+const BIN_MS = 0.5;
+const MAX_MS = 200;
+
+/** 1 時間分のフレームでもメモリを使わないよう、ずれの絶対値をヒストグラムで持つ */
+export class DriftStats {
+  private bins = new Array<number>(Math.ceil(MAX_MS / BIN_MS) + 1).fill(0);
+  count = 0;
+  maxAbsMs = 0;
+  overFrameCount = 0;
+
+  add(driftSec: number, frameDurSec: number): void {
+    const abs = Math.abs(driftSec) * 1000;
+    this.count++;
+    this.maxAbsMs = Math.max(this.maxAbsMs, abs);
+    if (abs > frameDurSec * 1000) this.overFrameCount++;
+    this.bins[Math.min(this.bins.length - 1, Math.floor(abs / BIN_MS))]++;
+  }
+
+  percentileMs(p: number): number {
+    if (this.count === 0) return 0;
+    const target = Math.ceil(this.count * p);
+    let seen = 0;
+    for (let i = 0; i < this.bins.length; i++) {
+      seen += this.bins[i];
+      if (seen >= target) return (i + 1) * BIN_MS;
+    }
+    return MAX_MS;
+  }
+}
