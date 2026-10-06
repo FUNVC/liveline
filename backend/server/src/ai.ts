@@ -48,17 +48,6 @@ export function aiRoutes(storage: Storage, aiUrl: string) {
     );
   });
 
-  // 拍の検出。数秒で終わるので、ジョブにせず結果をそのまま返す
-  app.post("/api/lives/:liveId/songs/:songId/beats", async (c) => {
-    const { liveId, songId } = c.req.param();
-    const project = await storage.readProject(liveId, songId);
-    if (!project.audio) throw new HttpError(409, "音源を取り込んでから実行してください");
-    const body = await c.req.json().catch(() => null);
-    const bpm = body?.bpm ?? null;
-    if (bpm !== null && !(typeof bpm === "number" && bpm >= 30 && bpm <= 300)) throw new HttpError(422, "bpm は 30〜300 の数値にしてください");
-    return forward(aiUrl, "/beats", post({ audio_path: path.join(storage.songDir(liveId, songId), project.audio.path), bpm }));
-  });
-
   app.get("/api/jobs/:id", (c) => forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}`));
   app.post("/api/jobs/:id/cancel", (c) =>
     forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}/cancel`, { method: "POST" }),

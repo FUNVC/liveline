@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Hono } from "hono";
 import { aiRoutes } from "./ai.ts";
+import { beatsRoutes } from "./beats.ts";
 import { HttpError } from "./errors.ts";
 import { exportsRoutes } from "./exports.ts";
 import { serveFile } from "./files.ts";
@@ -88,6 +89,7 @@ export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
   app.route("/", versionsRoutes(storage));
   app.route("/", livesRoutes(storage));
   app.route("/", packagesRoutes(storage));
+  app.route("/", beatsRoutes(storage));
   app.route("/", aiRoutes(storage, aiUrl));
 
   // API ルートより後に登録して、/api を静的ファイルが覆わないようにする

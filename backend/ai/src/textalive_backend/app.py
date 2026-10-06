@@ -1,10 +1,9 @@
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from . import jobs, lyrics_text
-from .analysis import beats
 
 app = FastAPI()
 
@@ -15,12 +14,6 @@ class LyricsText(BaseModel):
 
 class Words(BaseModel):
     words: list[str]
-
-
-class BeatRequest(BaseModel):
-    audio_path: Path
-    # 分かっていれば渡す。そのテンポの等間隔の拍にする
-    bpm: float | None = Field(default=None, ge=30, le=300)
 
 
 class StartJob(BaseModel):
@@ -40,15 +33,6 @@ def split_lyrics(body: LyricsText):
 def readings(body: Words):
     # 強制アラインメントに使う読み。単語ごとの上書きがないときの値を、画面に見せるために返す
     return {"readings": [lyrics_text.reading(w) for w in body.words]}
-
-
-@app.post("/beats")
-def detect_beats(body: BeatRequest):
-    # 数秒で終わるので、ジョブにせず、そのまま返す
-    try:
-        return beats.detect(body.audio_path, body.bpm)
-    except RuntimeError as e:
-        raise HTTPException(422, str(e)) from None
 
 
 @app.post("/jobs")

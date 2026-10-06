@@ -51,14 +51,3 @@ def test_確認の実行中は別の確認を始められない(client, wav, mon
 def test_存在しないジョブは404(client):
     assert client.get("/jobs/none").status_code == 404
     assert client.post("/jobs/none/cancel").status_code == 404
-
-
-def test_拍の検出は音源のパスを受け取り_読み込めなければ422(client, wav, tmp_path):
-    ok = client.post("/beats", json={"audio_path": str(wav)})
-    assert ok.status_code == 200
-    # 1.5 秒の音は短すぎて拍を検出しない
-    assert ok.json() == {"beats": [], "bpm": None}
-
-    broken = tmp_path / "broken.wav"
-    broken.write_bytes(b"not audio")
-    assert client.post("/beats", json={"audio_path": str(broken)}).status_code == 422
