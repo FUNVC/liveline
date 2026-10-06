@@ -10,7 +10,7 @@ import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
-import { EFFECT_NAMES, FIXTURE_IDS, type Effect, type EffectName, type LightingData, type FixtureId, type Rgb } from "@textalive/shared";
+import { FIXTURE_IDS, type Effect, type LightingData, type FixtureId, type Rgb } from "@textalive/shared";
 import { composeFrame, type Scene } from "./frame";
 import { compileTrack, type Track } from "./track";
 
@@ -32,7 +32,7 @@ const OFF: Scene = { kind: "off" };
 export const liveHoldsLighting = (status: SessionStatus) => status === "playing" || status === "paused" || status === "fatal";
 const SYNC: Scene = { kind: "sync" };
 
-const DEFAULT_EFFECT: Effect = { name: EFFECT_NAMES[0], speed: 0.5, color: [255, 0, 0], brightness: 1 };
+const DEFAULT_EFFECT: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
 
 class LightingEngine {
   private listeners = new Set<() => void>();
@@ -189,17 +189,12 @@ class LightingEngine {
     this.setScene({ kind: "single", id });
   }
 
-  selectEffect(name: EffectName) {
-    const effect = { ...this.snapshot.effect, name };
-    this.update({ effect });
-    this.setScene({ kind: "effect", effect });
-  }
-
-  // 演出の速さ・色・明るさ。演出中なら、時刻は続けたまま反映する
-  setEffect(patch: Partial<Omit<Effect, "name">>) {
+  // 光り方を変えたときは、演出を最初から出す。それ以外（向き・色・速さ・明るさ）は、演出中なら時刻を続けたまま反映する
+  setEffect(patch: Partial<Effect>) {
     const effect = { ...this.snapshot.effect, ...patch };
-    const scene = this.snapshot.scene.kind === "effect" ? { kind: "effect" as const, effect } : this.snapshot.scene;
-    this.update({ effect, scene });
+    this.update({ effect });
+    if (patch.pattern) this.setScene({ kind: "effect", effect });
+    else if (this.snapshot.scene.kind === "effect") this.update({ scene: { kind: "effect", effect } });
   }
 }
 

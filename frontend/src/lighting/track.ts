@@ -14,7 +14,10 @@ export type Track = { at(posSec: number): TrackHit | null };
 
 export const sameEffect = (a: Effect | null, b: Effect | null) =>
   a === b ||
-  (a !== null && b !== null && a.name === b.name && a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]));
+  (a !== null && b !== null && a.pattern === b.pattern &&
+    a.direction === b.direction &&
+    a.palette === b.palette &&
+    a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]));
 
 /**
  * 再生位置を「拍の位置」（小数）にする。i + 0.5 は i 番目の拍と次の拍の真ん中。

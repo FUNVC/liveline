@@ -2,7 +2,7 @@ import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
 import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, nearestBarHead, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats } from "./editing";
 
-const red: Effect = { name: "solid", speed: 1, color: [255, 0, 0], brightness: 1 };
+const red: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
 
 describe("paintRange", () => {
   it("両端を含めて塗り、元の配列は変えない", () => {

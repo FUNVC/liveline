@@ -2,8 +2,8 @@ import type { Effect } from "@textalive/shared";
 import { describe, expect, it } from "vitest";
 import { beatPosition, compileTrack } from "./track";
 
-const chase: Effect = { name: "chase", speed: 1, color: [255, 0, 0], brightness: 1 };
-const flash: Effect = { name: "flash", speed: 1, color: [255, 0, 0], brightness: 1 };
+const chase: Effect = { pattern: "chase", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
+const flash: Effect = { pattern: "flash", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
 
 describe("beatPosition", () => {
   const beats = [1, 2, 4];
@@ -44,7 +44,7 @@ describe("compileTrack", () => {
 
   it("動作が変わる拍で、演出の時間を 0 からやり直す", () => {
     const track = compileTrack({ beatsPerBar: 4, beats: [0, 1, 2, 3], steps: [chase, chase, flash, flash] });
-    expect(track.at(1.9)?.effect.name).toBe("chase");
+    expect(track.at(1.9)?.effect.pattern).toBe("chase");
     expect(track.at(2)).toEqual({ effect: flash, bars: 0 });
     expect(track.at(3.5)?.bars).toBeCloseTo(0.375);
   });

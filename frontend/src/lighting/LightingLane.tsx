@@ -5,7 +5,7 @@ import type { Effect } from "@textalive/shared";
 import { type MouseEvent } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
 import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, clampToEmpty, moveBlock, movableBeats, paintRange, resizeBlock, type LightingBlock } from "./editing";
-import { EFFECT_LABELS } from "./effects";
+import { effectLabel } from "./effects";
 import type { LightingDraft } from "./useLightingDraft";
 
 // 見出しと行の高さ
@@ -15,7 +15,7 @@ const EDGE_PX = 6;
 export const LIGHTING_LANE_H = LABEL_H + ROW_H;
 
 function background(effect: Effect): string {
-  if (effect.name === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
+  if (effect.palette === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
   const [r, g, b] = effect.color.map((v) => Math.round(v * effect.brightness));
   return `rgb(${r}, ${g}, ${b})`;
 }
@@ -130,7 +130,7 @@ export function LightingLane({
           return (
             <div
               key={block.from}
-              title={`${EFFECT_LABELS[block.effect.name]}（速さ ${block.effect.speed}、明るさ ${block.effect.brightness}）`}
+              title={`${effectLabel(block.effect)}（速さ ${block.effect.speed}、明るさ ${block.effect.brightness}）`}
               style={{
                 position: "absolute",
                 top: 0,
@@ -166,7 +166,7 @@ export function LightingLane({
                     }}
                   />
                 ))}
-              {EFFECT_LABELS[block.effect.name]}
+              {effectLabel(block.effect)}
             </div>
           );
         })}
