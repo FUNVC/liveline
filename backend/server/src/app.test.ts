@@ -378,14 +378,15 @@ describe("素材バージョンとライブ", () => {
     const live = await ctx.live();
     const { outputs } = live.settings;
     const put = (fixture: unknown) => ctx.json("PUT", `/api/lives/${live.id}/outputs`, { ...outputs, fixtures: { ...outputs.fixtures, a: fixture } });
-    expect((await put({ address: 509, delayMs: 30 })).status).toBe(200);
-    expect((await ctx.live()).settings.outputs.fixtures.a).toEqual({ address: 509, delayMs: 30 });
+    expect((await put({ address: 509, delayMs: 30, fadeMs: 200 })).status).toBe(200);
+    expect((await ctx.live()).settings.outputs.fixtures.a).toEqual({ address: 509, delayMs: 30, fadeMs: 200 });
     // セットリストの保存は、出力の設定を古い値に戻さない
     await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [], settings: live.settings });
-    expect((await ctx.live()).settings.outputs.fixtures.a).toEqual({ address: 509, delayMs: 30 });
-    expect((await put({ address: 510, delayMs: 0 })).status).toBe(422);
-    expect((await put({ address: 0, delayMs: 0 })).status).toBe(422);
-    expect((await put({ address: null, delayMs: -1 })).status).toBe(422);
+    expect((await ctx.live()).settings.outputs.fixtures.a).toEqual({ address: 509, delayMs: 30, fadeMs: 200 });
+    expect((await put({ address: 510, delayMs: 0, fadeMs: 0 })).status).toBe(422);
+    expect((await put({ address: 0, delayMs: 0, fadeMs: 0 })).status).toBe(422);
+    expect((await put({ address: null, delayMs: -1, fadeMs: 0 })).status).toBe(422);
+    expect((await put({ address: null, delayMs: 0, fadeMs: -1 })).status).toBe(422);
   });
 
   test("切り替え設定は範囲を検査して保存し、画像のファイル名はクライアントから変えられない", async () => {

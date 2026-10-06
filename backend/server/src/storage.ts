@@ -251,6 +251,8 @@ export function createStorage(workspace: string) {
   async function readLive(liveId: string): Promise<Live> {
     const live = await readJson<Live | null>(liveFile(liveId), null);
     if (!live) throw new HttpError(404);
+    // fadeMs を足す前に保存したライブには、器具の fadeMs がない
+    for (const fixture of Object.values(live.settings.outputs.fixtures)) fixture.fadeMs ??= 0;
     return live;
   }
 

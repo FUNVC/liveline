@@ -19,7 +19,7 @@ const STATUS_LABELS = {
 const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
-// 照明プロファイル。器具 a〜h の開始アドレスと遅延、DMX の出力、演出テスト。ライブごとに持ち、そのライブの曲の編集と再生で使う
+// 照明プロファイル。器具 a〜h の開始アドレス・遅延・フェード、DMX の出力、演出テスト。ライブごとに持ち、そのライブの曲の編集と再生で使う
 export function LightingProfile() {
   const { settings, session } = useEngine();
   const { status, error, scene, effect } = useLighting();
@@ -76,12 +76,13 @@ export function LightingProfile() {
               <Table.Th>使う</Table.Th>
               <Table.Th>開始アドレス</Table.Th>
               <Table.Th>遅延（ms）</Table.Th>
+              <Table.Th>フェード（ms）</Table.Th>
               <Table.Th>確認</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {FIXTURE_IDS.map((id) => {
-              const { address, delayMs } = settings.fixtures[id];
+              const { address, delayMs, fadeMs } = settings.fixtures[id];
               const lit = scene.kind === "single" && scene.id === id;
               return (
                 <Table.Tr key={id}>
@@ -120,6 +121,17 @@ export function LightingProfile() {
                   </Table.Td>
                   <Table.Td>
                     {address !== null && (
+                      <CommitNumber
+                        width={90}
+                        step={10}
+                        decimalScale={0}
+                        value={fadeMs}
+                        onCommit={(v) => setFixture(id, { fadeMs: Math.max(0, v) })}
+                      />
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    {address !== null && (
                       <Button size="compact-xs" variant={lit ? "filled" : "light"} disabled={!open} onClick={() => lighting.lightOne(id)}>
                         この器具だけ点灯
                       </Button>
@@ -132,6 +144,7 @@ export function LightingProfile() {
         </Table>
         <Text size="xs" c="dimmed">
           開始アドレスは、器具本体で設定した値に合わせます（モードは d 系、設定後に ENTER で保存）。遅延は、値を送ってから光るまでの遅れで、その分だけ先の時刻の値を送って補います。
+          フェードは、値の変化をなだらかにする時間で、値の変化に内蔵のフェードがかかる器具と見た目を揃えるために使います。内蔵のフェードがある器具は 0、ない器具は内蔵の長さに合わせます（配線確認と同期確認の点灯にはかけません）。
           並び順は a→h で、チェイスなどはこの順を左から右として動かします。このライブの設定として保存します。
         </Text>
       </Stack>

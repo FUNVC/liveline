@@ -8,8 +8,8 @@ import { compileTrack } from "./track";
 
 const fixtures = {
   ...DEFAULT_FIXTURES,
-  a: { address: 1, delayMs: 0 },
-  c: { address: 509, delayMs: 0 },
+  a: { address: 1, delayMs: 0, fadeMs: 0 },
+  c: { address: 509, delayMs: 0, fadeMs: 0 },
 };
 
 const solid: Effect = { name: "solid", speed: 1, color: [10, 20, 30], brightness: 1 };
@@ -27,7 +27,7 @@ describe("composeFrame", () => {
   });
 
   it("アドレス未設定の器具は何も書かない", () => {
-    const frame = composeFrame({ ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0 } }, { kind: "effect", effect: solid }, 0);
+    const frame = composeFrame({ ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs: 0 } }, { kind: "effect", effect: solid }, 0);
     expect(frame.slice(4).every((v) => v === 0)).toBe(true);
   });
 
@@ -39,7 +39,7 @@ describe("composeFrame", () => {
 
   it("遅延のある器具は、その分だけ先の時刻の色になる", () => {
     const flash: Effect = { name: "flash", speed: 1, color: [255, 0, 0], brightness: 1 };
-    const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0 }, b: { address: 5, delayMs: 300 } };
+    const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs: 0 }, b: { address: 5, delayMs: 300, fadeMs: 0 } };
     // t=0.3 は点灯の終わり際。300ms 先の b は消灯の半周期に入っている
     const frame = composeFrame(delayed, { kind: "effect", effect: flash }, 0.3);
     expect(frame[1]).toBe(255);
@@ -49,10 +49,40 @@ describe("composeFrame", () => {
   it("曲の演出データは、器具ごとの遅延の分だけ先の位置を引く", () => {
     const red: Effect = { name: "solid", speed: 0, color: [255, 0, 0], brightness: 1 };
     const track = compileTrack({ beats: [0, 1, 2], beatsPerBar: 4, steps: [null, red, null] });
-    const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0 }, b: { address: 5, delayMs: 500 } };
+    const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs: 0 }, b: { address: 5, delayMs: 500, fadeMs: 0 } };
     // 位置 0.6 は消灯の拍。500ms 先の b は、赤の拍に入っている
     const frame = composeFrame(delayed, { kind: "track", track }, 0.6);
     expect([...frame.slice(0, 4)]).toEqual([255, 0, 0, 0]);
     expect([...frame.slice(4, 8)]).toEqual([255, 255, 0, 0]);
+  });
+
+  describe("仮想フェード", () => {
+    const flash: Effect = { name: "flash", speed: 1, color: [200, 0, 0], brightness: 1 };
+    const withFade = (fadeMs: number) => ({ ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs } });
+    const red = (fadeMs: number, t: number) => composeFrame(withFade(fadeMs), { kind: "effect", effect: flash }, t)[1];
+
+    it("0 ならフェードをかけず、切り替わりは一瞬で変わる", () => {
+      expect(red(0, 0.49)).toBe(200);
+      expect(red(0, 0.5)).toBe(0);
+    });
+
+    it("消灯に切り替わった後、フェードの時間をかけて暗くなる", () => {
+      // flash は 0.5 秒で消灯に切り替わる。200ms のフェードなら、0.6 秒はその途中
+      const mid = red(200, 0.6);
+      expect(mid).toBeGreaterThan(0);
+      expect(mid).toBeLessThan(200);
+      expect(red(200, 0.75)).toBe(0);
+    });
+
+    it("切り替わる前の値は、フェードの時間が過ぎるまで届かない", () => {
+      // 点灯の開始（t=1.0）から 100ms 後は、200ms のフェードでは半分ほど
+      expect(red(200, 1.1)).toBeGreaterThan(60);
+      expect(red(200, 1.1)).toBeLessThan(140);
+    });
+
+    it("配線確認と同期確認の場面にはかけない", () => {
+      const single = composeFrame(withFade(500), { kind: "single", id: "a" }, 0);
+      expect([...single.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+    });
   });
 });

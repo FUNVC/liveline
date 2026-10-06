@@ -156,6 +156,8 @@ export type FixtureSettings = {
   address: number | null;
   // 値を送ってから光るまでの遅れ（ミリ秒）。照明をこの分だけ前倒しで出す
   delayMs: number;
+  // 値の変化をなだらかにする時間（ミリ秒）。値の変化に内蔵のフェードがかかる器具と見た目を揃えるため、かからない器具に仮想のフェードを足す。0 なら足さない
+  fadeMs: number;
 };
 
 // CH1〜4 の 4 チャンネルが 512 に収まる最大の開始アドレス
@@ -176,7 +178,7 @@ export const DEFAULT_OUTPUT_SETTINGS: OutputSettings = {
   displayIds: { lyricA: null, lyricB: null, motion: null },
   audioDeviceId: null,
   offsetsMs: { lyricA: 0, lyricB: 0, motion: 0 },
-  fixtures: Object.fromEntries(FIXTURE_IDS.map((id) => [id, { address: null, delayMs: 0 }])) as Record<FixtureId, FixtureSettings>,
+  fixtures: Object.fromEntries(FIXTURE_IDS.map((id) => [id, { address: null, delayMs: 0, fadeMs: 0 }])) as Record<FixtureId, FixtureSettings>,
 };
 
 export type LiveSettings = {

@@ -89,12 +89,13 @@ function parseOutputs(value: unknown): OutputSettings {
       return v;
     }),
     fixtures: pick(FIXTURE_IDS, (id) => {
-      const { address, delayMs } = fixtures?.[id] ?? {};
+      const { address, delayMs, fadeMs } = fixtures?.[id] ?? {};
       if (address !== null && !(Number.isInteger(address) && address >= 1 && address <= MAX_ADDRESS)) {
         throw new HttpError(422, `器具 ${id} のアドレスは 1〜${MAX_ADDRESS} にしてください`);
       }
       if (typeof delayMs !== "number" || !(delayMs >= 0)) throw new HttpError(422, `器具 ${id} の遅延は 0 以上にしてください`);
-      return { address, delayMs };
+      if (typeof fadeMs !== "number" || !(fadeMs >= 0)) throw new HttpError(422, `器具 ${id} のフェードは 0 以上にしてください`);
+      return { address, delayMs, fadeMs };
     }),
   };
 }
