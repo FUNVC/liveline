@@ -1,17 +1,18 @@
-import { Tabs, Text } from "@mantine/core";
+import { Divider, Stack, Tabs, Text } from "@mantine/core";
 import { IconAdjustments, IconBulb, IconFileText, IconHandFinger, IconMovie, IconSettings } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "../shared/api";
 import { CheckPanel } from "./CheckPanel";
-import { correctTaps, type Check } from "../timing/correct";
+import { correctTaps, tapsChanged, type Check } from "../timing/correct";
 import type { CharRange } from "../timing/edit";
 import { emptyHistory, record, redo, undo, type History } from "../timing/history";
+import { BeatSettings } from "../lighting/BeatSettings";
 import { LightingEditor } from "../lighting/LightingEditor";
 import { useLightingDraft } from "../lighting/useLightingDraft";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
+import { tapsFromTimings } from "../timing/timingsFromTaps";
 import type { VoiceView } from "../timing/laneData";
-import { TapTimeline } from "./TapTimeline";
 import { Timeline } from "./Timeline";
 import { VideoPanel } from "../video/VideoPanel";
 import { TransportBar } from "./TransportBar";
@@ -19,14 +20,15 @@ import { seekTarget, transportAction } from "../timing/shortcuts";
 import { useCheckJob } from "./useCheckJob";
 import { useSongLiveId } from "../shared/songLive";
 
-// Undo / Redo の対象。打ったタイミング（taps）や音源情報は含めない
-const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections"] as const;
+// Undo / Redo の対象。音源情報は含めない
+const EDITABLE = ["textalive", "lyrics", "timings", "taps", "alignment", "chorusSections"] as const;
 type Snapshot = Pick<Project, (typeof EDITABLE)[number]>;
 
 const snapshotOf = (p: Project): Snapshot => ({
   textalive: p.textalive,
   lyrics: p.lyrics,
   timings: p.timings,
+  taps: p.taps,
   alignment: p.alignment,
   chorusSections: p.chorusSections,
 });
@@ -71,6 +73,12 @@ export function Editor({
   commitRef.current = commit;
 
   const update = (patch: Partial<Project>) => {
+    // タイムラインのドラッグや補正の反映で確定値だけが変わったときは、打ってあるタップも確定値の位置に揃える。
+    // 歌詞が変わるときは、タップのキーの対応が変わるので揃えない
+    if (patch.timings && !("taps" in patch) && !("lyrics" in patch) && project.lyrics && project.taps) {
+      const taps = tapsFromTimings(project.lyrics, project.taps, patch.timings.confirmed);
+      if (tapsChanged(project.taps, taps)) patch = { ...patch, taps };
+    }
     if (EDITABLE.some((key) => key in patch)) {
       setHistory((h) => record(h, snapshotOf(project)));
     }
@@ -169,15 +177,15 @@ export function Editor({
   const blocked = {
     annotate: "歌詞を取り込むと開けます",
     check: "見本タップを 1 件以上打つと開けます",
-    video: "「補正・確定」で確定値を作ると開けます",
+    video: "見本タップを 1 件以上打つと開けます",
   };
-  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある
   // URL で、まだ開けないタブ（歌詞がない・確定値がないなど）を指していたら、最初のタブへ戻す
   const allowed = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, lighting: true }[tab];
   useEffect(() => {
     if (!allowed) onTabChange("lyrics", { replace: true });
   });
-  const nextStep = !hasLyrics ? blocked.annotate : !hasTaps && !ready ? blocked.check : !ready ? blocked.video : null;
+  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある。テキストの歌詞は、見本タップを打つと確定値ができる
+  const nextStep = !hasLyrics ? blocked.annotate : !ready ? blocked.video : null;
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
@@ -195,21 +203,19 @@ export function Editor({
         onUndo={undoEdit}
         onRedo={redoEdit}
       />
-      {project.lyrics && !project.timings && tab !== "lighting" && <TapTimeline project={project} audioRef={audioRef} voice={voice} />}
-      {/* 照明は歌詞がなくても作れるので、照明タブでは歌詞なしでもタイムラインを出す。なぞって編集できるのも照明タブだけ */}
-      {(ready || tab === "lighting") && (
-        <Timeline
-          project={project}
-          update={update}
-          playFrom={playFrom}
-          audioRef={audioRef}
-          selection={selection}
-          onSelect={setSelection}
-          voice={voice}
-          lighting={lightingDraft}
-          editingLighting={tab === "lighting"}
-        />
-      )}
+      {/* 歌詞や確定値がなくても、波形と照明は見られるので常に出す。なぞって編集できるのは照明タブだけ */}
+      <Timeline
+        project={project}
+        update={update}
+        playFrom={playFrom}
+        audioRef={audioRef}
+        selection={selection}
+        onSelect={setSelection}
+        voice={voice}
+        lighting={lightingDraft}
+        editingLighting={tab === "lighting"}
+      />
+
       <Tabs
         value={tab}
         onChange={(next) => {
@@ -246,7 +252,11 @@ export function Editor({
           )}
         </Tabs.List>
         <Tabs.Panel value="general" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          {general}
+          <Stack gap="lg">
+            {general}
+            <Divider />
+            <BeatSettings draft={lightingDraft} />
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />

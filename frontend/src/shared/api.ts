@@ -22,14 +22,14 @@ export type Project = ProjectCore & {
   lyrics?: Lyrics;
   lyricsSource?: "textalive" | "text";
   // 歌詞の文字順（句読点・空白を含む）のタイミング。original は変更しない。confirmed は編集・出力に使う
-  // original は TextAlive から取り込んだ歌詞にだけある。テキストの歌詞は、見本タップから確定値を作るまで持たない
+  // original は TextAlive から取り込んだ歌詞にだけある。テキストの歌詞は、見本タップを打つまで持たない
   timings?: { original?: Timing[]; confirmed: Timing[] };
   video?: VideoSettings;
   alignment: Alignment;
   chorusSections?: ChorusSection[];
   // 作業中の照明の演出データ。編集のたびに自動で保存する。ライブで使うのは、ここから登録したバージョン
   lighting?: LightingData;
-  // 手で打った時刻（ローカル音源のミリ秒）。補正前の値。キーは単語の開始が "フレーズ番号-単語番号"、
+  // 打った時刻（ローカル音源のミリ秒）。確定値の開始と同じ値で、確定値を動かすと一緒に変わる。キーは単語の開始が "フレーズ番号-単語番号"、
   // 単語の 2 つ目以降の文字の開始が "フレーズ番号-単語番号-文字番号"、フレーズの終わりが "フレーズ番号-end"
   taps?: Record<string, number>;
 };

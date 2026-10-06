@@ -96,10 +96,6 @@ export function CheckPanel({
     return r.from === selection.from && r.to === selection.to;
   };
 
-  const rebuild = () => {
-    if (created) update({ timings: { ...timings, confirmed: created.timings } });
-  };
-
   // 単語を、補正後の値で確定値に入れる
   const reflect = (ranges: CharRange[]) => {
     if (!confirmed || !created) return;
@@ -258,35 +254,23 @@ export function CheckPanel({
         </>
       )}
       <Group>
-        {confirmed ? (
-          <>
-            <Button
-              size="xs"
-              variant="light"
-              disabled={!created || !selection}
-              onClick={() =>
-                created &&
-                selection &&
-                update({
-                  timings: {
-                    ...timings,
-                    confirmed: replaceRange(confirmed, created.timings, selection),
-                  },
-                })
-              }
-            >
-              選択範囲を反映
-            </Button>
-          </>
-        ) : (
-          <Button size="xs" disabled={!created} onClick={rebuild}>
-            確定値を作る
-          </Button>
-        )}
+        <Button
+          size="xs"
+          variant="light"
+          disabled={!created || !confirmed || !selection}
+          onClick={() =>
+            created &&
+            confirmed &&
+            selection &&
+            update({ timings: { ...timings, confirmed: replaceRange(confirmed, created.timings, selection) } })
+          }
+        >
+          選択範囲を反映
+        </Button>
         <Text size="sm" c="dimmed">
           {created
-            ? `補正したタップから確定値を作ります。${confirmed ? "選択は、要確認の行か、確定値の段・出どころの段のブロックをクリックします。" : ""}`
-            : "先に「歌声で確認」を押してください。"}
+            ? "確定値と見本タップは同じ値で、片方を変えるともう片方も変わります。ここでは、補正した値との違いを見て、反映するものを選びます。選択は、要確認の行か、確定値の段・出どころの段のブロックをクリックします。"
+            : "先に「歌声で確認」を押すと、確定値と補正した値を見比べられます。"}
         </Text>
       </Group>
       {created && created.untappedWords > 0 && (
