@@ -69,6 +69,20 @@ describe("プロジェクト", () => {
     expect(saved.audio.originalName).toBe("元の曲.wav");
   });
 
+  test("Apple Lossless の音源は、ブラウザで読める AAC にして保存する", async () => {
+    const { app, workspace, createProject } = setup();
+    const project = await createProject();
+    const alacPath = path.join(dir, "tone-alac.m4a");
+    ffmpeg("-i", wavPath, "-c:a", "alac", alacPath);
+    const form = new FormData();
+    form.append("file", new File([readFileSync(alacPath)], "曲.m4a"));
+    const { audio } = (await (await app.request(`${SONGS}/${project.id}/audio`, { method: "POST", body: form })).json()) as any;
+    expect(audio.originalName).toBe("曲.m4a");
+    expect(audio.path).toBe("assets/audio.m4a");
+    expect(Math.abs(audio.durationMs - 1500)).toBeLessThan(30);
+    expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "assets"))).toEqual(["audio.m4a"]);
+  });
+
   test("読み込めない音源をアップロードしても、いまの音源は残る", async () => {
     const { app, workspace, createProject, upload } = setup();
     const project = await createProject();

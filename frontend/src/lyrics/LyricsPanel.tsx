@@ -5,7 +5,8 @@ import { api, type Project } from "../shared/api";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "../shared/CommitNumber";
 import { formatTime } from "../shared/format";
-import { fromPhrases, mergePhrase, splitPhrase } from "./lyricsText";
+import { fromPhrases, marked, mergePhrase, splitPhrase } from "./lyricsText";
+import { useLyricsEdit } from "./useLyricsEdit";
 import { MergeButton, SplitButton } from "./PhraseOps";
 import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "../shared/notify";
@@ -16,7 +17,7 @@ const LEAD_IN_SEC = 1;
 
 export function LyricsPanel({
   project,
-  update,
+  update: rawUpdate,
   playFrom,
 }: {
   project: Project;
@@ -26,6 +27,7 @@ export function LyricsPanel({
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
+  const { edit, undo, canUndo, update } = useLyricsEdit(project, rawUpdate);
   const { alignment, lyrics, timings } = project;
 
   const phrases = useMemo(
@@ -149,7 +151,14 @@ export function LyricsPanel({
           テキストから取り込む
         </Button>
       </Group>
-      {lyrics && project.lyricsSource === "text" && <TextLyricsEditor project={project} update={update} />}
+      {canUndo && (
+        <Group>
+          <Button size="xs" variant="light" color="gray" onClick={undo}>
+            直前の編集を元に戻す
+          </Button>
+        </Group>
+      )}
+      {lyrics && project.lyricsSource === "text" && <TextLyricsEditor project={project} update={update} edit={edit} />}
       {lyrics && timings && (
         <>
           <Group align="flex-end">
@@ -207,6 +216,12 @@ export function LyricsPanel({
                           サビ
                         </Badge>
                       )}
+                      <TextInput
+                        size="xs"
+                        value={marked(lyrics.phrases[pi].words)}
+                        title="文字を消せます。足したり書き換えたりはできません。全部消すと行ごと消えます"
+                        onChange={(e) => edit(pi, e.currentTarget.value)}
+                      />
                       {p.words.map((w, wi) => (
                         <span key={wi}>
                           {wi > 0 && <SplitButton onClick={() => split(pi, wi)} />}

@@ -134,11 +134,15 @@ export function shiftBeats(data: LightingData, deltaSec: number): LightingData {
   };
 }
 
-/** timeSec にいちばん近い小節の頭（黄色い線）の拍の番号。小節の頭がなければ null。同じ近さなら前の小節 */
-export function nearestBarHead(beats: readonly number[], firstBarBeat: number, beatsPerBar: number, timeSec: number): number | null {
-  let best: number | null = null;
-  for (let i = firstBarBeat; i < beats.length; i += beatsPerBar) {
-    if (best === null || Math.abs(beats[i] - timeSec) < Math.abs(beats[best] - timeSec)) best = i;
-  }
-  return best;
+/**
+ * timeSec にいちばん近い拍（同じ近さなら前）を小節の 1 拍目にして、その拍を timeSec に合わせる（ほかの拍も同じだけ動く）。
+ * 再生位置が実際の小節の頭のとき、その拍が白い線でも黄色い線になる
+ */
+export function alignBarHead(data: LightingData, timeSec: number): LightingData {
+  const { beats, beatsPerBar } = data;
+  let head = 0;
+  beats.forEach((t, i) => {
+    if (Math.abs(t - timeSec) < Math.abs(beats[head] - timeSec)) head = i;
+  });
+  return shiftBeats({ ...data, firstBarBeat: head % beatsPerBar }, timeSec - beats[head]);
 }

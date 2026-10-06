@@ -65,6 +65,18 @@ export async function probeDurationMs(file: string): Promise<number> {
   return Math.round(Number(stdout.trim()) * 1000);
 }
 
+// 最初の音声ストリームのコーデック名。読めなければ null
+async function probeAudioCodec(file: string): Promise<string | null> {
+  const { stdout } = await execFileAsync("ffprobe", [
+    "-v", "error",
+    "-select_streams", "a:0",
+    "-show_entries", "stream=codec_name",
+    "-of", "default=noprint_wrappers=1:nokey=1",
+    file,
+  ]).catch(() => ({ stdout: "" }));
+  return stdout.trim() || null;
+}
+
 export type VideoInfo = { width: number; height: number; fps: number; durationMs: number };
 
 // 動画の最初の映像ストリームの寸法とフレームレート。動画として読めなければ null
@@ -174,23 +186,32 @@ export function createStorage(workspace: string) {
     const assets = path.join(songDir(liveId, songId), "assets");
     await mkdir(assets, { recursive: true });
 
-    // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
-    const name = `audio${ext}`;
     const incoming = path.join(assets, `incoming${ext}`);
+    const converted = path.join(assets, "incoming-converted.m4a");
     await copyFile(source, incoming);
     let audio: AudioInfo;
     try {
       const durationMs = await probeDurationMs(incoming).catch(() => NaN);
       if (!(durationMs > 0)) throw new HttpError(422, "音源として読み込めません");
-      audio = { path: `assets/${name}`, originalName, durationMs, sha256: await sha256Of(incoming) };
+      // ブラウザ（Chromium）は Apple Lossless をデコードできず、波形と再生に使えないので、高いビットレートの AAC にして保存する
+      const isAlac = (await probeAudioCodec(incoming)) === "alac";
+      if (isAlac) {
+        await execFileAsync("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file", "-i", incoming, "-vn", "-c:a", "aac", "-b:a", "256k", converted]);
+      }
+      const stored = isAlac ? converted : incoming;
+      // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
+      const name = `audio${isAlac ? ".m4a" : ext}`;
+      audio = { path: `assets/${name}`, originalName, durationMs, sha256: await sha256Of(stored) };
       // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
       for (const old of await readdir(assets)) {
         if (old.startsWith("audio.")) await rm(path.join(assets, old));
       }
-      await rename(incoming, path.join(assets, name));
+      await rename(stored, path.join(assets, name));
     } catch (e) {
-      await rm(incoming, { force: true });
+      await rm(converted, { force: true });
       throw e;
+    } finally {
+      await rm(incoming, { force: true });
     }
     return updateProject(liveId, songId, (project) => ({ ...project, audio }));
   }

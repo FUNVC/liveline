@@ -1,4 +1,4 @@
-import type { Lyrics } from "../shared/model";
+import type { Lyrics, Timing } from "../shared/model";
 
 type Word = Lyrics["phrases"][number]["words"][number];
 
@@ -90,4 +90,68 @@ export function mergePhrase(
     return [[w === "end" ? `${pi}-end` : [pi, Number(w) + a.words.length, ...rest].join("-"), ms]];
   });
   return { lyrics: { phrases }, taps: Object.fromEntries(moved) };
+}
+
+type Timings = { original?: Timing[]; confirmed: Timing[] };
+
+// フレーズ pi のテキストボックスの入力を反映する。「|」の増減は単語の区切りの変更、文字を消す編集はその文字の削除になる。
+// 文字を足す・書き換える編集は、足した文字のタイミングが決まらないので受け付けない（null）。
+// 単語の番号が変わるので、このフレーズの打ったタイミング（taps）は捨てる。全部消すとフレーズごと消え、後ろの番号を詰める
+export function editPhrase(
+  lyrics: Lyrics,
+  timings: Timings | undefined,
+  taps: Record<string, number>,
+  pi: number,
+  input: string,
+): { lyrics: Lyrics; timings: Timings | undefined; taps: Record<string, number> } | null {
+  const phrase = lyrics.phrases[pi];
+  const old = phrase.words.flatMap((w) => w.chars);
+  const next = [...input.split(SEPARATOR).join("")];
+
+  // 一度の編集は 1 か所なので、前後の共通部分を除いた真ん中が、消えた文字になる
+  let head = 0;
+  while (head < next.length && next[head] === old[head]) head++;
+  let tail = 0;
+  while (tail < next.length - head && next[next.length - 1 - tail] === old[old.length - 1 - tail]) tail++;
+  if (head + tail !== next.length) return null;
+  const deleted = { from: head, to: old.length - tail };
+
+  let offset = 0;
+  const kept: Word[] = [];
+  for (const w of phrase.words) {
+    const chars = w.chars.filter((_, i) => {
+      const at = offset + i;
+      return at < deleted.from || at >= deleted.to;
+    });
+    offset += w.chars.length;
+    if (chars.length === w.chars.length) kept.push(w);
+    // 文字が減った単語の読みは合わなくなる
+    else if (chars.length > 0) kept.push({ chars });
+  }
+
+  const removed = kept.length === 0;
+  const words = removed ? [] : reflow(kept, input)!;
+  const phrases = removed
+    ? lyrics.phrases.filter((_, i) => i !== pi)
+    : lyrics.phrases.map((p, i) => (i === pi ? { ...p, words } : p));
+
+  const moved = Object.entries(taps).flatMap(([key, ms]): [string, number][] => {
+    const [p, ...rest] = key.split("-");
+    const phraseIndex = Number(p);
+    if (phraseIndex < pi) return [[key, ms]];
+    if (phraseIndex === pi) return [];
+    return [[removed ? [phraseIndex - 1, ...rest].join("-") : key, ms]];
+  });
+
+  const charStart = lyrics.phrases.slice(0, pi).reduce((sum, p) => sum + p.words.reduce((n, w) => n + w.chars.length, 0), 0);
+  const cut = (ts: Timing[]) => [...ts.slice(0, charStart + deleted.from), ...ts.slice(charStart + deleted.to)];
+  return {
+    lyrics: { phrases },
+    timings: timings && {
+      ...timings,
+      ...(timings.original && { original: cut(timings.original) }),
+      confirmed: cut(timings.confirmed),
+    },
+    taps: Object.fromEntries(moved),
+  };
 }
