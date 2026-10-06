@@ -3,7 +3,7 @@
 // 編集（なぞる）ができるのは照明タブだけだが、行の表示と器具へのプレビューは、どのタブでも出す。
 
 import { notifications } from "@mantine/notifications";
-import type { Effect, LightingData, LightingVersion } from "@textalive/shared";
+import type { Effect, LightingData, LightingVersion } from "@liveline/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";

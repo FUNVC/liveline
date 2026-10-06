@@ -18,7 +18,7 @@ import {
   type OutputSettings,
   type SetlistItem,
   type TransitionMode,
-} from "@textalive/shared";
+} from "@liveline/shared";
 import { Hono } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";

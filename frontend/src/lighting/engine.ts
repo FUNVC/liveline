@@ -10,7 +10,7 @@ import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
-import { FIXTURE_IDS, type Effect, type LightingData, type FixtureId, type Rgb } from "@textalive/shared";
+import { FIXTURE_IDS, type Effect, type LightingData, type FixtureId, type Rgb } from "@liveline/shared";
 import { composeFrame, type Scene } from "./frame";
 import { compileTrack, type Track } from "./track";
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { CheckResult } from "@textalive/shared";
+import type { CheckResult } from "@liveline/shared";
 import { api } from "../shared/api";
 import { withAiSetup } from "../shared/aiSetup";
 import { notifyError } from "../shared/notify";

@@ -162,7 +162,7 @@ function freePort() {
 async function startServer() {
   const port = await freePort();
   APP_URL = `http://127.0.0.1:${port}`;
-  process.env.TEXTALIVE_PORT = String(port);
+  process.env.LIVELINE_PORT = String(port);
   // asar の中からは実行できないので、展開されたほうの場所を指す
   const unpacked = (file) => file.replace("app.asar", "app.asar.unpacked");
   const binDirs = [require("ffmpeg-static"), require("@ffprobe-installer/ffprobe").path].map((file) =>
@@ -171,9 +171,9 @@ async function startServer() {
   // server は ffmpeg / ffprobe を PATH から呼ぶ
   process.env.PATH = [...binDirs, process.env.PATH].join(path.delimiter);
   aiPort = await freePort();
-  process.env.TEXTALIVE_AI_URL = `http://127.0.0.1:${aiPort}`;
-  process.env.TEXTALIVE_WORKSPACE = path.join(app.getPath("userData"), "workspace");
-  process.env.TEXTALIVE_FRONTEND_DIST = path.join(process.resourcesPath, "frontend");
+  process.env.LIVELINE_AI_URL = `http://127.0.0.1:${aiPort}`;
+  process.env.LIVELINE_WORKSPACE = path.join(app.getPath("userData"), "workspace");
+  process.env.LIVELINE_FRONTEND_DIST = path.join(process.resourcesPath, "frontend");
   server = utilityProcess.fork(path.join(process.resourcesPath, "server", "main.mjs"));
   if (await ai.isReady()) ai.start(aiPort);
 }

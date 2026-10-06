@@ -172,7 +172,7 @@ TextAlive から取り込んだ歌詞は、今と同じく原本を確定値に�
 
 | 場所 | 消すもの |
 | --- | --- |
-| `backend/src/textalive_backend/` | `align.py`、`align_text.py`。読みに使う `kana` と、発声の判定に使う `VOCAL_HOP_MS` は、使う側（`lyrics_text.py`、ジョブ）に移す |
+| `backend/src/liveline_backend/` | `align.py`、`align_text.py`。読みに使う `kana` と、発声の判定に使う `VOCAL_HOP_MS` は、使う側（`lyrics_text.py`、ジョブ）に移す |
 | | `ml.py` の `transcribe` と、Whisper のモデル取得。`emission`（MMS）と `forced.py` は残す |
 | | `evaluate.py` は、補正と要確認の評価に書き直す（「検証」を参照） |
 | `backend/tests/` | `test_align.py`、`test_align_text.py`。残す処理（`_split_chars` の考え方など）のテストは、移した先で書く |

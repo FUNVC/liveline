@@ -1,7 +1,7 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
 import { Badge, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
-import type { Effect, LightingVersion } from "@textalive/shared";
+import type { Effect, LightingVersion } from "@liveline/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";

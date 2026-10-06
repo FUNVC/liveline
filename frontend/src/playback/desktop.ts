@@ -1,6 +1,6 @@
 // Electron の preload が公開する API（desktop/electron/preload.cjs）。ブラウザで開いたときはない
 
-import type { OutputRole } from "@textalive/shared";
+import type { OutputRole } from "@liveline/shared";
 
 export type DisplayInfo = {
   id: string;

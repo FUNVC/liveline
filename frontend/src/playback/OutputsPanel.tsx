@@ -5,7 +5,7 @@ import type { DisplayInfo } from "./desktop";
 import { engine, useEngine } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { notifyError } from "../shared/notify";
-import { OUTPUT_ROLES } from "@textalive/shared";
+import { OUTPUT_ROLES } from "@liveline/shared";
 import { ROLE_LABELS } from "./protocol";
 
 export function OutputsPanel() {

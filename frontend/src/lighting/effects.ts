@@ -3,7 +3,7 @@
 // 演出は「光り方 × 向き × 色の付け方」の組み合わせで作る。光り方を 1 つ足せば、すべての向きと色の付け方で使える。
 // speed は「渡す時刻 t の単位あたりの周期の数」。
 
-import type { Direction, Effect, Palette, Pattern, Rgb } from "@textalive/shared";
+import type { Direction, Effect, Palette, Pattern, Rgb } from "@liveline/shared";
 
 type PatternDef = {
   label: string;

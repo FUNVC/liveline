@@ -1,6 +1,6 @@
 // ライブのセットリストから再生計画を作り、必須素材の不足を洗い出す
 
-import { LATEST_VERSION, resolveVersion, type AssetVersion, type AudioInfo, type Live } from "@textalive/shared";
+import { LATEST_VERSION, resolveVersion, type AssetVersion, type AudioInfo, type Live } from "@liveline/shared";
 import { api } from "../shared/api";
 import { buildPlan, type Plan } from "./timeline";
 

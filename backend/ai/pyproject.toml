@@ -1,5 +1,5 @@
 [project]
-name = "textalive-backend"
+name = "liveline-backend"
 version = "0.1.0"
 description = "ローカル歌詞タイミング編集ツールの AI 環境（歌詞の分割と歌声の確認）"
 authors = [

@@ -69,7 +69,7 @@ function run(command, args, onLine) {
 // アプリのバージョンは更新のたびに上がるとは限らないので、取得の内容を決めるファイルから求める
 async function fingerprint() {
   const hash = createHash("sha256");
-  for (const file of ["uv.lock", "src/textalive_backend/analysis/ml.py"]) hash.update(await readFile(path.join(aiDir, file)));
+  for (const file of ["uv.lock", "src/liveline_backend/analysis/ml.py"]) hash.update(await readFile(path.join(aiDir, file)));
   return hash.digest("hex");
 }
 
@@ -81,10 +81,10 @@ export async function isReady() {
   }
 }
 
-// port で ai を起動する。server は、この URL を TEXTALIVE_AI_URL で受け取っている
+// port で ai を起動する。server は、この URL を LIVELINE_AI_URL で受け取っている
 export function start(port) {
   if (server) return;
-  server = spawn(python(), ["-m", "uvicorn", "textalive_backend.app:app", "--port", String(port)], {
+  server = spawn(python(), ["-m", "uvicorn", "liveline_backend.app:app", "--port", String(port)], {
     env: env(),
     stdio: "ignore",
     windowsHide: true,
@@ -128,7 +128,7 @@ export function setup(port, onProgress) {
     await run(uv, ["sync", "--frozen", "--no-dev", "--no-install-project", "--project", aiDir], report("Python 環境を準備中"));
     onProgress({ label: "モデルを取得中", percent: null });
     let stage = "モデルを取得中";
-    await run(python(), ["-m", "textalive_backend.analysis.ml", "prefetch"], (line) => {
+    await run(python(), ["-m", "liveline_backend.analysis.ml", "prefetch"], (line) => {
       if (!/\d{1,3}%/.test(line)) stage = line;
       report(stage)(line);
     });

@@ -1,4 +1,4 @@
-import { DEFAULT_LIVE_SETTINGS, type AssetVersion, type Live } from "@textalive/shared";
+import { DEFAULT_LIVE_SETTINGS, type AssetVersion, type Live } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { planFromLive, type SongSource } from "./plan";
 

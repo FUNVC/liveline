@@ -1,4 +1,4 @@
-import type { LyricVersion, MotionVersion } from "@textalive/shared";
+import type { LyricVersion, MotionVersion } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { lyricMismatches, motionDurationDiffers } from "./status";
 

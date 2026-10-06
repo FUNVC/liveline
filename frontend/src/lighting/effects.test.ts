@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PATTERNS, type Effect } from "@textalive/shared";
+import { PATTERNS, type Effect } from "@liveline/shared";
 import { renderEffect, shortestStep, slotOf } from "./effects";
 
 const base: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 1, color: [200, 100, 50], brightness: 1 };

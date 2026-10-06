@@ -18,7 +18,7 @@ import numpy as np
 
 from .analysis import check
 
-WORKSPACE = Path(os.environ.get("TEXTALIVE_WORKSPACE", Path(__file__).resolve().parents[4] / "workspace"))
+WORKSPACE = Path(os.environ.get("LIVELINE_WORKSPACE", Path(__file__).resolve().parents[4] / "workspace"))
 
 
 class Cancelled(Exception):
@@ -80,7 +80,7 @@ def run(job: Job, audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, 
         cache.mkdir(parents=True, exist_ok=True)
         log = cache / "log.txt"
         vocals, mms, vocal = cache / "vocals.wav", cache / "mms.npz", cache / "vocal.json"
-        ml = [sys.executable, "-m", "textalive_backend.analysis.ml"]
+        ml = [sys.executable, "-m", "liveline_backend.analysis.ml"]
 
         if not vocals.exists():
             job.stage = "ボーカルを分離中"

@@ -1,4 +1,4 @@
-import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@textalive/shared";
+import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@liveline/shared";
 
 /** 使う器具の数（1 台もなければ全台）と、いちばん長いフェード。演出がフェードでぼやけるかの見積もりに使う */
 export function fadeTiming(fixtures: Record<FixtureId, FixtureSettings>): { fadeMs: number; fixtures: number } {

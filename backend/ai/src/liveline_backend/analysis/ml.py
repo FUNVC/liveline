@@ -2,10 +2,10 @@
 
 メモリを確実に解放し、取り消しでプロセスごと止められるよう、バックエンド本体とは別のプロセスで動かす。
 使い方:
-  python -m textalive_backend.analysis.ml separate <入力音声> <出力 wav>
-  python -m textalive_backend.analysis.ml emission <ボーカル wav> <出力 npz>
-  python -m textalive_backend.analysis.ml vocal <ボーカル wav> <出力 json>
-  python -m textalive_backend.analysis.ml prefetch    （モデルを先に取得する）
+  python -m liveline_backend.analysis.ml separate <入力音声> <出力 wav>
+  python -m liveline_backend.analysis.ml emission <ボーカル wav> <出力 npz>
+  python -m liveline_backend.analysis.ml vocal <ボーカル wav> <出力 json>
+  python -m liveline_backend.analysis.ml prefetch    （モデルを先に取得する）
 
 モデルは初回だけ取得し、以降はネットワークなしで動く。
 """

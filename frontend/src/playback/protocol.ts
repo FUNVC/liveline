@@ -2,7 +2,7 @@
 // 出力ウィンドウは、最新の OutputState だけで表示が決まる。そのため、開き直し・再接続・再試行では
 // 出力ウィンドウが hello を送り、操作画面が最新の OutputState を返せば元の状態に戻る。
 
-import type { LiveImageSlot, LiveSettings, OutputRole } from "@textalive/shared";
+import type { LiveImageSlot, LiveSettings, OutputRole } from "@liveline/shared";
 import type { Anchor } from "./clock";
 import type { SessionState } from "./session";
 import type { Mode, Plan, Range, Span } from "./timeline";

@@ -1,4 +1,4 @@
-import type { Effect } from "@textalive/shared";
+import type { Effect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, alignBarHead, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats } from "./editing";
 

@@ -1,7 +1,7 @@
 // ライブの位置から、映像出力が見せる状態を決める純粋関数。
 // 位置だけで決まるので、開始・シーク・復帰のどこからでも同じ状態になる。
 
-import type { LiveSettings } from "@textalive/shared";
+import type { LiveSettings } from "@liveline/shared";
 import { songIndexAt, type Range, type Span } from "./timeline";
 
 export type Visual =

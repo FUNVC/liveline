@@ -1,6 +1,6 @@
 import { Button, FileButton, Group, Image, SegmentedControl, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
-import { LIVE_IMAGE_SLOTS, MAX_FADE_SEC, type Live, type LiveImageSlot, type TransitionMode } from "@textalive/shared";
+import { LIVE_IMAGE_SLOTS, MAX_FADE_SEC, type Live, type LiveImageSlot, type TransitionMode } from "@liveline/shared";
 import { api } from "../shared/api";
 import { CommitNumber } from "../shared/CommitNumber";
 import { notifyError } from "../shared/notify";

@@ -1,6 +1,6 @@
 // 照明の演出データ（LightingData）の検査。保存した JSON を再生側がそのまま信じて使うので、登録のときに形を確かめる。
 
-import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, PALETTES, PATTERNS, type Effect, type LightingData } from "@textalive/shared";
+import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, PALETTES, PATTERNS, type Effect, type LightingData } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
 import { SHA256 } from "./storage.ts";
 

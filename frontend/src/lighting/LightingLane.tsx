@@ -1,7 +1,7 @@
 // タイムラインに出す、曲の照明の行と、全体を貫く拍の線。
 // なぞって編集できるのは、editing のとき（照明タブ）だけ。ほかのタブでは表示だけにする。
 
-import type { Effect } from "@textalive/shared";
+import type { Effect } from "@liveline/shared";
 import { type MouseEvent } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
 import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, clampToEmpty, moveBlock, movableBeats, paintRange, resizeBlock, type LightingBlock } from "./editing";

@@ -46,7 +46,7 @@ export function App() {
               </ActionIcon>
             )}
             <Anchor component={Link} to="/" underline="never" c="inherit">
-              <Title order={4}>TextAlive Local Editor</Title>
+              <Title order={4}>Liveline</Title>
             </Anchor>
             {title && (
               <Group gap="xs">

@@ -22,7 +22,7 @@ tasks:
     desc: Demucs と MMS のモデルを取得する。取得後の歌声の確認はネットワークなしで動く
     dir: backend/ai
     cmds:
-      - uv run python -m textalive_backend.analysis.ml prefetch
+      - uv run python -m liveline_backend.analysis.ml prefetch
 
   dev:
     desc: server、ai、Vite dev server、デスクトップアプリ（Electron）を mprocs のペインで同時に起動する（Vite は http://localhost:5173。ブラウザでも開ける）。mprocs は brew install mprocs（0.10 以降のコマンド名は dekit）
@@ -45,7 +45,7 @@ tasks:
   dev:ai:
     dir: backend/ai
     cmds:
-      - uv run uvicorn textalive_backend.app:app --reload --port 8001
+      - uv run uvicorn liveline_backend.app:app --reload --port 8001
 
   dev:frontend:
     dir: frontend
@@ -77,7 +77,7 @@ tasks:
         platforms: [windows]
 
   package:win:
-    desc: Mac 上で Windows 用のインストーラー（build/windows/TextAlive Setup *.exe）を作る。Windows 用の FFmpeg と uv を取得して同梱する。署名とアイコン等の埋め込みは行わない（Wine が要るため）。uv が PATH に要る
+    desc: Mac 上で Windows 用のインストーラー（build/windows/Liveline Setup *.exe）を作る。Windows 用の FFmpeg と uv を取得して同梱する。署名とアイコン等の埋め込みは行わない（Wine が要るため）。uv が PATH に要る
     cmds:
       - cd frontend && nr build
       - cd backend/server && nr build

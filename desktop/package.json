@@ -1,5 +1,5 @@
 {
-  "name": "textalive-desktop",
+  "name": "liveline-desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -22,12 +22,12 @@
     "serialport": "^13.0.0"
   },
   "main": "electron/main.mjs",
-  "productName": "TextAlive",
-  "description": "TextAlive の歌詞タイミングを編集し、リリック映像を作るデスクトップアプリ",
+  "productName": "Liveline",
+  "description": "歌詞タイミングを編集し、リリック映像とライティングを作るデスクトップアプリ",
   "author": "famisics",
   "build": {
-    "appId": "jp.uiro.textalive",
-    "productName": "TextAlive",
+    "appId": "jp.uiro.liveline",
+    "productName": "Liveline",
     "files": [
       "electron/**",
       "package.json"

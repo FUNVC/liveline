@@ -1,10 +1,10 @@
 // いま器具に送っている色を、器具ごとに並べる。照明が光らないとき、計算の側か、送信・配線の側かを切り分けるために使う
 
 import { Group, Stack, Text, Tooltip } from "@mantine/core";
-import type { Rgb } from "@textalive/shared";
+import type { Rgb } from "@liveline/shared";
 import { useEffect, useState } from "react";
 import { lighting } from "./engine";
-import { FIXTURE_IDS } from "@textalive/shared";
+import { FIXTURE_IDS } from "@liveline/shared";
 
 const REFRESH_MS = 100;
 

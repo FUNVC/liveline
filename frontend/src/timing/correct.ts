@@ -1,4 +1,4 @@
-import type { CheckResult } from "@textalive/shared";
+import type { CheckResult } from "@liveline/shared";
 import { tapTargets, type Lyrics } from "../shared/model";
 
 // 打った時刻の近くの立ち上がりとの差を測る窓（打った時刻の前・後 ms）。遅れる側に広くとる

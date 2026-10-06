@@ -1,4 +1,4 @@
-import { MOTION_DURATION_TOLERANCE_MS, type LyricVersion, type MotionVersion } from "@textalive/shared";
+import { MOTION_DURATION_TOLERANCE_MS, type LyricVersion, type MotionVersion } from "@liveline/shared";
 
 // 書き出したリリック映像が、いまの曲と食い違っている点。空なら一致している。
 // sceneHash は、いまの歌詞とタイミングから作ったもの（確定値がなければ null）

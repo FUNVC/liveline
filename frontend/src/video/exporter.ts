@@ -1,7 +1,7 @@
 // 映像の書き出し。時刻を固定してフレームを順に描き、WebCodecs で H.264 にエンコードし、
 // 一定の長さ（セグメント）ごとに MP4 にまとめてバックエンドへ送る。連結と音声の結合はバックエンドが行う。
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
-import type { LyricVersion } from "@textalive/shared";
+import type { LyricVersion } from "@liveline/shared";
 import { api, type Project } from "../shared/api";
 import { videoSize, type VideoSettings } from "../shared/presets";
 import { sceneHash, sha256 } from "./hash";

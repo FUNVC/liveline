@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_OUTPUT_SETTINGS } from "@textalive/shared";
+import { DEFAULT_OUTPUT_SETTINGS } from "@liveline/shared";
 import { duplicateAddresses } from "./fixtures";
 
 describe("duplicateAddresses", () => {

@@ -2,9 +2,9 @@
 // CH1（明るさ）は 255 に固定し、CH2〜4 に色を入れる。CH5 以降は 0 のまま（器具固有の機能は使わない）。
 
 import { isFlashing } from "../playback/syncTest";
-import type { Effect, Rgb } from "@textalive/shared";
+import type { Effect, Rgb } from "@liveline/shared";
 import { renderEffect } from "./effects";
-import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@textalive/shared";
+import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@liveline/shared";
 import type { Track } from "./track";
 
 export const DMX_SLOTS = 512;

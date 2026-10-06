@@ -1,6 +1,6 @@
 // 演出データの編集で使う、状態を持たない計算。
 
-import { LIGHTING_SCHEMA_VERSION, type Effect, type LightingData } from "@textalive/shared";
+import { LIGHTING_SCHEMA_VERSION, type Effect, type LightingData } from "@liveline/shared";
 import { sameEffect } from "./track";
 
 const BEATS_PER_BAR = 4;

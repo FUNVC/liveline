@@ -2,7 +2,7 @@ import { Anchor, Stack, Tabs, Text } from "@mantine/core";
 import { IconBulb, IconMusic, IconPlayerPlay, IconSettings } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import type { Live, ProjectSummary } from "@textalive/shared";
+import type { Live, ProjectSummary } from "@liveline/shared";
 import { usePageTitle } from "../pageTitle";
 import { engine, useEngine } from "../playback/engine";
 import { PlaybackPanel } from "../playback/PlaybackPanel";

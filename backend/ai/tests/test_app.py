@@ -4,8 +4,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from textalive_backend import app as app_module
-from textalive_backend import jobs
+from liveline_backend import app as app_module
+from liveline_backend import jobs
 
 
 @pytest.fixture

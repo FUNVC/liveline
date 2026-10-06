@@ -15,7 +15,7 @@ import { createReadStream } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { AssetVersion, AudioInfo, Live, LiveSummary, ProjectCore, ProjectSummary } from "@textalive/shared";
+import type { AssetVersion, AudioInfo, Live, LiveSummary, ProjectCore, ProjectSummary } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
 
 const execFileAsync = promisify(execFile);

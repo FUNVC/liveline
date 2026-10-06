@@ -67,7 +67,7 @@ export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
     await storage.readProject(liveId, songId);
     const file = (await c.req.formData()).get("file");
     if (typeof file === "string" || file === null) throw new HttpError(422, "file が必要です");
-    const dir = await mkdtemp(path.join(tmpdir(), "textalive-"));
+    const dir = await mkdtemp(path.join(tmpdir(), "liveline-"));
     try {
       const tmp = path.join(dir, "upload");
       await pipeline(Readable.fromWeb(file.stream() as never), createWriteStream(tmp));

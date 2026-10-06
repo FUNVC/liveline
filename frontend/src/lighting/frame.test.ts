@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Effect } from "@textalive/shared";
-import { DEFAULT_OUTPUT_SETTINGS } from "@textalive/shared";
+import type { Effect } from "@liveline/shared";
+import { DEFAULT_OUTPUT_SETTINGS } from "@liveline/shared";
 
 const DEFAULT_FIXTURES = DEFAULT_OUTPUT_SETTINGS.fixtures;
 import { composeFrame, DMX_SLOTS } from "./frame";

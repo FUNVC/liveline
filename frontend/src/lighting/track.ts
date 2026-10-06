@@ -1,7 +1,7 @@
 // 曲の演出データ（LightingData）から、再生位置の演出を引く。
 // 位置だけから値が決まるので、一時停止・シーク・曲切り替えでは、位置を変えれば状態が戻る。
 
-import type { Effect, LightingData } from "@textalive/shared";
+import type { Effect, LightingData } from "@liveline/shared";
 
 export type TrackHit = {
   effect: Effect;

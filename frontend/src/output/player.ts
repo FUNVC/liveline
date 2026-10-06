@@ -4,7 +4,7 @@
 
 import { correct, DriftStats, expectedPos } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
-import { OUTPUT_ROLES, type OutputRole } from "@textalive/shared";
+import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
 import { isFlashing } from "../playback/syncTest";
 import { visualAt } from "../playback/transition";
 

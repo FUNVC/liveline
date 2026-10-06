@@ -2,10 +2,10 @@
 // 並びは a→h を左から右とし、器具の設定（使う・使わない、遅延）は反映しない
 
 import { Group, Stack, Text } from "@mantine/core";
-import type { Rgb } from "@textalive/shared";
+import type { Rgb } from "@liveline/shared";
 import { useEffect, useRef, type RefObject } from "react";
 import { renderEffect } from "./effects";
-import { FIXTURE_IDS } from "@textalive/shared";
+import { FIXTURE_IDS } from "@liveline/shared";
 import type { Track } from "./track";
 
 const SIZE = 40;

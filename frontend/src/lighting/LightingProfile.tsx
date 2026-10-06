@@ -3,7 +3,7 @@ import { engine as playback, useEngine } from "../playback/engine";
 import { liveHoldsLighting } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { EffectControls } from "./EffectControls";
-import { FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@textalive/shared";
+import { FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@liveline/shared";
 import { duplicateAddresses, fadeTiming } from "./fixtures";
 import { lighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";

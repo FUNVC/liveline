@@ -1,4 +1,4 @@
-import { DEFAULT_LIVE_SETTINGS, type LiveSettings } from "@textalive/shared";
+import { DEFAULT_LIVE_SETTINGS, type LiveSettings } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { buildPlan, rangeFor } from "./timeline";
 import { visualAt, type Visual } from "./transition";

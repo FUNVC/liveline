@@ -13,7 +13,7 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.3
         version: 2.1.3(hono@4.13.12)
-      '@textalive/shared':
+      '@liveline/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       hono:
@@ -87,7 +87,7 @@ importers:
       '@tabler/icons-react':
         specifier: ^3.48.0
         version: 3.48.0(react@19.3.0)
-      '@textalive/shared':
+      '@liveline/shared':
         specifier: workspace:*
         version: link:../packages/shared
       mp4-muxer:

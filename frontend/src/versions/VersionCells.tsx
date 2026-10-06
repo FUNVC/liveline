@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, FileButton, Group, NativeSelect, Table, Text } from "@mantine/core";
 import { IconUpload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { LATEST_VERSION, resolveVersion, type AssetVersion, type LightingVersion, type LyricVersion, type MotionVersion, type SetlistItem } from "@textalive/shared";
+import { LATEST_VERSION, resolveVersion, type AssetVersion, type LightingVersion, type LyricVersion, type MotionVersion, type SetlistItem } from "@liveline/shared";
 import { api, type Project } from "../shared/api";
 import { formatDateTime, formatTime } from "../shared/format";
 import { notifyError } from "../shared/notify";

@@ -6,14 +6,14 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import yazl from "yazl";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { DEFAULT_LIVE_SETTINGS } from "@textalive/shared";
+import { DEFAULT_LIVE_SETTINGS } from "@liveline/shared";
 import { createApp } from "./app.ts";
 
 const SIGNATURE = "a".repeat(64);
 // 曲はライブの中に作る。テストの workspace には、このライブを 1 つ置いておく
 const LIVE = "00000000-0000-4000-8000-000000000001";
 const SONGS = `/api/lives/${LIVE}/songs`;
-const dir = mkdtempSync(path.join(tmpdir(), "textalive-test-"));
+const dir = mkdtempSync(path.join(tmpdir(), "liveline-test-"));
 
 function ffmpeg(...args: string[]) {
   execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);

@@ -1108,7 +1108,7 @@ wheels = [
 ]
 
 [[package]]
-name = "textalive-backend"
+name = "liveline-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

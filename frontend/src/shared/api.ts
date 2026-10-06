@@ -12,7 +12,7 @@ import type {
   ProjectCore,
   ProjectSummary,
   SplitPhrase,
-} from "@textalive/shared";
+} from "@liveline/shared";
 import type { VideoSettings } from "./presets";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 

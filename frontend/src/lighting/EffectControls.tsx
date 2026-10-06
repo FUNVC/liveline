@@ -1,7 +1,7 @@
 // 演出の選び方（よく使う組み合わせ・光り方・向き・色・速さ・明るさ）。曲の照明タブと、ライブの演出テストで共通に使う
 
 import { Button, ColorInput, Group, SegmentedControl, Slider, Stack, Text } from "@mantine/core";
-import { DIRECTIONS, PALETTES, PATTERNS, type Effect, type Rgb } from "@textalive/shared";
+import { DIRECTIONS, PALETTES, PATTERNS, type Effect, type Rgb } from "@liveline/shared";
 import type { ReactNode } from "react";
 import { applyPreset, DIRECTION_LABELS, PALETTE_LABELS, PATTERN_DEFS, PRESETS, shortestStep, usesDirection } from "./effects";
 

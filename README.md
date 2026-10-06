@@ -1,6 +1,6 @@
-# textalive
+# Liveline
 
-TextAlive の歌詞タイミングをローカル音源に合わせて編集し、リリック映像を作るローカル Web アプリ。計画は [docs/textalive/](docs/textalive/)。
+TextAlive の歌詞タイミングをローカル音源に合わせて編集し、リリック映像を作るローカル Web アプリ。計画は [docs/liveline/](docs/liveline/)。
 
 ## セットアップ
 
@@ -25,11 +25,11 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 
 - 開発: `task dev`（[mprocs](https://github.com/pvolok/mprocs) のペインで server・ai・Vite・デスクトップアプリを同時に起動する。ブラウザなら http://localhost:5173）。mprocs は `brew install mprocs` で入れる
 
-楽曲は `workspace/` に保存される。場所は環境変数 `TEXTALIVE_WORKSPACE` で変えられる。
+楽曲は `workspace/` に保存される。場所は環境変数 `LIVELINE_WORKSPACE` で変えられる。
 
 ## 配布用アプリの作成
 
-`task package` で、server・フロントエンド・FFmpeg・uv を同梱したデスクトップアプリを作る（Mac は `build/macos/` に dmg、Windows は `build/windows/` に nsis のインストーラー）。FFmpeg と uv は実行した OS 向けのものが入るので、Windows 用は Windows で実行するのが基本だが、Mac では `task package:win` で Windows 用のインストーラーも作れる（Windows 用の FFmpeg と uv を取得して同梱する。Wine なしで作るため、exe へのアイコン等の埋め込みはしない）。uv が PATH に要る。署名はしていない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/TextAlive/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
+`task package` で、server・フロントエンド・FFmpeg・uv を同梱したデスクトップアプリを作る（Mac は `build/macos/` に dmg、Windows は `build/windows/` に nsis のインストーラー）。FFmpeg と uv は実行した OS 向けのものが入るので、Windows 用は Windows で実行するのが基本だが、Mac では `task package:win` で Windows 用のインストーラーも作れる（Windows 用の FFmpeg と uv を取得して同梱する。Wine なしで作るため、exe へのアイコン等の埋め込みはしない）。uv が PATH に要る。署名はしていない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/Liveline/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
 
 ai の Python 環境（torch など）とモデルは同梱しない。歌詞の分割や歌声の確認を初めて使うときに、ダウンロードの案内が出て、同梱の uv がユーザーデータの `ai/` に取得する（数 GB。ネットワークが要る）。取得は一度だけで、依存（`uv.lock`）やモデルの取得が変わったときは取り直す。取得するまでは、歌詞の分割と歌声の確認だけが使えない。
 

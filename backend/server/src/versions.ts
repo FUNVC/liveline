@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { MOTION_SIZES, type LightingVersion, type LyricVersion, type MotionVersion } from "@textalive/shared";
+import { MOTION_SIZES, type LightingVersion, type LyricVersion, type MotionVersion } from "@liveline/shared";
 import { Hono, type Context } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
@@ -76,7 +76,7 @@ export function versionsRoutes(storage: Storage) {
     }
     if (!c.req.raw.body) throw new HttpError(422, "動画が必要です");
 
-    const tmpRoot = await mkdtemp(path.join(tmpdir(), "textalive-"));
+    const tmpRoot = await mkdtemp(path.join(tmpdir(), "liveline-"));
     try {
       const tmp = path.join(tmpRoot, `upload${ext}`);
       await pipeline(Readable.fromWeb(c.req.raw.body as never), createWriteStream(tmp));

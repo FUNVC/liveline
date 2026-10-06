@@ -1,7 +1,7 @@
 import { Button, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useState } from "react";
-import type { Live } from "@textalive/shared";
+import type { Live } from "@liveline/shared";
 import { api } from "../shared/api";
 import { formatGB } from "../shared/format";
 import { notifyError } from "../shared/notify";

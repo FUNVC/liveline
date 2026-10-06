@@ -1,5 +1,5 @@
 {
-  "name": "textalive-frontend",
+  "name": "liveline-frontend",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,7 +16,7 @@
     "@mantine/hooks": "^9.6.3",
     "@mantine/notifications": "^9.6.3",
     "@tabler/icons-react": "^3.48.0",
-    "@textalive/shared": "workspace:*",
+    "@liveline/shared": "workspace:*",
     "mp4-muxer": "^5.2.2",
     "pixi.js": "^8.22.0",
     "react": "^19.3.0",

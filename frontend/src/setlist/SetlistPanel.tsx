@@ -2,7 +2,7 @@ import { ActionIcon, Anchor, Badge, Button, Group, Stack, Table, Text } from "@m
 import { IconGripVertical, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Live, ProjectSummary, SetlistItem } from "@textalive/shared";
+import type { Live, ProjectSummary, SetlistItem } from "@liveline/shared";
 import { songPath } from "../routes";
 import { formatTime } from "../shared/format";
 import { useSongs, VersionCells } from "../versions/VersionCells";

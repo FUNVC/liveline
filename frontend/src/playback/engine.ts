@@ -10,7 +10,7 @@ import {
   type Live,
   type OutputRole,
   type OutputSettings,
-} from "@textalive/shared";
+} from "@liveline/shared";
 import { useSyncExternalStore } from "react";
 import { api } from "../shared/api";
 import { errorMessage } from "../shared/format";

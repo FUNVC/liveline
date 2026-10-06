@@ -1,4 +1,4 @@
-import { DEFAULT_LIVE_SETTINGS } from "@textalive/shared";
+import { DEFAULT_LIVE_SETTINGS } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { buildOutputState } from "./protocol";
 import type { SessionState } from "./session";

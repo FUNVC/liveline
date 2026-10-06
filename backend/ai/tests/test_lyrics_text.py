@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from textalive_backend.app import app
-from textalive_backend.lyrics_text import reading
-from textalive_backend.lyrics_text import split_phrases as split_blocks
+from liveline_backend.app import app
+from liveline_backend.lyrics_text import reading
+from liveline_backend.lyrics_text import split_phrases as split_blocks
 
 
 def split_phrases(text):

@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { detect } from "./beats.ts";
 
 const RATE = 22050;
-const dir = mkdtempSync(path.join(tmpdir(), "textalive-beats-"));
+const dir = mkdtempSync(path.join(tmpdir(), "liveline-beats-"));
 
 function writeWav(file: string, samples: Float32Array) {
   const data = Buffer.alloc(samples.length * 2);

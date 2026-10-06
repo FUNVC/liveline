@@ -2,7 +2,7 @@ import { Anchor, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import type { LiveSummary } from "@textalive/shared";
+import type { LiveSummary } from "@liveline/shared";
 import { usePlaying } from "../playback/engine";
 import { livePath } from "../routes";
 import { api } from "../shared/api";
