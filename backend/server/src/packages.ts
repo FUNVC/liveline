@@ -174,6 +174,9 @@ export function packagesRoutes(storage: Storage) {
     const old = `${staging}.old`;
     try {
       const { songs, ...result } = await extractZip(body.file, staging);
+      // 大文字小文字を区別しない環境では、別名のエントリが live.json を上書きしうる。実際に展開された live.json で確かめる
+      const extracted = JSON.parse(await readFile(path.join(staging, "live.json"), "utf-8")) as { id?: unknown };
+      if (extracted.id !== id) throw new HttpError(422, BROKEN_ZIP);
       for (const songId of songs) await assertSongPaths(storage, staging, id, songId);
       if (exists) await rename(dir, old);
       await rename(staging, dir);
