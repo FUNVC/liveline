@@ -53,13 +53,12 @@ export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
 
   app.put(SONG, async (c) => {
     const { liveId, songId } = c.req.param();
-    const current = await storage.readProject(liveId, songId);
     const data = await c.req.json().catch(() => null);
     if (typeof data !== "object" || data === null || Array.isArray(data)) throw new HttpError(422, "object が必要です");
+    // 一覧と書き出しのファイル名に使うので、name が文字列でないものは保存しない
+    if (typeof data.name !== "string") throw new HttpError(422, "name が必要です");
     // 音源情報はサーバーが管理する値なので、クライアントから上書きさせない
-    const saved = { ...data, audio: current.audio, id: songId };
-    await storage.writeProject(liveId, saved);
-    return c.json(saved);
+    return c.json(await storage.updateProject(liveId, songId, (current) => ({ ...data, audio: current.audio, id: songId })));
   });
 
   app.post(`${SONG}/audio`, async (c) => {
@@ -94,7 +93,13 @@ export function createApp({ workspace, aiUrl, frontendDist }: AppOptions) {
   // API ルートより後に登録して、/api を静的ファイルが覆わないようにする
   app.get("*", async (c) => {
     const root = path.resolve(frontendDist);
-    let file = path.resolve(root, `.${decodeURIComponent(c.req.path)}`);
+    let file: string;
+    try {
+      file = path.resolve(root, `.${decodeURIComponent(c.req.path)}`);
+    } catch {
+      // %ZZ のような壊れたエスケープ
+      throw new HttpError(404);
+    }
     // dist の外を指すパスは通さない
     if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(404);
     const info = await stat(file).catch(() => null);

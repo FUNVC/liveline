@@ -72,7 +72,7 @@ export function exportsRoutes(storage: Storage) {
     if (!project.audio) throw new HttpError(409, "音源がありません");
     const body = await c.req.json().catch(() => null);
     const { count, durationMs } = body ?? {};
-    if (!Number.isInteger(count) || typeof durationMs !== "number" || !Number.isFinite(durationMs)) {
+    if (!Number.isInteger(count) || typeof durationMs !== "number" || !(durationMs > 0) || !Number.isFinite(durationMs)) {
       throw new HttpError(400, "count と durationMs が必要です");
     }
     if (count <= 0 || count > MAX_SEGMENTS) throw new HttpError(400, "セグメント数が範囲外です");

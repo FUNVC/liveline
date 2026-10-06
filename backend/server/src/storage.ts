@@ -164,30 +164,35 @@ export function createStorage(workspace: string) {
     return summaries.sort(byName);
   }
 
-  // 音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する
+  // 音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する。
+  // 読み込めない音源で、いま使っている音源を消さないよう、確かめてから置き換える
   async function registerAudio(liveId: string, songId: string, source: string, originalName: string): Promise<ProjectData> {
-    const project = await readProject(liveId, songId);
+    await readProject(liveId, songId);
+    const ext = path.extname(originalName).toLowerCase();
+    // コピー先の名前に使うので、英数字だけの拡張子に限る（ライブの書き出し・取り込みでも同じ形だけ通す）
+    if (!/^\.[a-z0-9]{1,8}$/.test(ext)) throw new HttpError(422, "音源の拡張子が不正です");
     const assets = path.join(songDir(liveId, songId), "assets");
     await mkdir(assets, { recursive: true });
-    // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
-    for (const name of await readdir(assets)) {
-      if (name.startsWith("audio.")) await rm(path.join(assets, name));
-    }
 
     // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
-    const name = `audio${path.extname(originalName).toLowerCase()}`;
-    const dest = path.join(assets, name);
-    await copyFile(source, dest);
-
-    const audio: AudioInfo = {
-      path: `assets/${name}`,
-      originalName,
-      durationMs: await probeDurationMs(dest),
-      sha256: await sha256Of(dest),
-    };
-    project.audio = audio;
-    await writeProject(liveId, project);
-    return project;
+    const name = `audio${ext}`;
+    const incoming = path.join(assets, `incoming${ext}`);
+    await copyFile(source, incoming);
+    let audio: AudioInfo;
+    try {
+      const durationMs = await probeDurationMs(incoming).catch(() => NaN);
+      if (!(durationMs > 0)) throw new HttpError(422, "音源として読み込めません");
+      audio = { path: `assets/${name}`, originalName, durationMs, sha256: await sha256Of(incoming) };
+      // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
+      for (const old of await readdir(assets)) {
+        if (old.startsWith("audio.")) await rm(path.join(assets, old));
+      }
+      await rename(incoming, path.join(assets, name));
+    } catch (e) {
+      await rm(incoming, { force: true });
+      throw e;
+    }
+    return updateProject(liveId, songId, (project) => ({ ...project, audio }));
   }
 
   // 書き出しの作業場所。signature は画面側が描画内容から作る SHA-256 で、同じ内容なら同じ場所を使って続きから再開する
@@ -196,12 +201,26 @@ export function createStorage(workspace: string) {
     return path.join(songDir(liveId, songId), "exports", signature);
   }
 
-  // 台帳とライブの読み書きは、読んでから書くまでの間に別の書き込みが入って更新が消えないよう、順番に行う
-  let queue: Promise<unknown> = Promise.resolve();
-  function serialized<T>(task: () => Promise<T>): Promise<T> {
-    const run = queue.then(task);
-    queue = run.catch(() => {});
+  // 台帳・ライブ・プロジェクトの読み書きは、読んでから書くまでの間に別の書き込みが入って更新が消えないよう、同じ対象ごとに順番に行う。
+  // 対象が違えば待たせない（数 GB のコピーが、ほかの曲やライブの保存を止めないため）
+  const queues = new Map<string, Promise<unknown>>();
+  function serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const run = (queues.get(key) ?? Promise.resolve()).then(task);
+    const tail = run.catch(() => {});
+    queues.set(key, tail);
+    void tail.then(() => {
+      if (queues.get(key) === tail) queues.delete(key);
+    });
     return run;
+  }
+
+  // 読んでから書くまでの間に別の保存（自動保存と音源の登録など）が入って、更新が消えないようにする
+  function updateProject(liveId: string, songId: string, update: (project: ProjectData) => ProjectData): Promise<ProjectData> {
+    return serialized(`project:${songId}`, async () => {
+      const next = update(await readProject(liveId, songId));
+      await writeProject(liveId, next);
+      return next;
+    });
   }
 
   async function readJson<T>(file: string, fallback: T): Promise<T> {
@@ -215,7 +234,8 @@ export function createStorage(workspace: string) {
 
   async function writeJson(file: string, data: unknown): Promise<void> {
     await mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
+    // 同じファイルへの書き込みが重なっても、一時ファイルが混ざらないよう名前を分ける
+    const tmp = `${file}.${randomUUID()}.tmp`;
     await writeFile(tmp, JSON.stringify(data, null, 2), "utf-8");
     await rename(tmp, file);
   }
@@ -230,7 +250,7 @@ export function createStorage(workspace: string) {
     songId: string,
     make: (existing: AssetVersion[]) => Promise<{ version: AssetVersion; created: boolean }>,
   ): Promise<{ version: AssetVersion; created: boolean }> {
-    return serialized(async () => {
+    return serialized(`versions:${songId}`, async () => {
       const file = path.join(songDir(liveId, songId), "versions.json");
       const existing = await readJson<AssetVersion[]>(file, []);
       const result = await make(existing);
@@ -257,12 +277,12 @@ export function createStorage(workspace: string) {
   }
 
   function writeLive(live: Live): Promise<void> {
-    return serialized(() => writeJson(liveFile(live.id), live));
+    return serialized(`live:${live.id}`, () => writeJson(liveFile(live.id), live));
   }
 
   // 読んでから書くまでの間に別の更新が入らないようにする（セットリストの保存と画像の登録が重なりうる）
   function updateLive(liveId: string, update: (live: Live) => Live | Promise<Live>): Promise<Live> {
-    return serialized(async () => {
+    return serialized(`live:${liveId}`, async () => {
       const live = await update(await readLive(liveId));
       await writeJson(liveFile(liveId), live);
       return live;
@@ -287,7 +307,7 @@ export function createStorage(workspace: string) {
     liveDir,
     songDir,
     readProject,
-    writeProject,
+    updateProject,
     createProject,
     listProjects,
     registerAudio,

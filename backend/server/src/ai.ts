@@ -28,14 +28,14 @@ const post = (body: unknown): RequestInit => ({
 export function aiRoutes(storage: Storage, aiUrl: string) {
   const app = new Hono();
 
-  app.post("/api/lyrics/split", async (c) => forward(aiUrl, "/lyrics/split", post(await c.req.json())));
-  app.post("/api/lyrics/readings", async (c) => forward(aiUrl, "/lyrics/readings", post(await c.req.json())));
+  app.post("/api/lyrics/split", async (c) => forward(aiUrl, "/lyrics/split", post(await c.req.json().catch(() => null))));
+  app.post("/api/lyrics/readings", async (c) => forward(aiUrl, "/lyrics/readings", post(await c.req.json().catch(() => null))));
 
   app.post("/api/lives/:liveId/songs/:songId/check", async (c) => {
     const { liveId, songId } = c.req.param();
     const project = await storage.readProject(liveId, songId);
     if (!project.audio || !project.lyrics) throw new HttpError(409, "音源と歌詞を取り込んでから実行してください");
-    const { taps } = await c.req.json();
+    const body = await c.req.json().catch(() => null);
     return forward(
       aiUrl,
       "/jobs",
@@ -43,7 +43,7 @@ export function aiRoutes(storage: Storage, aiUrl: string) {
         audio_path: path.join(storage.songDir(liveId, songId), project.audio.path),
         sha256: project.audio.sha256,
         lyrics: project.lyrics,
-        taps,
+        taps: body?.taps,
       }),
     );
   });

@@ -69,6 +69,28 @@ describe("プロジェクト", () => {
     expect(saved.audio.originalName).toBe("元の曲.wav");
   });
 
+  test("読み込めない音源をアップロードしても、いまの音源は残る", async () => {
+    const { app, workspace, createProject, upload } = setup();
+    const project = await createProject();
+    await upload(project.id);
+    const form = new FormData();
+    form.append("file", new File(["音ではない"], "broken.wav"));
+    expect((await app.request(`${SONGS}/${project.id}/audio`, { method: "POST", body: form })).status).toBe(422);
+    const whole = Buffer.from(await (await app.request(`${SONGS}/${project.id}/audio`)).arrayBuffer());
+    expect(whole.equals(readFileSync(wavPath))).toBe(true);
+    expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "assets"))).toEqual(["audio.wav"]);
+  });
+
+  test("自動保存と音源の登録が重なっても、どちらの更新も消えない", async () => {
+    const { app, json, createProject, upload } = setup();
+    const project = await createProject();
+    const [, saved] = await Promise.all([upload(project.id), json("PUT", `${SONGS}/${project.id}`, { ...project, name: "保存中の名前" })]);
+    expect(saved.status).toBe(200);
+    const after = (await (await app.request(`${SONGS}/${project.id}`)).json()) as any;
+    expect(after.name).toBe("保存中の名前");
+    expect(after.audio.originalName).toBe("元の曲.wav");
+  });
+
   test("UUID 形式でない id はワークスペース外を指せない", async () => {
     const { app } = setup();
     expect((await app.request(`${SONGS}/..%2F..%2Fetc`)).status).toBe(404);
