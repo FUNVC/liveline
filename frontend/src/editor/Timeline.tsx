@@ -72,8 +72,9 @@ export function Timeline({
   // 照明の行をなぞって編集できるか。照明タブのときだけ
   editingLighting: boolean;
 }) {
-  // 歌詞がなくても、照明は作れる。そのときは、歌詞の段は空にする
-  const lyrics = project.lyrics ?? EMPTY_LYRICS;
+  // 歌詞がなくても、照明は作れる。そのときは、歌詞の段は空にする。
+  // 歌詞があってもタイミングがまだ（タップ中など）なら、ブロックの位置が決まらないので同様に空にする
+  const lyrics = project.timings ? (project.lyrics ?? EMPTY_LYRICS) : EMPTY_LYRICS;
   const confirmed = project.timings?.confirmed ?? EMPTY_TIMINGS;
   const durationMs = project.audio!.durationMs;
 
