@@ -29,7 +29,7 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 
 ## 配布用アプリの作成
 
-`task package` で、server・フロントエンド・FFmpeg・uv を同梱したデスクトップアプリを `desktop/dist/` に作る（Mac は dmg、Windows は nsis のインストーラー）。FFmpeg と uv は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する（uv が PATH に要る）。署名はしていない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/TextAlive/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
+`task package` で、server・フロントエンド・FFmpeg・uv を同梱したデスクトップアプリを作る（Mac は `build/macos/` に dmg、Windows は `build/windows/` に nsis のインストーラー）。FFmpeg と uv は実行した OS 向けのものが入るので、Windows 用は Windows で実行するのが基本だが、Mac では `task package:win` で Windows 用のインストーラーも作れる（Windows 用の FFmpeg と uv を取得して同梱する。Wine なしで作るため、exe へのアイコン等の埋め込みはしない）。uv が PATH に要る。署名はしていない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/TextAlive/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
 
 ai の Python 環境（torch など）とモデルは同梱しない。歌詞の分割や歌声の確認を初めて使うときに、ダウンロードの案内が出て、同梱の uv がユーザーデータの `ai/` に取得する（数 GB。ネットワークが要る）。取得は一度だけで、依存（`uv.lock`）やモデルの取得が変わったときは取り直す。取得するまでは、歌詞の分割と歌声の確認だけが使えない。
 
@@ -129,7 +129,7 @@ ai の Python 環境（torch など）とモデルは同梱しない。歌詞の
 
 Node.js 24、pnpm、uv、[Task](https://taskfile.dev) を入れて、このリポジトリで次を行う（FFmpeg と uv はアプリに同梱される。歌詞の分割と歌声の確認を使わなければ、初回の AI 環境の取得は要らない）。
 
-1. `ni` のあと `task package` で、`desktop/dist/` にインストーラーを作る
+1. `ni` のあと `task package` で、`build/macos/` か `build/windows/` にインストーラーを作る
 2. インストーラーでアプリを入れて起動する
 3. ホーム画面の「ライブをインポート」で、移した zip を選ぶ。ライブが、このPCの workspace へ展開されて開く。同じライブがすでにあれば、確認のうえ、曲も含めてライブのフォルダごと置き換える
 

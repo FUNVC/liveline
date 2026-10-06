@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "start": "electron electron/main.mjs",
-    "build": "electron-builder",
     "stage-uv": "node scripts/stage-uv.mjs",
-    "build:dir": "electron-builder --dir"
+    "build:dir": "electron-builder --dir",
+    "stage-win": "npm_config_platform=win32 npm_config_arch=x64 node node_modules/ffmpeg-static/install.js && node scripts/stage-uv.mjs --win",
+    "build:macos": "electron-builder --mac --config.directories.output=../build/macos",
+    "build:windows": "electron-builder --win --x64 --config.directories.output=../build/windows",
+    "build:windows:cross": "electron-builder --win --x64 --config.directories.output=../build/windows --config.npmRebuild=false --config.win.signAndEditExecutable=false"
   },
   "devDependencies": {
     "electron": "^44.5.1",
@@ -25,9 +28,6 @@
   "build": {
     "appId": "jp.uiro.textalive",
     "productName": "TextAlive",
-    "directories": {
-      "output": "dist"
-    },
     "files": [
       "electron/**",
       "package.json"
@@ -62,10 +62,21 @@
     ],
     "mac": {
       "target": "dmg",
-      "identity": null
+      "identity": null,
+      "files": [
+        "!node_modules/ffmpeg-static/ffmpeg.exe*",
+        "!node_modules/@ffprobe-installer/win32-*/**"
+      ]
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "files": [
+        "!node_modules/ffmpeg-static/ffmpeg",
+        "!node_modules/ffmpeg-static/ffmpeg.LICENSE",
+        "!node_modules/ffmpeg-static/ffmpeg.README",
+        "!node_modules/@ffprobe-installer/darwin-*/**",
+        "!node_modules/@serialport/bindings-cpp/build/**"
+      ]
     }
   }
 }

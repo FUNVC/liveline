@@ -67,8 +67,18 @@ tasks:
       - cd frontend && nr test && nr typecheck
 
   package:
-    desc: 配布用のデスクトップアプリ（server・フロントエンド・FFmpeg・uv を同梱。ai の Python 環境とモデルは初回に取得）を desktop/dist に作る。FFmpeg と uv は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する（uv が PATH に要る）
+    desc: 配布用のデスクトップアプリ（server・フロントエンド・FFmpeg・uv を同梱。ai の Python 環境とモデルは初回に取得）を build/macos（Mac）か build/windows（Windows）に作る。FFmpeg と uv は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する（uv が PATH に要る）
     cmds:
       - cd frontend && nr build
       - cd backend/server && nr build
-      - cd desktop && nr stage-uv && nr build
+      - cmd: cd desktop && nr stage-uv && nr build:macos
+        platforms: [darwin]
+      - cmd: cd desktop && nr stage-uv && nr build:windows
+        platforms: [windows]
+
+  package:win:
+    desc: Mac 上で Windows 用のインストーラー（build/windows/TextAlive Setup *.exe）を作る。Windows 用の FFmpeg と uv を取得して同梱する。署名とアイコン等の埋め込みは行わない（Wine が要るため）。uv が PATH に要る
+    cmds:
+      - cd frontend && nr build
+      - cd backend/server && nr build
+      - cd desktop && nr stage-win && nr build:windows:cross
