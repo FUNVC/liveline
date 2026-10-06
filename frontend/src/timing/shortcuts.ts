@@ -1,8 +1,8 @@
 // 再生まわりのキー割り当て。画面のキー表示（ボタンの Kbd）と実際の処理が食い違わないよう、ここだけで決める
 
-export const RATES = [0.5, 0.75, 1];
-// RATES と同じ順で、1・2・3 キーが割り当たる
-export const RATE_KEYS = ["1", "2", "3"];
+export const RATES = [0.3, 0.5, 0.75, 1];
+// RATES と同じ順で、1〜4 キーが割り当たる
+export const RATE_KEYS = ["1", "2", "3", "4"];
 
 // 秒数は、負なら戻る、正なら進む
 export const SEEKS = [
