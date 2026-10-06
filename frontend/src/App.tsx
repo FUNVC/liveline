@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Group, Text, Title } from "@mantine/core";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect } from "react";
-import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router";
+import { Link, Navigate, Route, Routes, useLocation, useMatch, useParams } from "react-router";
 import { runningCheckCount } from "./editor/useCheckJob";
 import { engine, useEngine } from "./playback/engine";
 import { HomePage } from "./pages/HomePage";
@@ -21,6 +21,10 @@ export function App() {
   const exporting = useRunningExports();
   const { live: playingLive, session } = useEngine();
   const atHome = useLocation().pathname === "/";
+  // 曲から戻るときは、曲を開く前にいたライブの画面に戻る。それ以外はホーム
+  const songLiveId = useMatch("/lives/:liveId/songs/*")?.params.liveId;
+  const backTo = songLiveId ? livePath(songLiveId) : "/";
+  const backLabel = songLiveId ? "ライブへ戻る" : "ホームへ戻る";
 
   useEffect(() => {
     engine.setBusyReason(() => {
@@ -36,7 +40,7 @@ export function App() {
         <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
           <Group px="md" py="xs" gap="md" style={{ borderBottom: "1px solid var(--mantine-color-dark-4)" }}>
             {!atHome && (
-              <ActionIcon component={Link} to="/" variant="subtle" title="ホームへ戻る" aria-label="ホームへ戻る">
+              <ActionIcon component={Link} to={backTo} variant="subtle" title={backLabel} aria-label={backLabel}>
                 <IconArrowLeft size={18} />
               </ActionIcon>
             )}
