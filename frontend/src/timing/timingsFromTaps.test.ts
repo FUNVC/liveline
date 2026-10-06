@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timingsFromTaps } from "./timingsFromTaps";
+import { tapsFromTimings, timingsAfterTaps, timingsFromTaps } from "./timingsFromTaps";
 
 describe("timingsFromTaps", () => {
   it("単語の終わりは次の単語の開始、フレーズの最後の単語はフレーズの終わりになる", () => {
@@ -42,5 +42,45 @@ describe("timingsFromTaps", () => {
     expect(timings[2]).toEqual([3000, 3000]);
     const starts = timings.map(([s]) => s);
     expect(starts).toEqual([...starts].sort((a, b) => a - b));
+  });
+});
+
+describe("timingsAfterTaps", () => {
+  const lyrics = { phrases: [{ sung: true, words: [{ chars: ["あ"] }, { chars: ["い"] }, { chars: ["う"] }] }] };
+
+  it("確定値がないときは、タップから全部作る", () => {
+    const result = timingsAfterTaps(lyrics, undefined, {}, { "0-0": 1000, "0-1": 2000, "0-2": 3000, "0-end": 4000 });
+    expect(result?.confirmed).toEqual([[1000, 2000], [2000, 3000], [3000, 4000]]);
+  });
+
+  it("打ち直した単語の範囲だけが変わり、ほかの手直しは残る", () => {
+    const before = { "0-0": 1000, "0-1": 2000, "0-2": 3000, "0-end": 4000 };
+    const confirmed: [number, number][] = [[1000, 2000], [2000, 3000], [3100, 4500]];
+    const result = timingsAfterTaps(lyrics, { confirmed }, before, { ...before, "0-1": 2200 });
+    expect(result?.confirmed).toEqual([[1000, 2200], [2200, 3000], [3100, 4500]]);
+  });
+
+  it("原本がある歌詞は、打った範囲の外の確定値を変えない", () => {
+    const original: [number, number][] = [[0, 10], [10, 20], [20, 30]];
+    const confirmed: [number, number][] = [[100, 200], [200, 300], [300, 400]];
+    const result = timingsAfterTaps(lyrics, { original, confirmed }, {}, { "0-1": 250, "0-2": 350 });
+    expect(result?.confirmed).toEqual([[100, 200], [250, 350], [300, 400]]);
+  });
+
+  it("タップが全部なくなると、タップだけで作った確定値は捨て、原本がある確定値は残す", () => {
+    const confirmed: [number, number][] = [[100, 200], [200, 300], [300, 400]];
+    expect(timingsAfterTaps(lyrics, { confirmed }, { "0-0": 100 }, {})).toBeUndefined();
+    const withOriginal = { original: confirmed, confirmed };
+    expect(timingsAfterTaps(lyrics, withOriginal, { "0-0": 100 }, {})).toBe(withOriginal);
+  });
+});
+
+describe("tapsFromTimings", () => {
+  const lyrics = { phrases: [{ sung: true, words: [{ chars: ["あ"] }, { chars: ["い"] }] }] };
+
+  it("打ってある対象だけを、確定値の開始とフレーズの終わり（最後の文字の終了）に揃える", () => {
+    const taps = { "0-0": 1000, "0-end": 3000 };
+    const confirmed: [number, number][] = [[1100, 2000], [2000, 3300]];
+    expect(tapsFromTimings(lyrics, taps, confirmed)).toEqual({ "0-0": 1100, "0-end": 3300 });
   });
 });
