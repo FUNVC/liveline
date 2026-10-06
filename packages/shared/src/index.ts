@@ -72,19 +72,31 @@ export type AssetVersion = LyricVersion | MotionVersion | LightingVersion;
 
 export type Rgb = [number, number, number];
 
-export const EFFECT_NAMES = ["solid", "flash", "chase", "wave", "rainbow"] as const;
-export type EffectName = (typeof EFFECT_NAMES)[number];
+// 光り方（どの器具をどれだけ明るくするか）
+export const PATTERNS = ["solid", "flash", "pulse", "alternate", "sparkle", "chase", "fill", "wave"] as const;
+export type Pattern = (typeof PATTERNS)[number];
 
-// 照明器具に出す色の作り方。speed は「渡す時刻の単位あたりの回数」で、演出テストでは回/秒、演出データでは回/小節
+// 器具の並びに沿って動く光り方の向き。right は a→h、outward は中央から両端へ
+export const DIRECTIONS = ["right", "left", "outward", "inward"] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+// 色の付け方。single は color の 1 色、rainbow は器具ごとに色相をずらす
+export const PALETTES = ["single", "rainbow"] as const;
+export type Palette = (typeof PALETTES)[number];
+
+// 照明器具に出す色の作り方。光り方・向き・色の付け方の組み合わせで決まる。
+// speed は「渡す時刻の単位あたりの周期の数」で、演出テストでは回/秒、演出データでは回/小節
 export type Effect = {
-  name: EffectName;
+  pattern: Pattern;
+  direction: Direction;
+  palette: Palette;
   speed: number;
   color: Rgb;
   // 0〜1
   brightness: number;
 };
 
-export const LIGHTING_SCHEMA_VERSION = 1;
+export const LIGHTING_SCHEMA_VERSION = 2;
 
 // 曲ごとの照明の演出。拍を検出し、拍ごとに演出を割り当てる
 export type LightingData = {

@@ -207,13 +207,13 @@ describe("素材バージョンとライブ", () => {
     });
 
   const lightingData = (extra = {}) => ({
-    schemaVersion: 1,
+    schemaVersion: 2,
     audioSha256: "c".repeat(64),
     bpm: 120,
     beats: [0.5, 1, 1.5],
     beatsPerBar: 4,
     firstBarBeat: 0,
-    steps: [null, { name: "chase", speed: 0.25, color: [255, 0, 0], brightness: 1 }, null],
+    steps: [null, { pattern: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], brightness: 1 }, null],
     ...extra,
   });
   const registerLighting = (ctx: ReturnType<typeof setup>, songId: string, data: unknown = lightingData()) =>
@@ -300,9 +300,9 @@ describe("素材バージョンとライブ", () => {
     const second = (await (await registerLighting(ctx, song.id)).json()) as any;
     expect(second.id).not.toBe(version.id);
 
-    const step = { name: "chase", speed: 1, color: [0, 0, 0], brightness: 1 };
+    const step = { pattern: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], brightness: 1 };
     for (const bad of [
-      lightingData({ schemaVersion: 2 }),
+      lightingData({ schemaVersion: 1 }),
       lightingData({ audioSha256: "x" }),
       lightingData({ bpm: 20 }),
       lightingData({ bpm: "120" }),
@@ -310,7 +310,9 @@ describe("素材バージョンとライブ", () => {
       lightingData({ steps: [null] }),
       lightingData({ firstBarBeat: 3 }),
       lightingData({ beatsPerBar: 0 }),
-      lightingData({ steps: [null, { ...step, name: "strobe" }, null] }),
+      lightingData({ steps: [null, { ...step, pattern: "strobe" }, null] }),
+      lightingData({ steps: [null, { ...step, direction: "up" }, null] }),
+      lightingData({ steps: [null, { ...step, palette: undefined }, null] }),
       lightingData({ steps: [null, { ...step, color: [256, 0, 0] }, null] }),
       lightingData({ steps: [null, { ...step, brightness: 1.5 }, null] }),
     ]) {

@@ -1,6 +1,6 @@
 // 照明の演出データ（LightingData）の検査。保存した JSON を再生側がそのまま信じて使うので、登録のときに形を確かめる。
 
-import { EFFECT_NAMES, LIGHTING_SCHEMA_VERSION, type Effect, type LightingData } from "@textalive/shared";
+import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, PALETTES, PATTERNS, type Effect, type LightingData } from "@textalive/shared";
 import { HttpError } from "./errors.ts";
 import { SHA256 } from "./storage.ts";
 
@@ -13,12 +13,14 @@ const bad = (reason: string) => new HttpError(422, `演出データが不正で�
 const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 
 function parseEffect(value: any): Effect {
-  const { name, speed, color, brightness } = value ?? {};
-  if (!(EFFECT_NAMES as readonly string[]).includes(name)) throw bad("演出の種類が不正です");
+  const { pattern, direction, palette, speed, color, brightness } = value ?? {};
+  if (!(PATTERNS as readonly string[]).includes(pattern)) throw bad("光り方が不正です");
+  if (!(DIRECTIONS as readonly string[]).includes(direction)) throw bad("向きが不正です");
+  if (!(PALETTES as readonly string[]).includes(palette)) throw bad("色の付け方が不正です");
   if (typeof speed !== "number" || !(speed >= 0) || !Number.isFinite(speed)) throw bad("速さが不正です");
   if (!Array.isArray(color) || color.length !== 3 || !color.every((v) => isInt(v, 0, 255))) throw bad("色が不正です");
   if (typeof brightness !== "number" || !(brightness >= 0 && brightness <= 1)) throw bad("明るさが不正です");
-  return { name, speed, color: color as Effect["color"], brightness };
+  return { pattern, direction, palette, speed, color: color as Effect["color"], brightness };
 }
 
 /** 余計な項目は捨てて、LightingData の項目だけを返す */
