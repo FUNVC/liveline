@@ -2,6 +2,7 @@ import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, T
 import { IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api, type Project } from "../shared/api";
+import { withAiSetup } from "../shared/aiSetup";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "../shared/CommitNumber";
 import { formatTime } from "../shared/format";
@@ -68,7 +69,7 @@ export function LyricsPanel({
     if (project.lyrics && !window.confirm("今の歌詞と打ったタイミングを捨てて、歌詞を差し替えます。")) return;
     setBusy(true);
     try {
-      const phrases = await api.splitLyrics(text);
+      const phrases = await withAiSetup(() => api.splitLyrics(text));
       if (!phrases.length) throw new Error("歌詞が空です");
       update({
         textalive: undefined,

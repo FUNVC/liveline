@@ -6,7 +6,7 @@ tasks:
     cmds:
       - task: setup:node
       - task: setup:ai
-      - task: models
+      - task: setup:models
 
   setup:node:
     desc: フロントエンドとサーバーの依存だけをインストールする（Python 環境は不要）
@@ -18,7 +18,7 @@ tasks:
     cmds:
       - uv sync
 
-  models:
+  setup:models:
     desc: Demucs と MMS のモデルを取得する。取得後の歌声の確認はネットワークなしで動く
     dir: backend/ai
     cmds:
@@ -66,34 +66,9 @@ tasks:
       - cd backend/server && nr test && nr typecheck
       - cd frontend && nr test && nr typecheck
 
-  build:
-    desc: フロントエンドをビルドする
-    dir: frontend
-    cmds:
-      - nr build
-
-  start:
-    desc: ビルド済みフロントエンドを server から配信する（http://localhost:8000）。ai は start:ai で別に起動する
-    deps: [build]
-    dir: backend/server
-    cmds:
-      - nr start
-
-  start:ai:
-    desc: ai（歌詞の分割と歌声の確認）を起動する。Python 環境がない場合は不要
-    dir: backend/ai
-    cmds:
-      - uv run uvicorn textalive_backend.app:app --port 8001
-
-  desktop:
-    desc: デスクトップアプリ（Electron）で開く。別画面への出力はこちらでだけ使える。先に start を起動しておく（開発中は task dev が Electron も起動する）
-    dir: desktop
-    cmds:
-      - nr start
-
   package:
-    desc: 配布用のデスクトップアプリ（server・フロントエンド・FFmpeg を同梱、ai は同梱しない）を desktop/dist に作る。FFmpeg は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する
+    desc: 配布用のデスクトップアプリ（server・フロントエンド・FFmpeg・uv を同梱。ai の Python 環境とモデルは初回に取得）を desktop/dist に作る。FFmpeg と uv は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する（uv が PATH に要る）
     cmds:
-      - task: build
+      - cd frontend && nr build
       - cd backend/server && nr build
-      - cd desktop && nr build
+      - cd desktop && nr stage-uv && nr build

@@ -6,10 +6,12 @@ import { app, BrowserWindow, dialog, ipcMain, screen, utilityProcess } from "ele
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
+import * as ai from "./ai.mjs";
 
 const require = createRequire(import.meta.url);
 
-let APP_URL = process.env.APP_URL ?? "http://localhost:8000";
+// dev では task dev:desktop が Vite の URL を渡す。パッケージ化したアプリでは startServer が決める
+let APP_URL = process.env.APP_URL;
 const ROLES = ["lyricA", "lyricB", "motion"];
 
 // 出力ウィンドウ。role → { win, displayId, intentional }
@@ -130,8 +132,21 @@ ipcMain.handle("desktop:dmx-close", () => closeDmx());
 ipcMain.on("desktop:dmx-frame", (_e, frame) => dmx?.postMessage({ type: "frame", data: frame }));
 
 // パッケージ化したアプリは server と FFmpeg を同梱しているので、自分で server を起動する
-// （dev では task dev が別に起動する）。AI 系の API は同梱しないので、歌詞の分割と歌声の確認は 503 になる
+// （dev では task dev が別に起動する）。AI 環境は使うときに取得するので、取得するまで、歌詞の分割と歌声の確認は 503 になる
 let server = null;
+let aiPort = null;
+
+ipcMain.handle("desktop:ai-managed", () => app.isPackaged);
+
+// 失敗はメッセージで返す（invoke の例外は、メッセージに内部の経緯が付いて画面に出せない）
+ipcMain.handle("desktop:ai-setup", async () => {
+  try {
+    await ai.setup(aiPort, (progress) => control?.webContents.send("desktop:ai-setup-progress", progress));
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+});
 
 // 他のアプリと衝突しないよう、空いているポートを選ぶ
 function freePort() {
@@ -155,9 +170,12 @@ async function startServer() {
   );
   // server は ffmpeg / ffprobe を PATH から呼ぶ
   process.env.PATH = [...binDirs, process.env.PATH].join(path.delimiter);
+  aiPort = await freePort();
+  process.env.TEXTALIVE_AI_URL = `http://127.0.0.1:${aiPort}`;
   process.env.TEXTALIVE_WORKSPACE = path.join(app.getPath("userData"), "workspace");
   process.env.TEXTALIVE_FRONTEND_DIST = path.join(process.resourcesPath, "frontend");
   server = utilityProcess.fork(path.join(process.resourcesPath, "server", "main.mjs"));
+  if (await ai.isReady()) ai.start(aiPort);
 }
 
 // dev では Vite と同時に起動するので、APP_URL が応答するまで待つ
@@ -206,7 +224,10 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => app.quit());
-app.on("quit", () => server?.kill());
+app.on("quit", () => {
+  server?.kill();
+  ai.stop();
+});
 
 // 終了する前に、照明を消灯してから送信プロセスを閉じる
 let quitting = false;

@@ -15,6 +15,9 @@ export type DisplayInfo = {
 // closed: 出力ウィンドウだけが閉じられた
 export type OutputEvent = { role: OutputRole; type: "disconnected" | "reconnected" | "closed" };
 
+// AI 環境（Python 環境とモデル）の取得の進捗。percent は分からないとき null
+export type AiSetupProgress = { label: string; percent: number | null };
+
 export type DesktopApi = {
   listDisplays(): Promise<DisplayInfo[]>;
   openOutput(role: OutputRole, displayId: string): Promise<void>;
@@ -23,6 +26,11 @@ export type DesktopApi = {
   chooseSaveZip(defaultName: string): Promise<string | null>;
   // 読み込む zip を選ぶダイアログ。キャンセルは null
   chooseZip(): Promise<string | null>;
+  // AI 環境を、このアプリが取得して起動するか。dev では task dev が起動するので false
+  aiManaged(): Promise<boolean>;
+  // AI 環境を取得して起動する。完了で null、失敗でメッセージ
+  aiSetup(): Promise<string | null>;
+  onAiSetupProgress(listener: (progress: AiSetupProgress) => void): () => void;
   // DMX 送信プロセスを起動してケーブルを開く。見つからない・開けないときは例外
   dmxOpen(): Promise<void>;
   // 消灯してから閉じる

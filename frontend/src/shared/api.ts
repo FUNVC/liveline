@@ -35,9 +35,18 @@ export type Project = ProjectCore & {
 };
 
 
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${url}: ${res.status}`);
+  if (!res.ok) throw new ApiError(res.status, `${init?.method ?? "GET"} ${url}: ${res.status}`);
   return res.json();
 }
 

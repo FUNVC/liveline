@@ -6,6 +6,7 @@
   "scripts": {
     "start": "electron electron/main.mjs",
     "build": "electron-builder",
+    "stage-uv": "node scripts/stage-uv.mjs",
     "build:dir": "electron-builder --dir"
   },
   "devDependencies": {
@@ -43,6 +44,20 @@
       {
         "from": "../frontend/dist",
         "to": "frontend"
+      },
+      {
+        "from": "../backend/ai",
+        "to": "ai",
+        "filter": [
+          "pyproject.toml",
+          "uv.lock",
+          ".python-version",
+          "src/**/*.py"
+        ]
+      },
+      {
+        "from": "uv",
+        "to": "uv"
       }
     ],
     "mac": {

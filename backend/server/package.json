@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env src/main.ts",
-    "start": "node --env-file-if-exists=../../.env src/main.ts",
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --outfile=dist/main.mjs",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --outfile=dist/main.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

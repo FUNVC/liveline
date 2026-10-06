@@ -4,7 +4,7 @@ TextAlive の歌詞タイミングをローカル音源に合わせて編集し�
 
 ## セットアップ
 
-Apple Silicon の macOS で動かす。次のものが必要。
+開発は Apple Silicon の macOS で行う。次のものが必要。
 
 - Node.js 24、pnpm（`ni` / `nr` 経由）、uv、FFmpeg（`ffprobe` を含む）、[Task](https://taskfile.dev)
 - 動画の書き出しは Chrome で行う（WebCodecs を使うため）
@@ -14,7 +14,7 @@ Apple Silicon の macOS で動かす。次のものが必要。
 - `frontend/`: 画面（React + Vite）
 - `backend/server/`: 楽曲の保存、動画の書き出し、フロントエンドの配信（TypeScript、Node.js）。AI 系の API は ai に中継する
 - `desktop/`: デスクトップアプリ（Electron）。フロントエンドを開き、別画面への映像出力ウィンドウを配置する
-- `backend/ai/`: 歌詞の分割・読みの付与と、歌声の確認（Python、FastAPI。Apple Silicon 専用）
+- `backend/ai/`: 歌詞の分割・読みの付与と、歌声の確認（Python、FastAPI）。ボーカル分離と特徴量の計算は、CUDA があれば CUDA、Mac は Apple Silicon の GPU（mps）、どちらもなければ CPU で動く。Windows は CUDA 版の torch を使う
 - `packages/shared/`: frontend と server が共有する型
 
 ai は Python 環境が要るので、なくても server と frontend だけで動く（`task setup:node`。`task dev` の ai ペインは失敗するが無視してよい）。そのとき、歌詞のテキスト分割と歌声の確認だけが 503 になり、それ以外の編集・再生・書き出しは使える。
@@ -24,13 +24,14 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 ## 起動
 
 - 開発: `task dev`（[mprocs](https://github.com/pvolok/mprocs) のペインで server・ai・Vite・デスクトップアプリを同時に起動する。ブラウザなら http://localhost:5173）。mprocs は `brew install mprocs` で入れる
-- ビルド済みを配信: `task start`（http://localhost:8000。歌詞の分割と歌声の確認も使うなら、別のターミナルで `task start:ai`）
 
 楽曲は `workspace/` に保存される。場所は環境変数 `TEXTALIVE_WORKSPACE` で変えられる。
 
 ## 配布用アプリの作成
 
-`task package` で、server・フロントエンド・FFmpeg を同梱したデスクトップアプリを `desktop/dist/` に作る（Mac は dmg、Windows は nsis のインストーラー）。FFmpeg は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する。署名はしていない。ai は同梱しないので、歌詞の分割と歌声の確認は使えない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/TextAlive/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
+`task package` で、server・フロントエンド・FFmpeg・uv を同梱したデスクトップアプリを `desktop/dist/` に作る（Mac は dmg、Windows は nsis のインストーラー）。FFmpeg と uv は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する（uv が PATH に要る）。署名はしていない。楽曲は、アプリのユーザーデータ（Mac は `~/Library/Application Support/TextAlive/workspace`）に保存される。TextAlive の URL から歌詞を取り込む `TEXTALIVE_TOKEN` は、同梱アプリでは渡す手段がない。
+
+ai の Python 環境（torch など）とモデルは同梱しない。歌詞の分割や歌声の確認を初めて使うときに、ダウンロードの案内が出て、同梱の uv がユーザーデータの `ai/` に取得する（数 GB。ネットワークが要る）。取得は一度だけで、依存（`uv.lock`）やモデルの取得が変わったときは取り直す。取得するまでは、歌詞の分割と歌声の確認だけが使えない。
 
 ## テスト
 
@@ -107,7 +108,7 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 
 ### 出力
 
-別画面への出力（リリックA・リリックB・モーション）はデスクトップアプリでだけ使える。`task build` のあと、`task start` を起動して `task desktop` で開く（開発中は `task dev` がデスクトップアプリも起動する）。初回は `ni` のあとに Electron 本体の取得が要る（pnpm のビルドスクリプトの承認が必要）。
+別画面への出力（リリックA・リリックB・モーション）はデスクトップアプリでだけ使える。開発中は `task dev` がデスクトップアプリも起動する。配布用は `task package` で作る。初回は `ni` のあとに Electron 本体の取得が要る（pnpm のビルドスクリプトの承認が必要）。
 
 「出力」で、OS が認識しているディスプレイを各出力に割り当て、音声の出力先を選び、「出力ウィンドウを開く」を押す。割り当てと、各出力の映像のタイミング補正（ms。プラスで映像を進める。既定 0）は、ライブの設定として保存し、エクスポートにも入る。別の PC で読み込んだら、ディスプレイと音声の出力先を選び直す。補正は開始・再開・シーク・曲切り替えでも維持される。「同期確認のテスト再生」は、選んだ音声出力から 1 秒おきに 5 回の音を鳴らし、同じ時刻に 3 出力を白く点滅させる。実際の機器を見聞きして補正を合わせる。「この画面でプレビューする」で、リリックとモーションの出力を操作画面の中にも出せる（ブラウザで開いた場合も使える）。
 
@@ -126,12 +127,11 @@ ai は Python 環境が要るので、なくても server と frontend だけで
 
 ### Windows で再生する
 
-ffmpeg、uv、ai は要らない。Node.js 24、pnpm、[Task](https://taskfile.dev) を入れて、このリポジトリで次を行う。
+Node.js 24、pnpm、uv、[Task](https://taskfile.dev) を入れて、このリポジトリで次を行う（FFmpeg と uv はアプリに同梱される。歌詞の分割と歌声の確認を使わなければ、初回の AI 環境の取得は要らない）。
 
-1. `ni` のあと `task build`
-2. `task start` で server を起動する。`.env` はなくてよい
-3. 別のターミナルで `task desktop`
-4. ホーム画面の「ライブをインポート」で、移した zip を選ぶ。ライブが、このPCの workspace へ展開されて開く。同じライブがすでにあれば、確認のうえ、曲も含めてライブのフォルダごと置き換える
+1. `ni` のあと `task package` で、`desktop/dist/` にインストーラーを作る
+2. インストーラーでアプリを入れて起動する
+3. ホーム画面の「ライブをインポート」で、移した zip を選ぶ。ライブが、このPCの workspace へ展開されて開く。同じライブがすでにあれば、確認のうえ、曲も含めてライブのフォルダごと置き換える
 
 「出力」の割り当てと映像の補正は、このPC（Electron）の設定で、インポートしても変わらない。
 

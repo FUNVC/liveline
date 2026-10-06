@@ -6,6 +6,13 @@ contextBridge.exposeInMainWorld("desktop", {
   chooseSaveZip: (defaultName) => ipcRenderer.invoke("desktop:choose-save-zip", defaultName),
   chooseZip: () => ipcRenderer.invoke("desktop:choose-zip"),
   closeOutputs: () => ipcRenderer.invoke("desktop:close-outputs"),
+  aiManaged: () => ipcRenderer.invoke("desktop:ai-managed"),
+  aiSetup: () => ipcRenderer.invoke("desktop:ai-setup"),
+  onAiSetupProgress: (listener) => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on("desktop:ai-setup-progress", handler);
+    return () => ipcRenderer.removeListener("desktop:ai-setup-progress", handler);
+  },
   dmxOpen: () => ipcRenderer.invoke("desktop:dmx-open"),
   dmxClose: () => ipcRenderer.invoke("desktop:dmx-close"),
   dmxFrame: (frame) => ipcRenderer.send("desktop:dmx-frame", frame),

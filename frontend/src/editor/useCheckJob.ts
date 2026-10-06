@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CheckResult } from "@textalive/shared";
 import { api } from "../shared/api";
+import { withAiSetup } from "../shared/aiSetup";
 import { notifyError } from "../shared/notify";
 
 // 動いている確認のジョブ。本番再生を始める前に終えておく処理として、画面の外から調べる
@@ -51,7 +52,7 @@ export function useCheckJob(
       try {
         setStage("開始中");
         tapsRef.current = taps;
-        setJobId(await api.startCheck(liveId, projectId, taps));
+        setJobId(await withAiSetup(() => api.startCheck(liveId, projectId, taps)));
       } catch (e) {
         notifyError(e);
       }

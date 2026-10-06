@@ -2,6 +2,7 @@ import { ActionIcon, Anchor, Group, Text, Title } from "@mantine/core";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useParams } from "react-router";
+import { AiSetupDialog } from "./shared/aiSetup";
 import { runningCheckCount } from "./editor/useCheckJob";
 import { engine, useEngine } from "./playback/engine";
 import { HomePage } from "./pages/HomePage";
@@ -77,6 +78,7 @@ export function App() {
             <Route path="/lives/:liveId/songs/:songId/:tab" element={<SongPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <AiSetupDialog />
         </div>
       )}
     </PageTitleProvider>
