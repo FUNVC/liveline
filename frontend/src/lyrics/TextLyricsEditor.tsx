@@ -1,7 +1,8 @@
 import { Checkbox, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { api, type Project } from "../shared/api";
-import { marked, reflow, SEPARATOR } from "./lyricsText";
+import { marked, mergePhrase, reflow, SEPARATOR, splitPhrase } from "./lyricsText";
+import { MergeButton, SplitButton } from "./PhraseOps";
 
 // テキストで取り込んだ歌詞の、単語の区切りと読みの調整。区切りは「|」の位置で直し、読みは単語ごとに上書きする
 export function TextLyricsEditor({
@@ -35,6 +36,9 @@ export function TextLyricsEditor({
     const taps = Object.fromEntries(Object.entries(project.taps ?? {}).filter(([k]) => !k.startsWith(`${pi}-`)));
     update({ ...withPhrase(pi, { words }), taps });
   };
+
+  const split = (pi: number, wi: number) => update(splitPhrase(lyrics, project.taps ?? {}, pi, wi));
+  const merge = (pi: number) => update(mergePhrase(lyrics, project.taps ?? {}, pi));
 
   const setReading = (pi: number, wi: number, reading: string) => {
     const words = lyrics.phrases[pi].words.map((w, i) => {
@@ -74,12 +78,15 @@ export function TextLyricsEditor({
               value={marked(phrase.words)}
               onChange={(e) => setBoundaries(pi, e.currentTarget.value)}
             />
+            {pi < lyrics.phrases.length - 1 && <MergeButton onClick={() => merge(pi)} />}
           </Group>
           <Group gap={6} ml={28}>
             {phrase.words.map((w, wi) => {
               const auto = autoReadings[index++] ?? "";
               return (
-                <Stack key={wi} gap={0} align="center">
+                <Group key={wi} gap={0} wrap="nowrap" align="flex-end">
+                  {wi > 0 && <SplitButton onClick={() => split(pi, wi)} />}
+                  <Stack gap={0} align="center">
                   <Text size="xs">{w.chars.join("")}</Text>
                   <TextInput
                     size="xs"
@@ -88,7 +95,8 @@ export function TextLyricsEditor({
                     value={w.reading ?? ""}
                     onChange={(e) => setReading(pi, wi, e.currentTarget.value)}
                   />
-                </Stack>
+                  </Stack>
+                </Group>
               );
             })}
           </Group>

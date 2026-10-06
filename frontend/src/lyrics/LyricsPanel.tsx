@@ -5,7 +5,8 @@ import { api, type Project } from "../shared/api";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "../shared/CommitNumber";
 import { formatTime } from "../shared/format";
-import { fromPhrases } from "./lyricsText";
+import { fromPhrases, mergePhrase, splitPhrase } from "./lyricsText";
+import { MergeButton, SplitButton } from "./PhraseOps";
 import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "../shared/notify";
 import { applyAlignment, IDENTITY, mergeChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "../shared/model";
@@ -97,6 +98,17 @@ export function LyricsPanel({
     update({ lyrics: { phrases: lyrics.phrases.map((p, i) => (i === pi ? { ...p, sung } : p)) } });
   };
 
+  // 1 行の中で発音が離れているとき、前半を出しっぱなしにしないよう、単語の手前でフレーズを分ける
+  const split = (pi: number, wi: number) => {
+    if (!lyrics) return;
+    update(splitPhrase(lyrics, project.taps ?? {}, pi, wi));
+  };
+
+  const merge = (pi: number) => {
+    if (!lyrics) return;
+    update(mergePhrase(lyrics, project.taps ?? {}, pi));
+  };
+
   return (
     <Stack gap="md">
       <Group align="flex-end">
@@ -171,7 +183,7 @@ export function LyricsPanel({
                 <Table.Th w={50}>歌</Table.Th>
                 <Table.Th w={90}>開始</Table.Th>
                 <Table.Th>歌詞</Table.Th>
-                <Table.Th w={50} />
+                <Table.Th w={80} />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -195,12 +207,20 @@ export function LyricsPanel({
                           サビ
                         </Badge>
                       )}
-                      {p.text}
+                      {p.words.map((w, wi) => (
+                        <span key={wi}>
+                          {wi > 0 && <SplitButton onClick={() => split(pi, wi)} />}
+                          {w.text}
+                        </span>
+                      ))}
                     </Table.Td>
                     <Table.Td>
-                      <ActionIcon size="sm" variant="subtle" onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>
-                        <IconPlayerPlay size={14} />
-                      </ActionIcon>
+                      <Group gap={4} wrap="nowrap">
+                        <ActionIcon size="sm" variant="subtle" onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>
+                          <IconPlayerPlay size={14} />
+                        </ActionIcon>
+                        {pi < phrases.length - 1 && <MergeButton onClick={() => merge(pi)} />}
+                      </Group>
                     </Table.Td>
                   </Table.Tr>
                 );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromPhrases, marked, reflow } from "./lyricsText";
+import { fromPhrases, marked, mergePhrase, reflow, splitPhrase } from "./lyricsText";
 
 const words = (...texts: string[]) => fromPhrases([{ words: texts, blockStart: true }]).phrases[0].words;
 
@@ -42,5 +42,37 @@ describe("fromPhrases", () => {
       { words: ["い"], blockStart: false },
     ]);
     expect(lyrics.phrases.map((p) => p.blockStart)).toEqual([true, false]);
+  });
+});
+
+describe("splitPhrase", () => {
+  const lyrics = {
+    phrases: [
+      { sung: true, blockStart: true, words: words("a", "b", "c") },
+      { sung: true, words: words("d") },
+    ],
+  };
+
+  it("単語の手前で分け、後ろ側は頭にならない", () => {
+    const { lyrics: next } = splitPhrase(lyrics, {}, 0, 1);
+    expect(next.phrases.map((p) => p.words.map((w) => w.chars.join("")))).toEqual([["a"], ["b", "c"], ["d"]]);
+    expect(next.phrases.map((p) => p.blockStart)).toEqual([true, false, undefined]);
+  });
+
+  it("打ったタイミングのキーを、分けた後の番号に付け替える", () => {
+    const taps = { "0-0": 1, "0-1": 2, "0-2-1": 3, "0-end": 4, "1-0": 5 };
+    expect(splitPhrase(lyrics, taps, 0, 1).taps).toEqual({ "0-0": 1, "1-0": 2, "1-1-1": 3, "1-end": 4, "2-0": 5 });
+  });
+});
+
+describe("mergePhrase", () => {
+  it("分割の逆になり、打ったタイミングのキーも元に戻る", () => {
+    const lyrics = { phrases: [{ sung: true, blockStart: true, words: words("a", "b", "c") }, { sung: true, words: words("d") }] };
+    const taps = { "0-0": 1, "0-1": 2, "0-2-1": 3, "0-end": 4, "1-0": 5 };
+    const split = splitPhrase(lyrics, taps, 0, 1);
+    const merged = mergePhrase(split.lyrics, split.taps, 0);
+    expect(merged.lyrics.phrases.map((p) => p.words.length)).toEqual([3, 1]);
+    // 前側の終わりのタップは、結合すると後ろ側の終わりに置き換わる
+    expect(merged.taps).toEqual(taps);
   });
 });
