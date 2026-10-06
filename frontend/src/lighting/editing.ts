@@ -25,6 +25,11 @@ export function paintRange(steps: readonly (Effect | null)[], from: number, to: 
   return steps.map((step, i) => (i >= start && i <= end ? value : step));
 }
 
+/** 拍の間隔から求めた平均 BPM。拍が 2 つに満たなければ null */
+export function averageBpm(beats: number[]): number | null {
+  return beats.length > 1 ? (60 * (beats.length - 1)) / (beats[beats.length - 1] - beats[0]) : null;
+}
+
 /** 拍 beat を、anchor の拍から消灯の拍だけをたどって行ける範囲に収める。既存のブロックの上は塗れないようにするのに使う */
 export function clampToEmpty(steps: readonly (Effect | null)[], anchor: number, beat: number): number {
   let lo = anchor;

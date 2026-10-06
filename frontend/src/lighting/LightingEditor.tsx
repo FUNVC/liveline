@@ -1,10 +1,11 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
-import { Badge, Button, Group, NativeSelect, NumberInput, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
 import type { Effect, LightingVersion } from "@textalive/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
+import { averageBpm } from "./editing";
 import { EffectControls } from "./EffectControls";
 import { fadeTiming } from "./fixtures";
 import { useEngine } from "../playback/engine";
@@ -35,9 +36,6 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
     else setTool({ mode: "paint", brush: { ...brush, ...patch } });
   };
 
-  const detect = () =>
-    data?.steps.some(Boolean) ? confirm("拍を検出し直すと、いまの編集内容は消えます。実行しますか？", draft.detect) : draft.detect();
-
   const loadVersion = () =>
     data?.steps.some(Boolean)
       ? confirm("作業中の内容は、このバージョンの内容に置き換わります。残したいときは、先にバージョンとして登録してください。開きますか？", () =>
@@ -45,7 +43,7 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
         )
       : draft.loadVersion(draft.selectedVersion);
 
-  const bpm = data && data.beats.length > 1 ? (60 * (data.beats.length - 1)) / (data.beats[data.beats.length - 1] - data.beats[0]) : null;
+  const bpm = data ? averageBpm(data.beats) : null;
 
   return (
     <Stack gap="md">
@@ -119,25 +117,6 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
       <Stack gap="xs">
         <Title order={5}>全体</Title>
         <Group align="flex-end">
-          <NumberInput
-            size="xs"
-            w={170}
-            label="BPM（分かっていれば）"
-            description="空なら、音源からテンポも求めます"
-            min={30}
-            max={300}
-            decimalScale={2}
-            value={draft.bpm ?? ""}
-            onChange={(v) => draft.setBpm(typeof v === "number" ? v : null)}
-          />
-          <Button size="xs" variant="light" loading={draft.detecting} onClick={detect}>
-            拍を検出
-          </Button>
-          {bpm && (
-            <Text size="xs" c="dimmed">
-              {data!.beats.length} 拍、平均 {bpm.toFixed(1)} BPM
-            </Text>
-          )}
           {draft.versions.length > 0 && (
             <>
               <NativeSelect
@@ -155,8 +134,7 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
         </Group>
         {!data ? (
           <Text size="sm" c="dimmed">
-            「拍を検出」で、音源から拍を求めます（AI 環境が要ります）。BPM が分かっていれば入れると、そのテンポの等間隔の拍になります。
-            拍が並んだら、演出を選んで、上のタイムラインの「照明」の行をなぞります。
+            先に、一般タブで拍を検出してください。拍が並んだら、演出を選んで、上のタイムラインの「照明」の行をなぞります。
           </Text>
         ) : (
           <>
@@ -166,20 +144,6 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
               </Button>
               <Text size="xs" c="dimmed">
                 黄色の線は小節の頭です。このボタンのあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。
-              </Text>
-            </Group>
-            <Group gap="xs" align="center">
-              <Text size="xs">拍の起点（全体を動かす）</Text>
-              {[-10, -1, 1, 10].map((ms) => (
-                <Button key={ms} size="compact-xs" variant="default" onClick={() => draft.shift(ms / 1000)}>
-                  {ms > 0 ? `+${ms}` : ms} ms
-                </Button>
-              ))}
-              <Button size="compact-xs" variant="light" onClick={draft.alignBarToPlayhead}>
-                小節を合わせる
-              </Button>
-              <Text size="xs" c="dimmed">
-                音源を止めた位置が実際の小節の頭のとき、いちばん近い黄色い線をそこに合わせます（拍も一緒に動きます）。取り消しの履歴は消えます。
               </Text>
             </Group>
             <Group align="flex-end">
