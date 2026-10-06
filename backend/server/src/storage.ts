@@ -282,6 +282,7 @@ export function createStorage(workspace: string) {
 
   return {
     workspace,
+    liveDir,
     songDir,
     readProject,
     writeProject,

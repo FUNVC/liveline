@@ -34,7 +34,6 @@ export type Project = ProjectCore & {
   taps?: Record<string, number>;
 };
 
-type PackageProblem = { songName: string; asset: string; reason: string };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -42,16 +41,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-// エクスポート・インポート API の呼び出し。失敗時は不足の一覧を含むメッセージのエラーにする。
+// エクスポート・インポート API の呼び出し。
 // 取り込みで同じライブがあるときの 409 は、置き換えの確認に使うのでエラーにせず exists で返す
 async function packageRequest(url: string, payload: unknown) {
   const res = await fetch(url, json("POST", payload));
   const body = await res.json().catch(() => null);
   if (res.status === 409 && body?.code === "live-exists") return { exists: true, body };
-  if (!res.ok) {
-    const lines = (body?.problems ?? []).map((p: PackageProblem) => `${p.songName}: ${p.asset}（${p.reason}）`);
-    throw new Error([body?.detail ?? `${res.status}`, ...lines].join("\n"));
-  }
+  if (!res.ok) throw new Error(body?.detail ?? `${res.status}`);
   return { exists: false, body };
 }
 
@@ -125,14 +121,13 @@ export const api = {
     request<Live>(`/api/lives/${liveId}/images/${slot}?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file }),
   deleteLiveImage: (liveId: string, slot: LiveImageSlot) =>
     request<Live>(`/api/lives/${liveId}/images/${slot}`, { method: "DELETE" }),
-  // 素材が足りないときの 409 は、不足の一覧を含むメッセージのエラーにする
-  exportPackage: async (liveId: string, dir: string) => {
-    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { dir });
-    return body as { dir: string; songs: number; files: number; bytes: number };
+  exportPackage: async (liveId: string, file: string) => {
+    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { file });
+    return body as { file: string; songs: number; files: number; bytes: number };
   },
   // 同じライブがすでにあるときは、置き換えの確認ができるよう exists: true を返す
-  importPackage: async (dir: string, replaceLive: boolean) => {
-    const { exists, body } = await packageRequest("/api/packages/import", { dir, replaceLive });
+  importPackage: async (file: string, replaceLive: boolean) => {
+    const { exists, body } = await packageRequest("/api/packages/import", { file, replaceLive });
     if (exists) return { exists: true as const, name: body.name as string };
     return { exists: false as const, ...(body as { liveId: string; name: string; songs: number; files: number; bytes: number }) };
   },

@@ -106,8 +106,15 @@ ipcMain.handle("desktop:list-displays", () =>
   })),
 );
 
-ipcMain.handle("desktop:choose-folder", async () => {
-  const { canceled, filePaths } = await dialog.showOpenDialog(control, { properties: ["openDirectory", "createDirectory"] });
+const ZIP_FILTERS = [{ name: "zip", extensions: ["zip"] }];
+
+ipcMain.handle("desktop:choose-save-zip", async (_e, defaultName) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(control, { defaultPath: defaultName, filters: ZIP_FILTERS });
+  return canceled ? null : filePath;
+});
+
+ipcMain.handle("desktop:choose-zip", async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(control, { properties: ["openFile"], filters: ZIP_FILTERS });
   return canceled ? null : filePaths[0];
 });
 

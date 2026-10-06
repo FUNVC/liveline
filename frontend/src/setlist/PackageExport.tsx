@@ -14,13 +14,13 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
     if (!desktop) return;
     setBusy(true);
     try {
-      const dir = await desktop.chooseFolder();
-      if (!dir) return;
-      const result = await api.exportPackage(live.id, dir);
+      const file = await desktop.chooseSaveZip(`${live.name}.zip`);
+      if (!file) return;
+      const result = await api.exportPackage(live.id, file);
       notifications.show({
         color: "green",
         title: "ライブをエクスポートしました",
-        message: `${result.dir}（${result.songs} 曲、${result.files} ファイル、${formatGB(result.bytes)}）`,
+        message: `${result.file}（${result.songs} 曲、${result.files} ファイル、${formatGB(result.bytes)}）`,
         autoClose: false,
       });
     } catch (e) {
@@ -34,8 +34,8 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
     <Stack gap="md">
       <Title order={5}>ライブのエクスポート</Title>
       <Text size="sm" c="dimmed">
-        別の PC でこのライブを再生するために、ライブで選んだバージョンの素材・音源・セットリスト・設定を 1 つのフォルダに書き出します。過去のバージョンは含みません。
-        移動先のアプリで、ホーム画面の「ライブをインポート」からそのフォルダを選びます。
+        別の PC でこのライブを使うために、ライブの全曲（歌詞・タイミング・音源・過去のバージョンを含む）とセットリスト・設定を 1 つの zip に書き出します。
+        移動先のアプリで、ホーム画面の「ライブをインポート」からその zip を選びます。
         {!desktop && " デスクトップアプリで使えます。"}
       </Text>
       <Button size="xs" variant="light" w="fit-content" disabled={!desktop || locked} loading={busy} onClick={run}>

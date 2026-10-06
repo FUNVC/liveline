@@ -32,19 +32,19 @@ export function HomePage() {
 
   // エクスポートしたライブを、この workspace へ取り込んで開く
   const importPackage = async () => {
-    const dir = await window.desktop?.chooseFolder();
-    if (!dir) return;
+    const file = await window.desktop?.chooseZip();
+    if (!file) return;
     try {
-      let result = await api.importPackage(dir, false);
+      let result = await api.importPackage(file, false);
       if (result.exists) {
-        if (!window.confirm(`ライブ「${result.name}」はすでにあります。エクスポートした内容で置き換えますか？`)) return;
-        result = await api.importPackage(dir, true);
+        if (!window.confirm(`ライブ「${result.name}」はすでにあります。zip の内容で、曲も含めてライブごと置き換えますか？`)) return;
+        result = await api.importPackage(file, true);
       }
       if (result.exists) return;
       notifications.show({
         color: "green",
         title: "ライブをインポートしました",
-        message: `${result.name}（${result.songs} 曲、${result.files} ファイルをコピー、${formatGB(result.bytes)}）`,
+        message: `${result.name}（${result.songs} 曲、${result.files} ファイル、${formatGB(result.bytes)}）`,
         autoClose: false,
       });
       navigate(livePath(result.liveId));

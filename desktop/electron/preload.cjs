@@ -3,7 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("desktop", {
   listDisplays: () => ipcRenderer.invoke("desktop:list-displays"),
   openOutput: (role, displayId) => ipcRenderer.invoke("desktop:open-output", role, displayId),
-  chooseFolder: () => ipcRenderer.invoke("desktop:choose-folder"),
+  chooseSaveZip: (defaultName) => ipcRenderer.invoke("desktop:choose-save-zip", defaultName),
+  chooseZip: () => ipcRenderer.invoke("desktop:choose-zip"),
   closeOutputs: () => ipcRenderer.invoke("desktop:close-outputs"),
   dmxOpen: () => ipcRenderer.invoke("desktop:dmx-open"),
   dmxClose: () => ipcRenderer.invoke("desktop:dmx-close"),

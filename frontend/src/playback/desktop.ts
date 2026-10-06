@@ -19,8 +19,10 @@ export type DesktopApi = {
   listDisplays(): Promise<DisplayInfo[]>;
   openOutput(role: OutputRole, displayId: string): Promise<void>;
   closeOutputs(): Promise<void>;
-  // フォルダ選択ダイアログ。キャンセルは null
-  chooseFolder(): Promise<string | null>;
+  // zip の保存先を選ぶダイアログ（既存のファイルは上書きの確認が出る）。キャンセルは null
+  chooseSaveZip(defaultName: string): Promise<string | null>;
+  // 読み込む zip を選ぶダイアログ。キャンセルは null
+  chooseZip(): Promise<string | null>;
   // DMX 送信プロセスを起動してケーブルを開く。見つからない・開けないときは例外
   dmxOpen(): Promise<void>;
   // 消灯してから閉じる
