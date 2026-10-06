@@ -556,6 +556,38 @@ describe("素材バージョンとライブ", () => {
       expect((await importTo(target, { file: await zipOf({ "live.json": JSON.stringify({ id: "../x", name: "ライブ" }) }) })).status).toBe(422);
     });
 
+    test("台帳や曲の音源が、決まった場所の外のファイルを指す zip は取り込まない", async () => {
+      const SONG = "00000000-0000-4000-8000-0000000000aa";
+      const VERSION = "00000000-0000-4000-8000-0000000000bb";
+      const zipOf = async (entries: [string, string][]) => {
+        const file = newZip();
+        const zip = new yazl.ZipFile();
+        for (const [name, body] of entries) zip.addBuffer(Buffer.from(body), name);
+        zip.end();
+        await pipeline(zip.outputStream, createWriteStream(file));
+        return file;
+      };
+      const liveJson: [string, string] = ["live.json", JSON.stringify({ id: LIVE, name: "ライブ" })];
+      const ledger = (file: string): [string, string] => [`songs/${SONG}/versions.json`, JSON.stringify([{ id: VERSION, kind: "motion", file }])];
+      const project = (audioPath: string): [string, string] => [`songs/${SONG}/project.json`, JSON.stringify({ id: SONG, name: "曲", audio: { path: audioPath, sha256: "a".repeat(64) } })];
+
+      const target = emptyTarget();
+      const ok = await zipOf([liveJson, ledger(`assets/versions/${VERSION}/video.mp4`), project("assets/audio.wav")]);
+      expect((await importTo(target.app, { file: ok })).status).toBe(200);
+
+      for (const entries of [
+        [liveJson, ledger("../../../../../etc/passwd")],
+        [liveJson, ledger("assets/audio.wav")],
+        [liveJson, project("../../../../etc/passwd")],
+      ] as [string, string][][]) {
+        const other = emptyTarget();
+        expect((await importTo(other.app, { file: await zipOf(entries) })).status).toBe(422);
+        expect(readdirSync(path.join(other.workspace, "lives"))).toEqual([]);
+      }
+      // 検査した live.json と展開される live.json が別物にならないよう、同じ名前が 2 つある zip も取り込まない
+      expect((await importTo(emptyTarget().app, { file: await zipOf([liveJson, liveJson]) })).status).toBe(422);
+    });
+
     test("ライブのフォルダの外へ書こうとするファイル名の zip は、何も書かずに止める", async () => {
       const target = createApp({ workspace: path.join(dir, "ws-escape"), aiUrl: "http://127.0.0.1:1", frontendDist: path.join(dir, "no-dist") });
       const file = newZip();

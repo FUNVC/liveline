@@ -3,7 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { text } from "node:stream/consumers";
@@ -11,7 +11,8 @@ import { Hono } from "hono";
 import yauzl from "yauzl";
 import yazl from "yazl";
 import { HttpError } from "./errors.ts";
-import type { Storage } from "./storage.ts";
+import { SHA256, type ProjectData, type Storage } from "./storage.ts";
+import type { AssetVersion } from "@textalive/shared";
 
 const BROKEN_ZIP = "エクスポートしたライブの zip ではありません";
 
@@ -95,10 +96,14 @@ async function readLiveJson(file: string): Promise<{ id: string; name: string }>
 async function extractZip(file: string, dest: string) {
   const zip = await openZip(file);
   const songs = new Set<string>();
+  const names = new Set<string>();
   let files = 0;
   let bytes = 0;
   for await (const entry of entriesOf(zip)) {
     if (entry.fileName.endsWith("/")) continue;
+    // 同じ名前が 2 つあると、検査した live.json と展開される live.json が別物になりうる
+    if (names.has(entry.fileName)) throw new HttpError(422, BROKEN_ZIP);
+    names.add(entry.fileName);
     const to = within(dest, entry.fileName);
     await mkdir(path.dirname(to), { recursive: true });
     await pipeline(await zip.openReadStreamPromise(entry), createWriteStream(to));
@@ -107,7 +112,30 @@ async function extractZip(file: string, dest: string) {
     files++;
     bytes += entry.uncompressedSize;
   }
-  return { songs: songs.size, files, bytes };
+  return { songs, files, bytes };
+}
+
+const AUDIO_PATH = /^assets\/audio\.[A-Za-z0-9]+$/;
+
+// 展開した曲の project.json と versions.json が書いたパスは、そのまま配信やファイル読み込みに使われる。
+// zip の中身は信用できないので、曲のフォルダの決まった場所の外を指していれば取り込まない
+async function assertSongPaths(storage: Storage, staging: string, liveId: string, songId: string) {
+  const read = async <T>(name: string, fallback: T): Promise<T> => {
+    try {
+      return JSON.parse(await readFile(path.join(staging, "songs", songId, name), "utf-8"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+      throw new HttpError(422, BROKEN_ZIP);
+    }
+  };
+  const project = await read<ProjectData | null>("project.json", null);
+  if (project?.audio && (!AUDIO_PATH.test(project.audio.path) || !SHA256.test(project.audio.sha256))) throw new HttpError(422, BROKEN_ZIP);
+  const ledger = await read<AssetVersion[]>("versions.json", []);
+  const songDir = storage.songDir(liveId, songId);
+  for (const version of ledger) {
+    const from = path.resolve(songDir, String(version.file));
+    if (!inside(storage.versionDir(liveId, songId, version.id), from)) throw new HttpError(422, BROKEN_ZIP);
+  }
 }
 
 export function packagesRoutes(storage: Storage) {
@@ -145,11 +173,12 @@ export function packagesRoutes(storage: Storage) {
     const staging = `${dir}.importing-${randomUUID()}`;
     const old = `${staging}.old`;
     try {
-      const result = await extractZip(body.file, staging);
+      const { songs, ...result } = await extractZip(body.file, staging);
+      for (const songId of songs) await assertSongPaths(storage, staging, id, songId);
       if (exists) await rename(dir, old);
       await rename(staging, dir);
       await rm(old, { recursive: true, force: true });
-      return c.json({ liveId: id, name, ...result });
+      return c.json({ liveId: id, name, songs: songs.size, ...result });
     } catch (e) {
       await rm(staging, { recursive: true, force: true });
       throw e;
