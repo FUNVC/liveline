@@ -1,11 +1,10 @@
-import { Badge, Button, ColorInput, Group, Slider, Stack, Switch, Table, Text } from "@mantine/core";
+import { Badge, Button, Group, Stack, Switch, Table, Text } from "@mantine/core";
 import { engine as playback, useEngine } from "../playback/engine";
 import { liveHoldsLighting } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
-import { EFFECT_NAMES, type Rgb } from "@textalive/shared";
-import { EFFECT_LABELS } from "./effects";
+import { EffectControls } from "./EffectControls";
 import { FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@textalive/shared";
-import { duplicateAddresses } from "./fixtures";
+import { duplicateAddresses, fadeTiming } from "./fixtures";
 import { lighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 
@@ -15,9 +14,6 @@ const STATUS_LABELS = {
   open: ["出力中", "green"],
   error: ["エラー", "red"],
 } as const;
-
-const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
-const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
 // 照明プロファイル。器具 a〜h の開始アドレス・遅延・フェード、DMX の出力、演出テスト。ライブごとに持ち、そのライブの曲の編集と再生で使う
 export function LightingProfile() {
@@ -151,37 +147,14 @@ export function LightingProfile() {
 
       <Stack gap="xs">
         <Text fw={600}>演出テスト</Text>
-        <Group gap="xs">
-          {EFFECT_NAMES.map((name) => (
-            <Button
-              key={name}
-              size="xs"
-              disabled={!open}
-              variant={scene.kind === "effect" && scene.effect.name === name ? "filled" : "light"}
-              onClick={() => lighting.selectEffect(name)}
-            >
-              {EFFECT_LABELS[name]}
-            </Button>
-          ))}
-        </Group>
-        <Group align="flex-end" gap="lg">
-          <Stack gap={2} w={220}>
-            <Text size="xs">速さ（回/秒）: {effect.speed}</Text>
-            <Slider min={0.05} max={5} step={0.05} value={effect.speed} onChange={(speed) => lighting.setEffect({ speed })} />
-          </Stack>
-          <Stack gap={2} w={220}>
-            <Text size="xs">明るさ: {effect.brightness}</Text>
-            <Slider min={0} max={1} step={0.01} value={effect.brightness} onChange={(brightness) => lighting.setEffect({ brightness })} />
-          </Stack>
-          <ColorInput
-            size="xs"
-            label="色（レインボーでは使わない）"
-            w={200}
-            format="hex"
-            value={toHex(effect.color)}
-            onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && lighting.setEffect({ color: fromHex(hex) })}
-          />
-        </Group>
+        <EffectControls
+          effect={effect}
+          active={scene.kind === "effect"}
+          disabled={!open}
+          onChange={(patch) => lighting.setEffect(patch)}
+          speed={{ unit: "回/秒", min: 0.05, max: 5, step: 0.05 }}
+          timing={{ unitMs: 1000, ...fadeTiming(settings.fixtures) }}
+        />
       </Stack>
     </Stack>
   );

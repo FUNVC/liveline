@@ -1,11 +1,12 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
-import { Badge, Button, ColorInput, Group, NativeSelect, NumberInput, Slider, Stack, Text, TextInput, Title } from "@mantine/core";
-import { EFFECT_NAMES, type Effect, type LightingVersion, type Rgb } from "@textalive/shared";
+import { Badge, Button, Group, NativeSelect, NumberInput, Stack, Text, TextInput, Title } from "@mantine/core";
+import type { Effect, LightingVersion } from "@textalive/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
-import { EFFECT_LABELS } from "./effects";
+import { EffectControls } from "./EffectControls";
+import { fadeTiming } from "./fixtures";
 import { useEngine } from "../playback/engine";
 import { Anchor } from "@mantine/core";
 import { Link } from "react-router";
@@ -15,9 +16,6 @@ import { lighting, liveHoldsLighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 import { LightEmulator } from "./LightEmulator";
 import type { LightingDraft } from "./useLightingDraft";
-
-const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
-const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
@@ -34,7 +32,7 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
   const brush = selectedBlock?.effect ?? tool.brush;
   const change = (patch: Partial<Effect>) => {
     if (selectedBlock) draft.editBlock(patch);
-    else setTool({ ...tool, brush: { ...brush, ...patch } });
+    else setTool({ mode: "paint", brush: { ...brush, ...patch } });
   };
 
   const detect = () =>
@@ -87,26 +85,19 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
       {data && (
         <Stack gap="xs">
           <Title order={5}>ブロック</Title>
-          <Group gap="xs" align="flex-end">
-            <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
-              削除
-            </Button>
-            {EFFECT_NAMES.map((name) => (
-              <Button
-                key={name}
-                size="xs"
-                variant={(selectedBlock || mode === "paint") && brush.name === name ? "filled" : "light"}
-                onClick={() => {
-                  if (selectedBlock) {
-                    draft.editBlock({ name });
-                    draft.endEdit();
-                  } else setTool({ mode: "paint", brush: { ...brush, name } });
-                }}
-              >
-                {EFFECT_LABELS[name]}
+          <EffectControls
+            effect={brush}
+            active={Boolean(selectedBlock) || mode === "paint"}
+            onChange={change}
+            onChangeEnd={draft.endEdit}
+            speed={{ unit: "回/小節", min: 0.25, max: 16, step: 0.25 }}
+            timing={{ unitMs: bpm ? (data.beatsPerBar * 60000) / bpm : null, ...fadeTiming(settings.fixtures) }}
+            leading={
+              <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
+                削除
               </Button>
-            ))}
-          </Group>
+            }
+          />
           {selectedBlock && (
             <Group gap="xs">
               <Text size="xs" c="yellow">
@@ -117,28 +108,10 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
               </Button>
             </Group>
           )}
-          <Group gap="lg" align="flex-end">
-            <Stack gap={2} w={220}>
-              <Text size="xs">速さ（回/小節）: {brush.speed}</Text>
-              <Slider min={0.25} max={16} step={0.25} value={brush.speed} onChange={(speed) => change({ speed })} onChangeEnd={draft.endEdit} />
-            </Stack>
-            <Stack gap={2} w={220}>
-              <Text size="xs">明るさ: {brush.brightness}</Text>
-              <Slider min={0} max={1} step={0.01} value={brush.brightness} onChange={(brightness) => change({ brightness })} onChangeEnd={draft.endEdit} />
-            </Stack>
-            <ColorInput
-              size="xs"
-              label="色（レインボーでは使わない）"
-              w={200}
-              format="hex"
-              value={toHex(brush.color)}
-              onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && change({ color: fromHex(hex) })}
-              onChangeEnd={draft.endEdit}
-            />
-          </Group>
           <Text size="xs" c="dimmed">
             演出を選んで、上のタイムラインの「照明」の行の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。
             ブロックをクリックすると、つながった範囲ごと選んで、動作を変えられます。掴んで動かすこともできます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
+            「サビ前フラッシュ」は 1 小節の長さで置くと、頭で 1 回だけ光って小節の終わりに向けて暗くなります（長く置くと小節ごとにくり返します）。
           </Text>
         </Stack>
       )}
