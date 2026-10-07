@@ -288,6 +288,39 @@ describe("素材バージョンとライブ", () => {
     expect((await ctx.app.request(`${SONGS}/${song.id}/versions/${version.id}/video`)).status).toBe(200);
   });
 
+  test("外で作ったリリックビデオは大きさを問わず取り込め、書き出しとは別のバージョンになる", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const importLyric = (file: string, name = "lyric.mp4") =>
+      ctx.app.request(`${SONGS}/${song.id}/versions/lyric/import?name=${encodeURIComponent(name)}`, { method: "POST", body: readFileSync(file) });
+
+    const res = await importLyric(motionPath);
+    expect(res.status).toBe(200);
+    const version = (await res.json()) as any;
+    expect(version).toMatchObject({ kind: "lyric", source: "import", name: "lyric.mp4", width: 1920, height: 1080 });
+    expect(version.signature).toBeUndefined();
+    expect(version.sceneHash).toBeUndefined();
+    expect((await ctx.app.request(`${SONGS}/${song.id}/versions/${version.id}/video`)).status).toBe(200);
+
+    expect((await importLyric(wavPath)).status).toBe(422);
+    expect((await importLyric(motionPath, "lyric.txt")).status).toBe(422);
+
+    // 同じ書き出しの二重登録の判定は、取り込んだものに影響されない
+    await ctx.upload(song.id);
+    await exportOne(ctx, song.id, SIGNATURE);
+    const exported = (await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any;
+    expect(exported).toMatchObject({ created: true, version: { source: "export" } });
+  });
+
+  test("モーション映像は、照明入りかどうかをバージョンごとに持つ", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const lit = (await (await ctx.app.request(`${SONGS}/${song.id}/versions/motion?name=lit.mp4&lit=1`, { method: "POST", body: readFileSync(motionPath) })).json()) as any;
+    const plain = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    expect(lit.lit).toBe(true);
+    expect(plain.lit).toBe(false);
+  });
+
   test("書き出しが済んでいない signature は登録できない", async () => {
     const ctx = setup();
     const song = await ctx.createProject("曲");
@@ -365,7 +398,7 @@ describe("素材バージョンとライブ", () => {
     const live = await ctx.live();
     const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
 
-    const item = { id: "item-1", songId: song.id, lyricVersionId: null, motionVersionId: motion.id, lightingVersionId: null };
+    const item = { id: "item-1", songId: song.id, lyricVersionId: null, motionVersionId: motion.id, lightingVersionId: null, lyricOffsetMs: 0, motionOffsetMs: -250 };
     const saved = await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item], settings: live.settings });
     expect(saved.status).toBe(200);
 
@@ -375,6 +408,22 @@ describe("素材バージョンとライブ", () => {
 
     expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toEqual([item]);
     expect(await (await ctx.app.request("/api/lives")).json()).toEqual([{ id: live.id, name: "ライブ" }]);
+  });
+
+  test("開始オフセットは数値だけを受け付け、無い項目は 0 で埋める", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const live = await ctx.live();
+    const put = (extra: object) =>
+      ctx.json("PUT", `/api/lives/${live.id}`, {
+        name: "ライブ",
+        setlist: [{ id: "a", songId: song.id, lyricVersionId: null, motionVersionId: null, lightingVersionId: null, ...extra }],
+        settings: live.settings,
+      });
+    expect((await put({ lyricOffsetMs: "100" })).status).toBe(422);
+    expect((await put({ motionOffsetMs: null })).status).toBe(422);
+    expect((await put({})).status).toBe(200);
+    expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist[0]).toMatchObject({ lyricOffsetMs: 0, motionOffsetMs: 0 });
   });
 
   test("同じ曲を複数回配置できるが、存在しない曲・バージョン、種類違いのバージョンは保存できない", async () => {

@@ -27,6 +27,11 @@ import type { Storage } from "./storage.ts";
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 const TRANSITION_MODES: TransitionMode[] = ["cut", "fadeOutIn", "crossfade"];
 
+const offset = (v: unknown) => {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new HttpError(422, "開始オフセットは数値にしてください");
+  return v;
+};
+
 const isId = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 // 保存する前に、曲がこのライブにあり、バージョンが実在し、バージョンの種類が合っているか確かめる。
@@ -36,7 +41,7 @@ async function parseSetlist(storage: Storage, liveId: string, value: unknown): P
   const ledgers = new Map<string, AssetVersion[]>();
   const items: SetlistItem[] = [];
   for (const raw of value) {
-    const { id, songId, lyricVersionId = null, motionVersionId = null, lightingVersionId = null } = raw ?? {};
+    const { id, songId, lyricVersionId = null, motionVersionId = null, lightingVersionId = null, lyricOffsetMs = 0, motionOffsetMs = 0 } = raw ?? {};
     if (!isId(id) || !isId(songId)) throw new HttpError(422, "セットリストの項目に id と songId が必要です");
     if (items.some((item) => item.id === id)) throw new HttpError(422, "セットリストの項目 id が重複しています");
     if (!ledgers.has(songId)) {
@@ -61,6 +66,8 @@ async function parseSetlist(storage: Storage, liveId: string, value: unknown): P
       lyricVersionId: check(lyricVersionId, "lyric"),
       motionVersionId: check(motionVersionId, "motion"),
       lightingVersionId: check(lightingVersionId, "lighting"),
+      lyricOffsetMs: offset(lyricOffsetMs),
+      motionOffsetMs: offset(motionOffsetMs),
     });
   }
   return items;

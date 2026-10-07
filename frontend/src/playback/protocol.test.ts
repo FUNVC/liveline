@@ -4,7 +4,7 @@ import { buildOutputState } from "./protocol";
 import type { SessionState } from "./session";
 import { buildPlan } from "./timeline";
 
-const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lightingUrl: "", durationSec: 10 }]);
+const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1, lightingUrl: "", durationSec: 10 }]);
 const session = (patch: Partial<SessionState>): SessionState => ({
   status: "standby",
   mode: null,
@@ -24,6 +24,6 @@ describe("buildOutputState", () => {
   });
 
   it("音源の URL は出力に渡さない", () => {
-    expect(build(session({})).songs).toEqual([{ startSec: 0, durationSec: 10, lyricUrl: "l", motionUrl: "m" }]);
+    expect(build(session({})).songs).toEqual([{ startSec: 0, durationSec: 10, lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1 }]);
   });
 });

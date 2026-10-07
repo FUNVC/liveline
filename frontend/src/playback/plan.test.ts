@@ -4,11 +4,11 @@ import { planFromLive, type SongSource } from "./plan";
 
 const version = (id: string, kind: "lyric" | "motion"): AssetVersion =>
   kind === "lyric"
-    ? { id, kind, name: "", createdAt: "", file: "", durationMs: 0, width: 1920, height: 1200, fps: 30, audioSha256: "", sceneHash: "", signature: "" }
-    : { id, kind, name: "", createdAt: "", file: "", durationMs: 0, width: 1920, height: 1080, fps: 30 };
+    ? { id, kind, name: "", createdAt: "", file: "", durationMs: 0, width: 1920, height: 1200, fps: 30, source: "export", audioSha256: "", sceneHash: "", signature: "" }
+    : { id, kind, name: "", createdAt: "", file: "", durationMs: 0, width: 1920, height: 1080, fps: 30, lit: false };
 const audio = (durationMs: number) => ({ path: "assets/audio.wav", originalName: "a.wav", durationMs, sha256: "" });
 const live = (setlist: Live["setlist"]): Live => ({ id: "l", name: "l", setlist, settings: DEFAULT_LIVE_SETTINGS });
-const item = (id: string, songId: string, lyric: string | null, motion: string | null) => ({ id, songId, lyricVersionId: lyric, motionVersionId: motion, lightingVersionId: null });
+const item = (id: string, songId: string, lyric: string | null, motion: string | null) => ({ id, songId, lyricVersionId: lyric, motionVersionId: motion, lightingVersionId: null, lyricOffsetMs: 0, motionOffsetMs: 0 });
 
 const sources = new Map<string, SongSource>([
   ["a", { name: "曲A", audio: audio(100_000), versions: [version("la", "lyric"), version("ma", "motion")] }],

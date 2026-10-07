@@ -8,15 +8,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { MOTION_SIZES, type LightingVersion, type LyricVersion, type MotionVersion } from "@liveline/shared";
+import { MOTION_SIZES, type AssetVersion, type LightingVersion, type LyricVersion, type MotionVersion } from "@liveline/shared";
 import { Hono, type Context } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
 import { parseLightingData } from "./lighting.ts";
-import { probeVideo, SHA256, type Storage } from "./storage.ts";
+import { probeVideo, SHA256, type Storage, type VideoInfo } from "./storage.ts";
 
 // ブラウザ（Chromium）で再生できるコンテナ
-const MOTION_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];
+const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];
+
+type VideoBase = { id: string; name: string; createdAt: string; file: string } & VideoInfo;
 
 export function versionsRoutes(storage: Storage) {
   const app = new Hono();
@@ -41,7 +43,7 @@ export function versionsRoutes(storage: Storage) {
 
     const { audio } = project;
     const result = await storage.addVersion(liveId, songId, async (existing) => {
-      const found = existing.find((v) => v.kind === "lyric" && v.signature === signature);
+      const found = existing.find((v) => v.kind === "lyric" && v.source === "export" && v.signature === signature);
       if (found) return { version: found, created: false };
       const info = await probeVideo(source);
       if (!info) throw new HttpError(500, "書き出した動画を読み込めません");
@@ -52,6 +54,7 @@ export function versionsRoutes(storage: Storage) {
       const version: LyricVersion = {
         id,
         kind: "lyric",
+        source: "export",
         name: `${info.width}×${info.height} ${info.fps}fps`,
         createdAt: new Date().toISOString(),
         file: `assets/versions/${id}/video.mp4`,
@@ -65,14 +68,19 @@ export function versionsRoutes(storage: Storage) {
     return c.json(result);
   });
 
-  // 本体をそのまま受け取って保存する（数 GB になりうるので、メモリに載せない）
-  app.post("/api/lives/:liveId/songs/:songId/versions/motion", async (c) => {
-    const { liveId, songId } = c.req.param();
+  // 本体をそのまま受け取って保存する（数 GB になりうるので、メモリに載せない）。
+  // 受け取った動画の検査（info は読み込めた動画の寸法など）は check で行う
+  const receiveVideo = async (
+    c: Context,
+    check: ((info: VideoInfo) => void) | null,
+    make: (base: VideoBase) => AssetVersion,
+  ) => {
+    const { liveId, songId } = c.req.param() as Record<string, string>;
     await storage.readProject(liveId, songId);
     const originalName = c.req.query("name") ?? "";
     const ext = path.extname(originalName).toLowerCase();
-    if (!MOTION_EXTENSIONS.includes(ext)) {
-      throw new HttpError(422, `対応する形式は ${MOTION_EXTENSIONS.join(" ")} です`);
+    if (!VIDEO_EXTENSIONS.includes(ext)) {
+      throw new HttpError(422, `対応する形式は ${VIDEO_EXTENSIONS.join(" ")} です`);
     }
     if (!c.req.raw.body) throw new HttpError(422, "動画が必要です");
 
@@ -82,31 +90,44 @@ export function versionsRoutes(storage: Storage) {
       await pipeline(Readable.fromWeb(c.req.raw.body as never), createWriteStream(tmp));
       const info = await probeVideo(tmp);
       if (!info) throw new HttpError(422, "動画として読み込めません");
-      if (!MOTION_SIZES.some(([w, h]) => w === info.width && h === info.height)) {
-        const allowed = MOTION_SIZES.map(([w, h]) => `${w}×${h}`).join("、");
-        throw new HttpError(422, `解像度は ${allowed} のいずれかにしてください（この動画は ${info.width}×${info.height}）`);
-      }
+      check?.(info);
       const id = randomUUID();
       const { version } = await storage.addVersion(liveId, songId, async () => {
         const dir = storage.versionDir(liveId, songId, id);
         await mkdir(dir, { recursive: true });
         // 一時ディレクトリは別のファイルシステムのことがあるので、移動ではなくコピーする
         await copyFile(tmp, path.join(dir, `video${ext}`));
-        const version: MotionVersion = {
-          id,
-          kind: "motion",
-          name: originalName,
-          createdAt: new Date().toISOString(),
-          file: `assets/versions/${id}/video${ext}`,
-          ...info,
-        };
-        return { version, created: true };
+        const base = { id, name: originalName, createdAt: new Date().toISOString(), file: `assets/versions/${id}/video${ext}`, ...info };
+        return { version: make(base), created: true };
       });
       return c.json(version);
     } finally {
       await rm(tmpRoot, { recursive: true, force: true });
     }
-  });
+  };
+
+  // 外で作ったリリックビデオを取り込む。大きさは問わない（ライブの画面に合わない大きさは、画面で警告する）
+  app.post("/api/lives/:liveId/songs/:songId/versions/lyric/import", (c) =>
+    receiveVideo(
+      c,
+      null,
+      (base): LyricVersion => ({ ...base, kind: "lyric", source: "import" }),
+    ),
+  );
+
+  // lit=1 は、Blender でムービングLEDを焼き込んだ映像
+  app.post("/api/lives/:liveId/songs/:songId/versions/motion", (c) =>
+    receiveVideo(
+      c,
+      (info) => {
+        if (!MOTION_SIZES.some(([w, h]) => w === info.width && h === info.height)) {
+          const allowed = MOTION_SIZES.map(([w, h]) => `${w}×${h}`).join("、");
+          throw new HttpError(422, `解像度は ${allowed} のいずれかにしてください（この動画は ${info.width}×${info.height}）`);
+        }
+      },
+      (base): MotionVersion => ({ ...base, kind: "motion", lit: c.req.query("lit") === "1" }),
+    ),
+  );
 
   // 照明の演出データを、新しいバージョンとして登録する。保存のたびに別のバージョンになる
   app.post("/api/lives/:liveId/songs/:songId/versions/lighting", async (c) => {

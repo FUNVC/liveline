@@ -137,7 +137,7 @@ export class Session {
       next.songs.length === this.plan.songs.length &&
       next.songs.every((s, i) => {
         const prev = this.plan.songs[i];
-        return s.itemId === prev.itemId && s.durationSec === prev.durationSec && s.audioUrl === prev.audioUrl && s.lyricUrl === prev.lyricUrl && s.motionUrl === prev.motionUrl;
+        return s.itemId === prev.itemId && s.durationSec === prev.durationSec && s.audioUrl === prev.audioUrl && s.lyricUrl === prev.lyricUrl && s.motionUrl === prev.motionUrl && s.lyricOffsetSec === prev.lyricOffsetSec && s.motionOffsetSec === prev.motionOffsetSec;
       });
     this.plan = next;
     if (!same && this.state.status !== "standby") this.stop();

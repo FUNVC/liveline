@@ -102,8 +102,13 @@ export const api = {
       json("POST", { signature, sceneHash }),
     ),
   // 数 GB になりうるので、フォームにせず本体にそのまま載せる
-  uploadMotion: (liveId: string, songId: string, file: File) =>
-    request<MotionVersion>(`${songUrl(liveId, songId)}/versions/motion?name=${encodeURIComponent(file.name)}`, {
+  uploadMotion: (liveId: string, songId: string, file: File, lit: boolean) =>
+    request<MotionVersion>(`${songUrl(liveId, songId)}/versions/motion?name=${encodeURIComponent(file.name)}${lit ? "&lit=1" : ""}`, {
+      method: "POST",
+      body: file,
+    }),
+  importLyric: (liveId: string, songId: string, file: File) =>
+    request<LyricVersion>(`${songUrl(liveId, songId)}/versions/lyric/import?name=${encodeURIComponent(file.name)}`, {
       method: "POST",
       body: file,
     }),

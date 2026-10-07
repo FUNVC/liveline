@@ -14,6 +14,8 @@ import { LyricsPanel } from "../lyrics/LyricsPanel";
 import { tapsFromTimings } from "../timing/timingsFromTaps";
 import type { VoiceView } from "../timing/laneData";
 import { Timeline } from "./Timeline";
+import { useSongVideos } from "../video/useSongVideos";
+import { VersionTab } from "../video/VersionTab";
 import { VideoPanel } from "../video/VideoPanel";
 import { TransportBar } from "./TransportBar";
 import { seekTarget, transportAction } from "../timing/shortcuts";
@@ -33,7 +35,7 @@ const snapshotOf = (p: Project): Snapshot => ({
   chorusSections: p.chorusSections,
 });
 
-export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video", "lighting"] as const;
+export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video", "lyricVideo", "motionVideo", "lighting"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 // 上の段のタブと、その下の段に並ぶページ。URL はページ id の 1 段のままにして、ルーティングを変えずに 2 段に見せる
@@ -41,7 +43,7 @@ type TabGroup = { id: string; label: string; icon: typeof IconSettings; pages: E
 const TAB_GROUPS: TabGroup[] = [
   { id: "general", label: "一般", icon: IconSettings, pages: ["general"] },
   { id: "lyrics", label: "歌詞", icon: IconFileText, pages: ["lyrics", "annotate", "check"] },
-  { id: "video", label: "映像", icon: IconMovie, pages: ["video"] },
+  { id: "video", label: "映像", icon: IconMovie, pages: ["video", "lyricVideo", "motionVideo"] },
   { id: "lighting", label: "照明", icon: IconBulb, pages: ["lighting"] },
 ];
 
@@ -51,6 +53,8 @@ const PAGE_LABELS: Partial<Record<EditorTab, string>> = {
   annotate: "歌詞タップ",
   check: "歌詞タイミング補正",
   video: "リリックビデオ書き出し",
+  lyricVideo: "リリックビデオ",
+  motionVideo: "モデルビデオ",
 };
 
 export function Editor({
@@ -69,6 +73,7 @@ export function Editor({
   general: ReactNode;
 }) {
   const liveId = useSongLiveId();
+  const videos = useSongVideos(liveId, project.id);
   const audioRef = useRef<HTMLAudioElement>(null);
   // 照明の自動保存は、待っている間に歌詞などが変わっても、そのときの最新の状態に重ねて保存する
   const commitRef = useRef<(patch: Partial<Project>) => void>(() => {});
@@ -196,7 +201,17 @@ export function Editor({
     check: "歌詞タップを 1 件以上打つと開けます",
     video: "歌詞タップを 1 件以上打つと開けます",
   };
-  const openable: Record<EditorTab, boolean> = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, lighting: true };
+  // リリックビデオ・モデルビデオは、音源があれば開ける（Editor は音源があるときだけ出る）
+  const openable: Record<EditorTab, boolean> = {
+    general: true,
+    lyrics: true,
+    annotate: hasLyrics,
+    check: hasTaps,
+    video: !!ready,
+    lyricVideo: true,
+    motionVideo: true,
+    lighting: true,
+  };
   // URL で、まだ開けないページ（歌詞がない・確定値がないなど）を指していたら、最初のページへ戻す
   const allowed = openable[tab];
   useEffect(() => {
@@ -318,8 +333,14 @@ export function Editor({
             <VideoPanel project={project} update={update} audioRef={audioRef} />
           </Tabs.Panel>
         )}
+        <Tabs.Panel value="lyricVideo" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <VersionTab kind="lyric" project={project} videos={videos} audioRef={audioRef} />
+        </Tabs.Panel>
+        <Tabs.Panel value="motionVideo" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <VersionTab kind="motion" project={project} videos={videos} audioRef={audioRef} />
+        </Tabs.Panel>
         <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <LightingEditor draft={lightingDraft} audioRef={audioRef} />
+          <LightingEditor draft={lightingDraft} audioRef={audioRef} videos={videos} />
         </Tabs.Panel>
       </Tabs>
     </div>

@@ -54,16 +54,21 @@ type VideoVersionBase = VersionBase & {
   fps: number;
 };
 
-// 書き出したリリック映像。制作元との差を見つけるため、書き出し時点の音源と歌詞の内容のハッシュを持つ
-export type LyricVersion = VideoVersionBase & {
-  kind: "lyric";
-  audioSha256: string;
-  sceneHash: string;
-  // 書き出しの内容（描画内容・設定・尺・音源）のハッシュ。同じ書き出しを二重に登録しないため
-  signature: string;
-};
+// リリックビデオ。アプリで書き出したものは、制作元との差を見つけるため、書き出し時点の音源と歌詞の内容のハッシュを持つ。
+// 外から取り込んだ動画は歌詞から作ったものではないので、これらを持たない
+export type LyricVersion = VideoVersionBase & { kind: "lyric" } & (
+    | {
+        source: "export";
+        audioSha256: string;
+        sceneHash: string;
+        // 書き出しの内容（描画内容・設定・尺・音源）のハッシュ。同じ書き出しを二重に登録しないため
+        signature: string;
+      }
+    | { source: "import" }
+  );
 
-export type MotionVersion = VideoVersionBase & { kind: "motion" };
+// lit は、Blender でムービングLEDを焼き込んだ映像かどうか
+export type MotionVersion = VideoVersionBase & { kind: "motion"; lit: boolean };
 
 // 照明の演出データ（file は LightingData の JSON）。拍を検出した音源が、曲の音源と違うと警告するため audioSha256 を持つ
 export type LightingVersion = VersionBase & { kind: "lighting"; audioSha256: string };
@@ -135,6 +140,9 @@ export type SetlistItem = {
   motionVersionId: string | null;
   // 照明は必須ではない。未選択の曲は消灯
   lightingVersionId: string | null;
+  // 動画の位置 = 曲の位置 + オフセット。動画の頭に曲より前の部分がある素材は、プラスにする
+  lyricOffsetMs: number;
+  motionOffsetMs: number;
 };
 
 // 選択（id・最新・未選択）が指すバージョン。台帳は追記順なので、最新は種類が合う最後のもの。なければ undefined

@@ -1,14 +1,31 @@
 import { ActionIcon, Anchor, Badge, Button, Group, Stack, Table, Text } from "@mantine/core";
 import { IconGripVertical, IconTrash } from "@tabler/icons-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Live, ProjectSummary, SetlistItem } from "@liveline/shared";
 import { songPath } from "../routes";
 import { formatTime } from "../shared/format";
-import { useSongs, VersionCells } from "../versions/VersionCells";
 import { api } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { useNamePrompt } from "../shared/useNamePrompt";
+
+// セットリストの曲ごとの、音源の尺（ミリ秒）。音源がない曲は含まない
+function useAudioDurations(liveId: string, setlist: SetlistItem[]) {
+  const [durations, setDurations] = useState<ReadonlyMap<string, number>>(new Map());
+  // 読み込みを始めた曲。音源がない曲や読み込み中の曲を、何度も取りに行かないため
+  const requested = useRef(new Set<string>());
+  const missing = [...new Set(setlist.map((item) => item.songId))].filter((id) => !requested.current.has(id));
+  useEffect(() => {
+    for (const id of missing) {
+      requested.current.add(id);
+      api
+        .getProject(liveId, id)
+        .then((project) => project.audio && setDurations((all) => new Map(all).set(id, project.audio!.durationMs)))
+        .catch(notifyError);
+    }
+  }, [missing.join()]);
+  return durations;
+}
 
 export function SetlistPanel({
   live,
@@ -26,9 +43,7 @@ export function SetlistPanel({
   const { promptName, element } = useNamePrompt();
 
   const { setlist } = live;
-  const { songs: loaded, registerMotion } = useSongs(live.id, setlist);
-  const updateItem = (id: string, patch: Partial<SetlistItem>) =>
-    onSave({ setlist: setlist.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+  const durations = useAudioDurations(live.id, setlist);
   // 掴んでいる行と、ドロップ先として強調する行（どちらも index）
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
@@ -47,7 +62,15 @@ export function SetlistPanel({
   };
   // セットリストにない曲。再生には使われないが、編集は開ける
   const unused = songs.filter((s) => !setlist.some((item) => item.songId === s.id));
-  const itemOf = (songId: string): SetlistItem => ({ id: crypto.randomUUID(), songId, lyricVersionId: null, motionVersionId: null, lightingVersionId: null });
+  const itemOf = (songId: string): SetlistItem => ({
+    id: crypto.randomUUID(),
+    songId,
+    lyricVersionId: null,
+    motionVersionId: null,
+    lightingVersionId: null,
+    lyricOffsetMs: 0,
+    motionOffsetMs: 0,
+  });
 
   // 曲はライブごとに作って使うので、作った曲はセットリストの最後に入れてから開く
   const createSong = () =>
@@ -68,10 +91,7 @@ export function SetlistPanel({
         <Table.Thead>
           <Table.Tr>
             <Table.Th w={64} />
-            <Table.Th w="20%">曲</Table.Th>
-            <Table.Th>リリック映像</Table.Th>
-            <Table.Th>モーション映像</Table.Th>
-            <Table.Th>照明の演出</Table.Th>
+            <Table.Th>曲</Table.Th>
             <Table.Th w={50} />
           </Table.Tr>
         </Table.Thead>
@@ -123,20 +143,12 @@ export function SetlistPanel({
                 ) : (
                   "（読み込めない曲）"
                 )}
-                {loaded.get(item.songId)?.project.audio && (
+                {durations.has(item.songId) && (
                   <Text size="xs" c="dimmed">
-                    {formatTime(loaded.get(item.songId)!.project.audio!.durationMs)}
+                    {formatTime(durations.get(item.songId)!)}
                   </Text>
                 )}
               </Table.Td>
-              <VersionCells
-                liveId={live.id}
-                item={item}
-                song={loaded.get(item.songId)}
-                locked={locked}
-                onUpdate={(patch) => updateItem(item.id, patch)}
-                onRegisterMotion={(file) => registerMotion(item.songId, file)}
-              />
               <Table.Td w={50}>
                 <ActionIcon
                   variant="subtle"
@@ -158,7 +170,6 @@ export function SetlistPanel({
                   {song.name}
                 </Anchor>
               </Table.Td>
-              <Table.Td colSpan={3} />
               <Table.Td>
                 <Group gap="xs" wrap="nowrap">
                   <Badge variant="light" color="gray">

@@ -3,7 +3,7 @@ import type { Anchor } from "./clock";
 import { Session, type AudioDriver, type SessionState } from "./session";
 import { buildPlan } from "./timeline";
 
-const song = (durationSec: number) => ({ itemId: `i${durationSec}`, songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lightingUrl: "", durationSec });
+const song = (durationSec: number) => ({ itemId: `i${durationSec}`, songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0, motionOffsetSec: 0, lightingUrl: "", durationSec });
 // 3 曲 100 秒 + 200 秒 + 50 秒（合計 350 秒）
 const makePlan = () => buildPlan([song(100), song(200), song(50)]);
 const LEAD_MS = 500;

@@ -1,7 +1,7 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
 import { Badge, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
-import type { Effect, LightingVersion } from "@liveline/shared";
+import { resolveVersion, type Effect, type LightingVersion } from "@liveline/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
@@ -16,11 +16,13 @@ import { useSongLiveId } from "../shared/songLive";
 import { lighting, liveHoldsLighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 import { LightEmulator } from "./LightEmulator";
+import { VersionSelect } from "../video/VersionSelect";
+import type { SongVideos } from "../video/useSongVideos";
 import type { LightingDraft } from "./useLightingDraft";
 
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
-export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audioRef: RefObject<HTMLAudioElement | null> }) {
+export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDraft; audioRef: RefObject<HTMLAudioElement | null>; videos: SongVideos }) {
   const liveId = useSongLiveId();
   const { data, tool, setTool } = draft;
   const { status } = useLighting();
@@ -44,6 +46,7 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
       : draft.loadVersion(draft.selectedVersion);
 
   const bpm = data ? averageBpm(data.beats) : null;
+  const productionLighting = videos.item ? resolveVersion(draft.versions, "lighting", videos.item.lightingVersionId) : undefined;
 
   return (
     <Stack gap="md">
@@ -116,6 +119,30 @@ export function LightingEditor({ draft, audioRef }: { draft: LightingDraft; audi
 
       <Stack gap="xs">
         <Title order={5}>全体</Title>
+        <Stack gap={4}>
+          <Text size="xs" fw={500}>
+            本番で使うバージョン
+          </Text>
+          {videos.item ? (
+            <VersionSelect
+              disabled={session.status === "playing"}
+              versions={draft.versions}
+              selected={videos.item.lightingVersionId}
+              onSelect={(id) => videos.update({ lightingVersionId: id })}
+              describe={describe}
+              unselectedLabel="未選択（消灯）"
+            />
+          ) : (
+            <Text size="xs" c="dimmed">
+              この曲はセットリストにありません。ライブのセットリストに追加すると、本番で使うバージョンを選べます。
+            </Text>
+          )}
+          {productionLighting && productionLighting.audioSha256 !== draft.audioSha256 && (
+            <Text size="xs" c="yellow">
+              拍を検出した音源と、いまの音源が違います
+            </Text>
+          )}
+        </Stack>
         <Group align="flex-end">
           {draft.versions.length > 0 && (
             <>

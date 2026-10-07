@@ -25,7 +25,7 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
     const problem = (asset: Problem["asset"], reason: string) => problems.push({ itemId: item.id, songName, asset, reason });
     if (!source) {
       problem("音源", "曲を読み込めません");
-      return { itemId: item.id, songId: item.songId, name: songName, durationSec: 0, audioUrl: "", lyricUrl: "", motionUrl: "", lightingUrl: "" };
+      return { itemId: item.id, songId: item.songId, name: songName, durationSec: 0, audioUrl: "", lyricUrl: "", motionUrl: "", lyricOffsetSec: 0, motionOffsetSec: 0, lightingUrl: "" };
     }
     if (!source.audio) problem("音源", "音源がありません");
     const videoUrl = (kind: AssetVersion["kind"], versionId: string | null, asset: Problem["asset"]) => {
@@ -58,6 +58,8 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
       audioUrl: source.audio ? api.audioUrl(live.id, item.songId) : "",
       lyricUrl: videoUrl("lyric", item.lyricVersionId, "リリック映像"),
       motionUrl: videoUrl("motion", item.motionVersionId, "モーション映像"),
+      lyricOffsetSec: item.lyricOffsetMs / 1000,
+      motionOffsetSec: item.motionOffsetMs / 1000,
       lightingUrl: lightingUrl(),
     };
   });

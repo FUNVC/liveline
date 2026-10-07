@@ -9,6 +9,9 @@ export type PlanSong = Span & {
   audioUrl: string;
   lyricUrl: string;
   motionUrl: string;
+  // 動画の位置 = 曲の位置 + オフセット
+  lyricOffsetSec: number;
+  motionOffsetSec: number;
   // 照明の演出データ。選ばれていなければ空
   lightingUrl: string;
 };

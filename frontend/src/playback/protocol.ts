@@ -17,7 +17,7 @@ export const ROLE_LABELS: Record<OutputRole, string> = { lyricA: "リリックA"
 
 export const mediaKindOf = (role: Role): "lyric" | "motion" => (role === "motion" || role === "previewMotion" ? "motion" : "lyric");
 
-export type OutputSong = Span & { lyricUrl: string; motionUrl: string };
+export type OutputSong = Span & { lyricUrl: string; motionUrl: string; lyricOffsetSec: number; motionOffsetSec: number };
 
 export type OutputPhase = "standby" | "playing" | "paused" | "ended";
 
@@ -83,7 +83,14 @@ export function buildOutputState(
 ): OutputState {
   return {
     type: "state",
-    songs: plan.songs.map(({ startSec, durationSec, lyricUrl, motionUrl }) => ({ startSec, durationSec, lyricUrl, motionUrl })),
+    songs: plan.songs.map(({ startSec, durationSec, lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec }) => ({
+      startSec,
+      durationSec,
+      lyricUrl,
+      motionUrl,
+      lyricOffsetSec,
+      motionOffsetSec,
+    })),
     mode: session.mode,
     range: session.range,
     phase: PHASES[session.status],

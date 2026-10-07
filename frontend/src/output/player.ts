@@ -6,6 +6,7 @@ import { correct, DriftStats, expectedPos } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
 import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
 import { isFlashing } from "../playback/syncTest";
+import { videoPosition } from "../playback/videoRange";
 import { visualAt } from "../playback/transition";
 
 // 先読みした映像が期待位置のこれ以内なら、シークせずそのまま再生する
@@ -119,10 +120,30 @@ export class OutputPlayer {
     return this.kind === "lyric" ? s.songs[index].lyricUrl : s.songs[index].motionUrl;
   }
 
-  // slot の動画で見せるべき、曲の先頭からの位置
-  private localAt(s: OutputState, epochMs: number, slot: Slot): number {
-    const song = s.songs[slot.index];
+  private offsetOf(s: OutputState, index: number): number {
+    const song = s.songs[index];
+    return this.kind === "lyric" ? song.lyricOffsetSec : song.motionOffsetSec;
+  }
+
+  // 曲の先頭からの位置。曲の範囲に収める
+  private songLocalAt(s: OutputState, epochMs: number, index: number): number {
+    const song = s.songs[index];
     return Math.max(0, Math.min(song.durationSec, this.posAt(s, epochMs) - song.startSec));
+  }
+
+  // slot の動画で見せるべき位置。曲の位置にオフセットを足したもので、動画の範囲外なら負や尺以上になる
+  private localAt(s: OutputState, epochMs: number, slot: Slot): number {
+    return this.songLocalAt(s, epochMs, slot.index) + this.offsetOf(s, slot.index);
+  }
+
+  // シークする位置。動画の頭より前は 0 秒目
+  private seekPosAt(s: OutputState, epochMs: number, slot: Slot): number {
+    return Math.max(0, this.localAt(s, epochMs, slot));
+  }
+
+  // 動画の範囲外（動画の頭より前、または終わり以降）。このときは映像を出さず、動画も合わせない
+  private outside(s: OutputState, epochMs: number, slot: Slot): boolean {
+    return videoPosition(this.songLocalAt(s, epochMs, slot.index), this.offsetOf(s, slot.index), slot.video.duration) === null;
   }
 
   private reportError(slot: Slot) {
@@ -221,7 +242,7 @@ export class OutputPlayer {
   // シークが終わる頃の期待位置へ飛ぶ。かかった時間を測って、次回以降の見込みに使う
   private async seekToExpected(slot: Slot, s: OutputState) {
     const issued = performance.now();
-    await this.seekTo(slot, this.localAt(s, nowEpochMs() + this.seekLatencySec * 1000, slot));
+    await this.seekTo(slot, this.seekPosAt(s, nowEpochMs() + this.seekLatencySec * 1000, slot));
     this.seekLatencySec = (this.seekLatencySec + (performance.now() - issued) / 1000) / 2;
   }
 
@@ -232,15 +253,16 @@ export class OutputPlayer {
     video.playbackRate = 1;
     if (s.phase === "paused") {
       video.pause();
-      await this.seekTo(slot, this.localAt(s, nowEpochMs(), slot));
+      await this.seekTo(slot, this.seekPosAt(s, nowEpochMs(), slot));
       return;
     }
-    const expected = this.localAt(s, nowEpochMs() + this.seekLatencySec * 1000, slot);
+    const expected = this.seekPosAt(s, nowEpochMs() + this.seekLatencySec * 1000, slot);
     if (Math.abs(video.currentTime - expected) > SKIP_SEEK_SEC) await this.seekToExpected(slot, s);
     // 待っている間に別の操作が来ていたら何もしない
     if (token !== this.token || slot !== this.active) return;
-    // 音声が鳴り出す前なら、曲の頭で待つ。先に再生すると、音声より映像が先に進んでしまう
-    const untilStartSec = s.songs[slot.index].startSec - this.posAt(s, nowEpochMs());
+    // 音声が鳴り出す前なら、曲の頭で待つ。先に再生すると、音声より映像が先に進んでしまう。
+    // オフセットがマイナスなら、動画の位置が 0 になるまで、その分だけさらに待つ（それまでは 0 秒目で止めて黒を出す）
+    const untilStartSec = s.songs[slot.index].startSec + Math.max(0, -this.offsetOf(s, slot.index)) - this.posAt(s, nowEpochMs());
     if (untilStartSec > 0) {
       await new Promise((resolve) => setTimeout(resolve, untilStartSec * 1000));
       if (token !== this.token || slot !== this.active) return;
@@ -260,7 +282,7 @@ export class OutputPlayer {
     // シーク中は古い位置のフレームが届き続けるので補正しない（補正すると連続でシークし直す）
     if (!s || slot !== this.active || slot.seeking || s.phase !== "playing" || s.syncTest) return;
     const expected = this.localAt(s, performance.timeOrigin + meta.expectedDisplayTime, slot);
-    // 曲の頭より前や動画の終わり以降は、合わせる位置がない
+    // 動画の範囲外（頭より前や終わり付近）は、合わせる位置がないので補正も集計もしない
     if (expected <= 0 || expected >= slot.video.duration - 0.2) return;
     const driftSec = meta.mediaTime - expected;
     if (performance.now() >= this.settleUntil) this.drift.add(driftSec, slot.frameDurSec);
@@ -315,7 +337,9 @@ export class OutputPlayer {
     this.preload(s, v.index);
     if (v.crossfade === 0) this.holdVisible = false;
     this.setStill(null);
-    this.show({ video: 1, hold: this.holdVisible ? v.crossfade : 0, cover: 1 - v.opacity, still: 0, flash: 0 });
+    // 範囲外の間は、動画を止めて黒を出す。曲の長さは動画によらないので、次の曲へは音源の尺で切り替わる
+    const outside = !!this.active && this.outside(s, now, this.active);
+    this.show({ video: outside ? 0 : 1, hold: this.holdVisible ? v.crossfade : 0, cover: 1 - v.opacity, still: 0, flash: 0 });
   };
 
   // 通しの終了後は、音声を止めて映像を黒にし、終了画像を黒からフェードインする。リハーサルは黒のまま待機に戻る

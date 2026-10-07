@@ -261,9 +261,17 @@ export function createStorage(workspace: string) {
     await rename(tmp, file);
   }
 
-  async function readVersions(liveId: string, songId: string): Promise<AssetVersion[]> {
-    return readJson(path.join(songDir(liveId, songId), "versions.json"), []);
+  // source と lit を足す前に登録したバージョンには、これらがない
+  async function readLedger(file: string): Promise<AssetVersion[]> {
+    const ledger = await readJson<AssetVersion[]>(file, []);
+    for (const v of ledger as any[]) {
+      if (v.kind === "lyric") v.source ??= "export";
+      if (v.kind === "motion") v.lit ??= false;
+    }
+    return ledger;
   }
+
+  const readVersions = (liveId: string, songId: string) => readLedger(path.join(songDir(liveId, songId), "versions.json"));
 
   // 台帳に追記する。make が created: false を返したら追記しない（すでにあるバージョンを返す場合）
   function addVersion(
@@ -273,7 +281,7 @@ export function createStorage(workspace: string) {
   ): Promise<{ version: AssetVersion; created: boolean }> {
     return serialized(`versions:${songId}`, async () => {
       const file = path.join(songDir(liveId, songId), "versions.json");
-      const existing = await readJson<AssetVersion[]>(file, []);
+      const existing = await readLedger(file);
       const result = await make(existing);
       if (result.created) await writeJson(file, [...existing, result.version]);
       return result;
@@ -294,6 +302,11 @@ export function createStorage(workspace: string) {
     if (!live) throw new HttpError(404);
     // fadeMs を足す前に保存したライブには、器具の fadeMs がない
     for (const fixture of Object.values(live.settings.outputs.fixtures)) fixture.fadeMs ??= 0;
+    // 開始オフセットを足す前に保存したセットリストには、オフセットがない
+    for (const item of live.setlist) {
+      item.lyricOffsetMs ??= 0;
+      item.motionOffsetMs ??= 0;
+    }
     return live;
   }
 
