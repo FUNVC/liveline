@@ -12,6 +12,7 @@ import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
 import { FIXTURE_IDS, type Effect, type LightingData, type FixtureId, type Rgb } from "@liveline/shared";
 import { composeFrame, type Scene } from "./frame";
+import { upgradeLighting, type LightingDataV2 } from "./editing";
 import { compileTrack, type Track } from "./track";
 
 export type LightingStatus = "closed" | "opening" | "open" | "error";
@@ -33,6 +34,9 @@ export const liveHoldsLighting = (status: SessionStatus) => status === "playing"
 const SYNC: Scene = { kind: "sync" };
 
 const DEFAULT_EFFECT: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
+
+// DMX に出すのは LEDパーライトのレーンだけ
+const compileParLight = ({ beats, beatsPerBar, lanes }: LightingData) => compileTrack({ beats, beatsPerBar, steps: lanes.parLight });
 
 class LightingEngine {
   private listeners = new Set<() => void>();
@@ -131,8 +135,8 @@ class LightingEngine {
       if (!url || this.tracks.has(url) || this.loading.has(url)) continue;
       this.loading.add(url);
       fetch(url)
-        .then((res) => (res.ok ? (res.json() as Promise<LightingData>) : Promise.reject(new Error(`${res.status}`))))
-        .then((data) => this.tracks.set(url, compileTrack(data)))
+        .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`${res.status}`))))
+        .then((data) => this.tracks.set(url, compileParLight(upgradeLighting(data))))
         .catch((e) => notifications.show({ color: "red", title: `${name}の演出データを読み込めません`, message: `${errorMessage(e)}。この曲の照明は消灯します` }))
         .finally(() => this.loading.delete(url));
     }

@@ -1,6 +1,6 @@
 // 照明の演出データ（LightingData）の検査。保存した JSON を再生側がそのまま信じて使うので、登録のときに形を確かめる。
 
-import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, PALETTES, PATTERNS, type Effect, type LightingData } from "@liveline/shared";
+import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, MOVING_MOTIONS, PALETTES, PATTERNS, type Effect, type LightingData, type MovingEffect } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
 import { SHA256 } from "./storage.ts";
 
@@ -23,10 +23,19 @@ function parseEffect(value: any): Effect {
   return { pattern, direction, palette, speed, color: color as Effect["color"], brightness };
 }
 
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+function parseMovingEffect(value: any): MovingEffect {
+  const { motion, pan, tilt, range } = value ?? {};
+  if (!(MOVING_MOTIONS as readonly string[]).includes(motion)) throw bad("動かし方が不正です");
+  if (!isNum(pan) || !isNum(tilt) || !isNum(range)) throw bad("pan・tilt・振れ幅が不正です");
+  return { ...parseEffect(value), motion, pan, tilt, range };
+}
+
 /** 余計な項目は捨てて、LightingData の項目だけを返す */
 export function parseLightingData(value: any): LightingData {
   if (value?.schemaVersion !== LIGHTING_SCHEMA_VERSION) throw bad("schemaVersion が合いません");
-  const { audioSha256, bpm, beats, beatsPerBar, firstBarBeat, steps } = value;
+  const { audioSha256, bpm, beats, beatsPerBar, firstBarBeat, lanes } = value;
   if (typeof audioSha256 !== "string" || !SHA256.test(audioSha256)) throw bad("audioSha256 が必要です");
   if (bpm !== null && !(typeof bpm === "number" && bpm >= MIN_BPM && bpm <= MAX_BPM)) throw bad("bpm が不正です");
   if (!Array.isArray(beats) || !beats.every((t, i) => typeof t === "number" && t >= 0 && Number.isFinite(t) && (i === 0 || t > beats[i - 1]))) {
@@ -34,6 +43,18 @@ export function parseLightingData(value: any): LightingData {
   }
   if (!isInt(beatsPerBar, 1, MAX_BEATS_PER_BAR)) throw bad("beatsPerBar が不正です");
   if (!isInt(firstBarBeat, 0, Math.max(0, beats.length - 1))) throw bad("firstBarBeat が範囲外です");
-  if (!Array.isArray(steps) || steps.length !== beats.length) throw bad("steps は beats と同じ長さにしてください");
-  return { schemaVersion: LIGHTING_SCHEMA_VERSION, audioSha256, bpm, beats, beatsPerBar, firstBarBeat, steps: steps.map((s) => (s === null ? null : parseEffect(s))) };
+  const lane = <E>(group: keyof LightingData["lanes"], parse: (v: any) => E) => {
+    const steps = lanes?.[group];
+    if (!Array.isArray(steps) || steps.length !== beats.length) throw bad(`${group} は beats と同じ長さにしてください`);
+    return steps.map((s) => (s === null ? null : parse(s)));
+  };
+  return {
+    schemaVersion: LIGHTING_SCHEMA_VERSION,
+    audioSha256,
+    bpm,
+    beats,
+    beatsPerBar,
+    firstBarBeat,
+    lanes: { parLight: lane("parLight", parseEffect), panelFx: lane("panelFx", parseEffect), starLed: lane("starLed", parseEffect), movingLed: lane("movingLed", parseMovingEffect) },
+  };
 }

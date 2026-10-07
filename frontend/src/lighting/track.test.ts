@@ -1,6 +1,7 @@
-import type { Effect } from "@liveline/shared";
+import type { Effect, MovingEffect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
-import { beatPosition, compileTrack } from "./track";
+import { emptyLanes } from "./editing";
+import { beatPosition, compileLanes, compileTrack } from "./track";
 
 const chase: Effect = { pattern: "chase", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
 const flash: Effect = { pattern: "flash", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
@@ -55,5 +56,17 @@ describe("compileTrack", () => {
     expect(track.at(1.5)?.bars).toBeCloseTo(0.125);
     expect(track.at(3.5)?.bars).toBeCloseTo(0.125);
     expect(track.at(4.5)?.bars).toBeCloseTo(0.375);
+  });
+});
+
+describe("compileLanes", () => {
+  it("グループごとに別のレーンを引き、ムービングは向きの設定が変わると演出が最初からになる", () => {
+    const moving: MovingEffect = { ...chase, motion: "sweep", pan: 0, tilt: 30, range: 20 };
+    const lanes = { ...emptyLanes(4), parLight: [chase, null, null, null], movingLed: [moving, moving, { ...moving, pan: 10 }, null] };
+    const tracks = compileLanes({ beats: [0, 1, 2, 3], beatsPerBar: 4, lanes });
+    expect(tracks.parLight.at(0.5)?.effect).toBe(chase);
+    expect(tracks.panelFx.at(0.5)).toBeNull();
+    expect(tracks.movingLed.at(1.5)?.bars).toBeCloseTo(0.375);
+    expect(tracks.movingLed.at(2.5)?.bars).toBeCloseTo(0.125);
   });
 });

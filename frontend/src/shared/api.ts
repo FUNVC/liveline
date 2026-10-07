@@ -1,3 +1,4 @@
+import { upgradeLighting, type LightingDataV2 } from "../lighting/editing";
 import type {
   AssetVersion,
   Job,
@@ -28,7 +29,7 @@ export type Project = ProjectCore & {
   alignment: Alignment;
   chorusSections?: ChorusSection[];
   // 作業中の照明の演出データ。編集のたびに自動で保存する。ライブで使うのは、ここから登録したバージョン
-  lighting?: LightingData;
+  lighting?: LightingData | LightingDataV2;
   // 打った時刻（ローカル音源のミリ秒）。確定値の開始と同じ値で、確定値を動かすと一緒に変わる。キーは単語の開始が "フレーズ番号-単語番号"、
   // 単語の 2 つ目以降の文字の開始が "フレーズ番号-単語番号-文字番号"、フレーズの終わりが "フレーズ番号-end"
   taps?: Record<string, number>;
@@ -115,7 +116,7 @@ export const api = {
   versionVideoUrl: (liveId: string, songId: string, versionId: string) => `${songUrl(liveId, songId)}/versions/${versionId}/video`,
   versionLightingUrl: (liveId: string, songId: string, versionId: string) => `${songUrl(liveId, songId)}/versions/${versionId}/lighting`,
   getLighting: (liveId: string, songId: string, versionId: string) =>
-    request<LightingData>(`${songUrl(liveId, songId)}/versions/${versionId}/lighting`),
+    request<LightingData | LightingDataV2>(`${songUrl(liveId, songId)}/versions/${versionId}/lighting`).then(upgradeLighting),
   // 保存のたびに新しいバージョンになる
   saveLighting: (liveId: string, songId: string, name: string, data: LightingData) =>
     request<LightingVersion>(`${songUrl(liveId, songId)}/versions/lighting`, json("POST", { name, data })),

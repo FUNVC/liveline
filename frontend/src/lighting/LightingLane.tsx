@@ -1,14 +1,16 @@
 // タイムラインに出す、曲の照明の行と、全体を貫く拍の線。
 // なぞって編集できるのは、editing のとき（照明タブ）だけ。ほかのタブでは表示だけにする。
 
-import type { Effect } from "@liveline/shared";
+import type { Effect, LightGroup } from "@liveline/shared";
 import { type MouseEvent } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
 import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, clampToEmpty, moveBlock, movableBeats, paintRange, resizeBlock, type LightingBlock } from "./editing";
 import { effectLabel } from "./effects";
+import { RIG } from "./rig";
+import { rgbCss, scaleRgb } from "./Swatch";
+import { sameEffectFor } from "./track";
 import type { LightingDraft } from "./useLightingDraft";
 
-// 見出しと行の高さ
 // ブロックの端を掴める幅
 const EDGE_PX = 6;
 
@@ -16,12 +18,12 @@ export const LIGHTING_LANE_H = LABEL_H + ROW_H;
 
 function background(effect: Effect): string {
   if (effect.palette === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
-  const [r, g, b] = effect.color.map((v) => Math.round(v * effect.brightness));
-  return `rgb(${r}, ${g}, ${b})`;
+  return rgbCss(scaleRgb(effect.color, effect.brightness));
 }
 
 export function LightingLane({
   draft,
+  group,
   top,
   pxPerMs,
   visibleFrom,
@@ -29,6 +31,7 @@ export function LightingLane({
   editing,
 }: {
   draft: LightingDraft;
+  group: LightGroup;
   top: number;
   pxPerMs: number;
   // 表示している範囲（ミリ秒）
@@ -38,7 +41,9 @@ export function LightingLane({
 }) {
   const { data, tool } = draft;
   if (!data) return null;
-  const { beats, steps } = data;
+  const { beats } = data;
+  const steps: (Effect | null)[] = data.lanes[group];
+  const same = sameEffectFor(group);
   const rowTop = top + LABEL_H;
 
   // 行の左端からの位置にある拍の番号。行はスクロールする中身の中にあるので、スクロール量は考えなくてよい
@@ -49,42 +54,44 @@ export function LightingLane({
     e.preventDefault();
     const left = e.currentTarget.getBoundingClientRect().left;
     const anchor = beatAt(e, left);
+    // 行をクリックすると、そのグループが編集対象になる
+    draft.setGroup(group);
     // 右クリックは、選んでいるツールにかかわらず消す
     const erasing = e.button === 2;
     if (tool.mode === "bar" && !erasing) {
       draft.setFirstBarBeat(anchor);
       return;
     }
-    const value = erasing || tool.mode === "erase" ? null : tool.brush;
+    const value = erasing || tool.mode === "erase" ? null : tool.brushes[group];
     const base = steps;
     // 塗るのは何もない拍からだけ。ブロックの上は塗り重ねず、クリックで選び、掴んで動かす
-    const grabbed = value ? lightingBlocks(base).find((b) => b.from <= anchor && anchor <= b.to) : undefined;
+    const grabbed = value ? lightingBlocks(base, same).find((b) => b.from <= anchor && anchor <= b.to) : undefined;
     if (grabbed) {
-      draft.select(anchor);
+      draft.select(group, anchor);
       let moved = false;
       const onMove = (m: globalThis.MouseEvent) => {
         const d = movableBeats(base, grabbed, beatAt(m, left) - anchor);
         moved ||= d !== 0;
-        draft.paint(moveBlock(base, grabbed, d));
-        draft.select(anchor + d);
+        draft.paint(group, moveBlock(base, grabbed, d));
+        draft.select(group, anchor + d);
       };
       const onUp = () => {
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
-        if (moved) draft.commitPaint(base);
+        if (moved) draft.commitPaint(group, base);
       };
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
       return;
     }
-    if (value) draft.select(null);
+    if (value) draft.select(group, null);
     const limit = (beat: number) => (value ? clampToEmpty(base, anchor, beat) : beat);
-    draft.paint(paintRange(base, anchor, anchor, value));
-    const onMove = (m: globalThis.MouseEvent) => draft.paint(paintRange(base, anchor, limit(beatAt(m, left)), value));
+    draft.paint(group, paintRange(base, anchor, anchor, value));
+    const onMove = (m: globalThis.MouseEvent) => draft.paint(group, paintRange(base, anchor, limit(beatAt(m, left)), value));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
-      draft.commitPaint(base);
+      draft.commitPaint(group, base);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -97,11 +104,11 @@ export function LightingLane({
     e.stopPropagation();
     const left = e.currentTarget.parentElement!.parentElement!.getBoundingClientRect().left;
     const base = steps;
-    const onMove = (m: globalThis.MouseEvent) => draft.paint(resizeBlock(base, block, edge, beatAt(m, left)));
+    const onMove = (m: globalThis.MouseEvent) => draft.paint(group, resizeBlock(base, block, edge, beatAt(m, left)));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
-      draft.commitPaint(base);
+      draft.commitPaint(group, base);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -109,7 +116,7 @@ export function LightingLane({
 
   return (
     <>
-      <LaneLabel top={top} label={editing ? "照明（なぞって編集）" : "照明"} />
+      <LaneLabel top={top} label={editing ? `${RIG[group].label}（なぞって編集）` : RIG[group].label} />
       <div
         onMouseDown={startPaint}
         onContextMenu={(e) => editing && e.preventDefault()}
@@ -123,7 +130,7 @@ export function LightingLane({
           cursor: !editing ? "default" : tool.mode === "bar" ? "pointer" : "crosshair",
         }}
       >
-        {lightingBlocks(steps).map((block) => {
+        {lightingBlocks(steps, same).map((block) => {
           const startMs = beats[block.from] * 1000;
           const endMs = beatEndSec(beats, block.to) * 1000;
           if (endMs < visibleFrom || startMs > visibleTo) return null;
@@ -139,7 +146,7 @@ export function LightingLane({
                 width: Math.max(2, (endMs - startMs) * pxPerMs),
                 boxSizing: "border-box",
                 background: background(block.effect),
-                border: block.from === draft.selectedBlock?.from ? "2px solid #fff" : "1px solid rgba(0, 0, 0, 0.4)",
+                border: draft.selectedBlock?.group === group && block.from === draft.selectedBlock.from ? "2px solid #fff" : "1px solid rgba(0, 0, 0, 0.4)",
                 fontSize: 11,
                 lineHeight: `${ROW_H - 4}px`,
                 color: "#fff",

@@ -2,7 +2,7 @@
 
 import { Button, Group, NumberInput, Stack, Text, Title } from "@mantine/core";
 import { useConfirm } from "../playback/useConfirm";
-import { averageBpm } from "./editing";
+import { averageBpm, hasEffects } from "./editing";
 import type { LightingDraft } from "./useLightingDraft";
 
 export function BeatSettings({ draft }: { draft: LightingDraft }) {
@@ -11,7 +11,7 @@ export function BeatSettings({ draft }: { draft: LightingDraft }) {
   const bpm = data ? averageBpm(data.beats) : null;
 
   const detect = () =>
-    data?.steps.some(Boolean) ? confirm("拍を検出し直すと、いまの編集内容は消えます。実行しますか？", draft.detect) : draft.detect();
+    data && hasEffects(data) ? confirm("拍を検出し直すと、いまの編集内容は消えます。実行しますか？", draft.detect) : draft.detect();
 
   return (
     <Stack gap="xs">

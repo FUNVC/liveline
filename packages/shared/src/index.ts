@@ -101,9 +101,26 @@ export type Effect = {
   brightness: number;
 };
 
-export const LIGHTING_SCHEMA_VERSION = 2;
+// 照明のグループ。グループごとに演出のレーンを持つ
+export const LIGHT_GROUPS = ["parLight", "panelFx", "starLed", "movingLed"] as const;
+export type LightGroup = (typeof LIGHT_GROUPS)[number];
 
-// 曲ごとの照明の演出。拍を検出し、拍ごとに演出を割り当てる
+// ムービングLEDの向きの動かし方。fixed は止めたまま、sweep は左右に振る、circle は円を描く
+export const MOVING_MOTIONS = ["fixed", "sweep", "circle"] as const;
+export type MovingMotion = (typeof MOVING_MOTIONS)[number];
+
+export type MovingEffect = Effect & {
+  motion: MovingMotion;
+  // 中心の向き（度）。tilt 0 は真下、tilt が増えるとカメラ側へ倒れ、pan はその倒れる向きを真上から見て回す（+ でカメラから見て右）
+  pan: number;
+  tilt: number;
+  // sweep・circle の振れ幅（度）
+  range: number;
+};
+
+export const LIGHTING_SCHEMA_VERSION = 3;
+
+// 曲ごとの照明の演出。拍を検出し、グループごとのレーンで拍ごとに演出を割り当てる
 export type LightingData = {
   schemaVersion: typeof LIGHTING_SCHEMA_VERSION;
   // 拍を検出した音源
@@ -115,8 +132,13 @@ export type LightingData = {
   beatsPerBar: number;
   // 小節の 1 拍目にあたる拍の番号（表示用）
   firstBarBeat: number;
-  // 拍ごとの演出。beats と同じ長さで、null は消灯
-  steps: (Effect | null)[];
+  // グループごとの拍ごとの演出。どのレーンも beats と同じ長さで、null は消灯
+  lanes: {
+    parLight: (Effect | null)[];
+    panelFx: (Effect | null)[];
+    starLed: (Effect | null)[];
+    movingLed: (MovingEffect | null)[];
+  };
 };
 
 // モーション映像に使える解像度（16:9 の 1080p・1440p・2160p）

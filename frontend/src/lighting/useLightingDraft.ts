@@ -3,34 +3,45 @@
 // 編集（なぞる）ができるのは照明タブだけだが、行の表示と器具へのプレビューは、どのタブでも出す。
 
 import { notifications } from "@mantine/notifications";
-import type { Effect, LightingData, LightingVersion } from "@liveline/shared";
+import { type Effect, type LightGroup, type LightingData, type LightingVersion, type MovingEffect } from "@liveline/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { emptyHistory, record, redo as redoHistory, undo as undoHistory, type History } from "../timing/history";
-import { emptyLightingData, alignBarHead, lightingBlocks, shiftBeats } from "./editing";
+import { emptyLightingData, alignBarHead, lightingBlocks, shiftBeats, upgradeLighting, withLane, type LightingBlock } from "./editing";
 import { lighting } from "./engine";
-import { compileTrack } from "./track";
+import { compileLanes, sameEffectFor } from "./track";
 
 // paint: 選んだ演出でなぞる / erase: なぞった拍を消灯に戻す / bar: クリックした拍を小節の 1 拍目にする
 export type Mode = "paint" | "erase" | "bar";
 
-export type Tool = { mode: Mode; brush: Effect };
+// 光り方ごとの、新しく塗る動作。グループごとに持つ
+export type Brushes = { parLight: Effect; panelFx: Effect; starLed: Effect; movingLed: MovingEffect };
 
-const DEFAULT_TOOL: Tool = { mode: "paint", brush: { pattern: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 } };
+// group は、いま編集しているグループ（タイムラインで最後にクリックした行）
+export type Tool = { mode: Mode; group: LightGroup; brushes: Brushes };
+
+const RED: Effect = { pattern: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
+const WHITE: Effect = { ...RED, pattern: "solid", color: [255, 255, 255] };
+
+const DEFAULT_TOOL: Tool = {
+  mode: "paint",
+  group: "parLight",
+  brushes: { parLight: RED, panelFx: RED, starLed: WHITE, movingLed: { ...WHITE, motion: "sweep", pan: 0, tilt: 30, range: 20 } },
+};
 
 // 編集が止まってからこの時間がたったら保存する。なぞっている間は保存しない
 const AUTOSAVE_MS = 400;
 
-type Steps = (Effect | null)[];
+type Lanes = LightingData["lanes"];
 
 export function useLightingDraft(liveId: string, project: Project, audioRef: RefObject<HTMLAudioElement | null>, persist: (data: LightingData) => void) {
   const songId = project.id;
   const audioSha256 = project.audio!.sha256;
 
-  const [data, setData] = useState<LightingData | null>(project.lighting ?? null);
-  // 取り消し・やり直しできるのは、演出（steps）の編集だけ。拍の検出・バージョンを開く・拍の起点を動かすと消える
-  const [history, setHistory] = useState<History<Steps>>(emptyHistory);
+  const [data, setData] = useState<LightingData | null>(() => (project.lighting ? upgradeLighting(project.lighting) : null));
+  // 取り消し・やり直しできるのは、演出（4 本のレーンまとめて）の編集だけ。拍の検出・バージョンを開く・拍の起点を動かすと消える
+  const [history, setHistory] = useState<History<Lanes>>(emptyHistory);
   const [versions, setVersions] = useState<LightingVersion[]>([]);
   const [selectedVersion, setSelectedVersion] = useState("");
   const [name, setName] = useState("演出");
@@ -38,10 +49,10 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
   // 拍の検出に渡す BPM。空なら、音源からテンポも求める
   const [bpm, setBpm] = useState<number | null>(project.lighting?.bpm ?? null);
   const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
-  // 選んでいるブロックの中の拍。ブロックの範囲は steps から求める（編集で範囲が変わっても追従する）
-  const [selected, select] = useState<number | null>(null);
-  // スライダーを動かしている間の、動かし始める前の steps。動かし終えたときに 1 回の操作として取り消しの履歴に入れる
-  const editBase = useRef<Steps | null>(null);
+  // 選んでいるブロックの中の拍。ブロックの範囲はレーンから求める（編集で範囲が変わっても追従する）
+  const [selected, setSelected] = useState<{ group: LightGroup; beat: number } | null>(null);
+  // スライダーを動かしている間の、動かし始める前のレーン。動かし終えたときに 1 回の操作として取り消しの履歴に入れる
+  const editBase = useRef<Lanes | null>(null);
 
   // 最後に保存した（または読み込んだ）内容。これと違うものだけを保存する
   const saved = useRef(data);
@@ -89,44 +100,62 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
     };
   }, [songId]);
 
-  // 器具に出す。音源の再生位置にある演出を、編集の途中でも確かめられる
-  const track = useMemo(() => (data ? compileTrack(data) : null), [data]);
+  const tracks = useMemo(() => (data ? compileLanes(data) : null), [data]);
+  // 器具に出す。音源の再生位置にある演出を、編集の途中でも確かめられる。DMX に出すのは LEDパーライトだけ
   useEffect(() => {
-    lighting.setPreview(track ? { track, position: () => audioRef.current?.currentTime ?? 0 } : null);
+    lighting.setPreview(tracks ? { track: tracks.parLight, position: () => audioRef.current?.currentTime ?? 0 } : null);
     return () => lighting.setPreview(null);
-  }, [track, audioRef]);
+  }, [tracks, audioRef]);
 
   /** なぞっている途中の見た目。取り消しの履歴には入れず、なぞり終えたときに commitPaint で確定する */
-  const paint = useCallback((steps: Steps) => setData((d) => d && { ...d, steps }), []);
+  const paint = useCallback((group: LightGroup, steps: (Effect | null)[]) => setData((d) => d && { ...d, lanes: withLane(d.lanes, group, steps) }), []);
 
-  /** base は、なぞり始める前の steps */
-  const commitPaint = useCallback((base: Steps) => setHistory((h) => record(h, base)), []);
-
-  const selectedBlock = useMemo(
-    () => (data && selected !== null ? lightingBlocks(data.steps).find((b) => b.from <= selected && selected <= b.to) ?? null : null),
-    [data, selected],
+  /** base は、なぞり始める前の group のレーン */
+  const commitPaint = useCallback(
+    (group: LightGroup, base: (Effect | null)[]) => setHistory((h) => record(h, withLane(latest.current!.lanes, group, base))),
+    [],
   );
 
+  const select = useCallback((group: LightGroup, beat: number | null) => setSelected(beat === null ? null : { group, beat }), []);
+
+  const selectedBlock = useMemo((): (LightingBlock & { group: LightGroup }) | null => {
+    if (!data || !selected) return null;
+    const { group, beat } = selected;
+    const block = lightingBlocks(data.lanes[group], sameEffectFor(group)).find((b) => b.from <= beat && beat <= b.to);
+    return block ? { ...block, group } : null;
+  }, [data, selected]);
+
   /** 選んでいるブロックの動作を、patch の分だけ変える。続けて呼べる（スライダー用）ので、確定は endEdit で行う */
-  const editBlock = (patch: Partial<Effect>) => {
+  const editBlock = (patch: Partial<MovingEffect>) => {
     if (!data || !selectedBlock) return;
-    editBase.current ??= data.steps;
-    const { from, to, effect } = selectedBlock;
+    editBase.current ??= data.lanes;
+    const { group, from, to, effect } = selectedBlock;
     const next = { ...effect, ...patch };
-    setData((d) => d && { ...d, steps: d.steps.map((step, i) => (i >= from && i <= to ? next : step)) });
+    const steps = data.lanes[group].map((step, i) => (i >= from && i <= to ? next : step));
+    setData((d) => d && { ...d, lanes: withLane(d.lanes, group, steps) });
   };
 
   const endEdit = () => {
-    if (editBase.current) commitPaint(editBase.current);
+    const base = editBase.current;
+    if (base) setHistory((h) => record(h, base));
     editBase.current = null;
   };
+
+  /** 編集するグループを変える。別のグループのブロックを選んでいたら、選択は外す */
+  const setGroup = (group: LightGroup) => {
+    setTool((t) => (t.group === group ? t : { ...t, group }));
+    setSelected((s) => (s && s.group !== group ? null : s));
+  };
+
+  const setBrush = (group: LightGroup, patch: Partial<MovingEffect>) =>
+    setTool((t) => ({ ...t, mode: "paint", brushes: { ...t.brushes, [group]: { ...t.brushes[group], ...patch } } }));
 
   const setFirstBarBeat = useCallback((firstBarBeat: number) => setData((d) => d && { ...d, firstBarBeat }), []);
 
   const step = (move: typeof undoHistory) => {
-    const result = data && move(history, data.steps);
+    const result = data && move(history, data.lanes);
     if (!result) return;
-    setData((d) => d && { ...d, steps: result.value });
+    setData((d) => d && { ...d, lanes: result.value });
     setHistory(result.history);
   };
   const undo = () => step(undoHistory);
@@ -186,7 +215,7 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
 
   return {
     data,
-    track,
+    tracks,
     versions,
     selectedVersion,
     setSelectedVersion,
@@ -197,6 +226,8 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
     setBpm,
     tool,
     setTool,
+    setGroup,
+    setBrush,
     selectedBlock,
     select,
     editBlock,

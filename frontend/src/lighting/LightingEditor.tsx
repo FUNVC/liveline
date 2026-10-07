@@ -1,11 +1,11 @@
 // 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
 
 import { Badge, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
-import { resolveVersion, type Effect, type LightingVersion } from "@liveline/shared";
+import { resolveVersion, type LightingVersion, type MovingEffect, type Pattern } from "@liveline/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
-import { averageBpm } from "./editing";
+import { averageBpm, hasEffects } from "./editing";
 import { EffectControls } from "./EffectControls";
 import { fadeTiming } from "./fixtures";
 import { useEngine } from "../playback/engine";
@@ -14,11 +14,15 @@ import { Link } from "react-router";
 import { livePath } from "../routes";
 import { useSongLiveId } from "../shared/songLive";
 import { lighting, liveHoldsLighting, useLighting } from "./engine";
-import { OutputMonitor } from "./OutputMonitor";
-import { LightEmulator } from "./LightEmulator";
+import { LightingPreview } from "./LightingPreview";
+import { MovingControls } from "./MovingControls";
+import { GROUP_SIZE, RIG } from "./rig";
 import { VersionSelect } from "../video/VersionSelect";
 import type { SongVideos } from "../video/useSongVideos";
 import type { LightingDraft } from "./useLightingDraft";
+
+// スターLEDで選べる光り方
+const STAR_PATTERNS: readonly Pattern[] = ["solid", "flash", "pulse", "sparkle"];
 
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
@@ -29,17 +33,17 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
   const { session, settings } = useEngine();
   const noFixtures = Object.values(settings.fixtures).every((f) => f.address === null);
   const { confirm, element } = useConfirm();
-  const { mode } = tool;
+  const { mode, group } = tool;
   // ブロックを選んでいるときは、その動作を見せて変える。選んでいないときは、新しく塗る動作
   const selectedBlock = draft.selectedBlock;
-  const brush = selectedBlock?.effect ?? tool.brush;
-  const change = (patch: Partial<Effect>) => {
+  const brush = (selectedBlock?.effect ?? tool.brushes[group]) as MovingEffect;
+  const change = (patch: Partial<MovingEffect>) => {
     if (selectedBlock) draft.editBlock(patch);
-    else setTool({ mode: "paint", brush: { ...brush, ...patch } });
+    else draft.setBrush(group, patch);
   };
 
   const loadVersion = () =>
-    data?.steps.some(Boolean)
+    data && hasEffects(data)
       ? confirm("作業中の内容は、このバージョンの内容に置き換わります。残したいときは、先にバージョンとして登録してください。開きますか？", () =>
           draft.loadVersion(draft.selectedVersion),
         )
@@ -49,19 +53,24 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
   const productionLighting = videos.item ? resolveVersion(draft.versions, "lighting", videos.item.lightingVersionId) : undefined;
 
   return (
-    <Stack gap="md">
+    <Group align="flex-start" wrap="nowrap" gap="xl">
       {element}
+      <Stack gap="md" w={320} style={{ flexShrink: 0 }}>
       <Group>
         <Badge color={status === "open" ? "green" : "gray"} variant="light">
-          {status === "open" ? "照明を出力中" : "照明の出力は閉じています"}
+          {status === "open" ? "実機に接続中" : "実機に接続していません"}
         </Badge>
-        {status !== "open" && (
-          <Button size="xs" variant="light" loading={status === "opening"} onClick={() => lighting.open()}>
-            照明の出力を開く
-          </Button>
-        )}
+        <Button
+          size="xs"
+          variant="light"
+          color={status === "open" ? "gray" : undefined}
+          loading={status === "opening"}
+          onClick={() => (status === "open" ? lighting.close() : lighting.open())}
+        >
+          {status === "open" ? "切断" : "接続"}
+        </Button>
       </Group>
-      <OutputMonitor />
+      {data && <LightingPreview tracks={draft.tracks!} audioRef={audioRef} />}
       {noFixtures && (
         <Text size="xs" c="yellow">
           器具が設定されていません。
@@ -81,36 +90,43 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
           このバージョンの拍は、いまの音源とは別の音源で検出したものです。拍がずれているときは、「拍を検出」でやり直してください。
         </Text>
       )}
-      {data && <LightEmulator track={draft.track!} audioRef={audioRef} />}
+      </Stack>
 
+      <Stack gap="md" style={{ flex: 1, minWidth: 0 }}>
       {data && (
         <Stack gap="xs">
-          <Title order={5}>ブロック</Title>
+          <Title order={5}>ブロック（{RIG[group].label}）</Title>
           <EffectControls
             effect={brush}
             active={Boolean(selectedBlock) || mode === "paint"}
             onChange={change}
             onChangeEnd={draft.endEdit}
             speed={{ unit: "回/小節", min: 0.25, max: 16, step: 0.25 }}
-            timing={{ unitMs: bpm ? (data.beatsPerBar * 60000) / bpm : null, ...fadeTiming(settings.fixtures) }}
+            timing={{
+              unitMs: bpm ? (data.beatsPerBar * 60000) / bpm : null,
+              ...(group === "parLight" ? fadeTiming(settings.fixtures) : { fadeMs: 0, fixtures: GROUP_SIZE[group] }),
+            }}
+            patterns={group === "starLed" ? STAR_PATTERNS : undefined}
+            singleColor={group === "starLed"}
             leading={
               <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
                 削除
               </Button>
             }
           />
+          {group === "movingLed" && <MovingControls effect={brush} onChange={change} onChangeEnd={draft.endEdit} />}
           {selectedBlock && (
             <Group gap="xs">
               <Text size="xs" c="yellow">
                 選んでいるブロック（{selectedBlock.from + 1}〜{selectedBlock.to + 1} 拍目）の動作を変えています
               </Text>
-              <Button size="compact-xs" variant="default" onClick={() => draft.select(null)}>
+              <Button size="compact-xs" variant="default" onClick={() => draft.select(group, null)}>
                 選択を解除
               </Button>
             </Group>
           )}
           <Text size="xs" c="dimmed">
-            演出を選んで、上のタイムラインの「照明」の行の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。
+            演出を選んで、上のタイムラインの照明の行（編集したいグループの行）の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。
             ブロックをクリックすると、つながった範囲ごと選んで、動作を変えられます。掴んで動かすこともできます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
             「サビ前フラッシュ」は 1 小節の長さで置くと、頭で 1 回だけ光って小節の終わりに向けて暗くなります（長く置くと小節ごとにくり返します）。
           </Text>
@@ -161,7 +177,7 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
         </Group>
         {!data ? (
           <Text size="sm" c="dimmed">
-            先に、一般タブで拍を検出してください。拍が並んだら、演出を選んで、上のタイムラインの「照明」の行をなぞります。
+            先に、一般タブで拍を検出してください。拍が並んだら、演出を選んで、上のタイムラインの照明の行をなぞります。
           </Text>
         ) : (
           <>
@@ -185,6 +201,7 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
           </>
         )}
       </Stack>
-    </Stack>
+      </Stack>
+    </Group>
   );
 }

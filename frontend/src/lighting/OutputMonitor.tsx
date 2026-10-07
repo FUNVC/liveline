@@ -1,10 +1,11 @@
-// いま器具に送っている色を、器具ごとに並べる。照明が光らないとき、計算の側か、送信・配線の側かを切り分けるために使う
+// LEDパーライトの、いま器具に送っている色を、器具ごとに並べる。照明が光らないとき、計算の側か、送信・配線の側かを切り分けるために使う
 
 import { Group, Stack, Text, Tooltip } from "@mantine/core";
 import type { Rgb } from "@liveline/shared";
 import { useEffect, useState } from "react";
 import { lighting } from "./engine";
 import { FIXTURE_IDS } from "@liveline/shared";
+import { Swatch } from "./Swatch";
 
 const REFRESH_MS = 100;
 
@@ -19,7 +20,7 @@ export function OutputMonitor() {
   return (
     <Group gap={6} wrap="nowrap">
       <Text size="xs" c="dimmed">
-        送信中の色
+        LEDパーライト（実機）
       </Text>
       {configured.length === 0 ? (
         <Text size="xs" c="dimmed">
@@ -31,7 +32,7 @@ export function OutputMonitor() {
           return (
             <Tooltip key={id} label={`${id}: R ${r} / G ${g} / B ${b}`}>
               <Stack gap={0} align="center">
-                <div style={{ width: 18, height: 18, borderRadius: 3, background: `rgb(${r}, ${g}, ${b})`, border: "1px solid var(--mantine-color-dark-3)" }} />
+                <Swatch rgb={[r, g, b]} />
                 <Text size="10px" c="dimmed">
                   {id}
                 </Text>

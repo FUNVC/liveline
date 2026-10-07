@@ -1,7 +1,9 @@
 // 演出データの編集で使う、状態を持たない計算。
 
-import { LIGHTING_SCHEMA_VERSION, type Effect, type LightingData } from "@liveline/shared";
+import { LIGHTING_SCHEMA_VERSION, type Effect, type LightGroup, type LightingData } from "@liveline/shared";
 import { sameEffect } from "./track";
+
+type Lanes = LightingData["lanes"]
 
 const BEATS_PER_BAR = 4;
 
@@ -14,12 +16,35 @@ export function emptyLightingData(audioSha256: string, beats: number[], bpm: num
     beats,
     beatsPerBar: BEATS_PER_BAR,
     firstBarBeat: 0,
-    steps: beats.map(() => null),
+    lanes: emptyLanes(beats.length),
   };
 }
 
+export const emptyLanes = (length: number): Lanes => ({
+  parLight: Array(length).fill(null),
+  panelFx: Array(length).fill(null),
+  starLed: Array(length).fill(null),
+  movingLed: Array(length).fill(null),
+});
+
+/** どれかのレーンに演出が入っているか */
+export const hasEffects = (data: LightingData) => Object.values(data.lanes).some((lane) => lane.some(Boolean));
+
+/** group のレーンだけを steps に差し替えた、新しい lanes */
+export const withLane = (lanes: Lanes, group: LightGroup, steps: (Effect | null)[]): Lanes => ({ ...lanes, [group]: steps }) as Lanes;
+
+/** 拍ごとの演出を 1 本だけ持っていた、v3 より前の演出データ */
+export type LightingDataV2 = Omit<LightingData, "schemaVersion" | "lanes"> & { schemaVersion: 2; steps: (Effect | null)[] };
+
+/** v2 の steps を LEDパーライトのレーンに入れ、ほかのレーンは消灯にする。v3 はそのまま返す */
+export function upgradeLighting(value: LightingData | LightingDataV2): LightingData {
+  if (value.schemaVersion === LIGHTING_SCHEMA_VERSION) return value;
+  const { steps, ...rest } = value;
+  return { ...rest, schemaVersion: LIGHTING_SCHEMA_VERSION, lanes: { ...emptyLanes(steps.length), parLight: steps } };
+}
+
 /** from〜to の拍（どちらが先でもよい）を value にした新しい配列。範囲外の拍は無視する */
-export function paintRange(steps: readonly (Effect | null)[], from: number, to: number, value: Effect | null): (Effect | null)[] {
+export function paintRange<E>(steps: readonly (E | null)[], from: number, to: number, value: E | null): (E | null)[] {
   const start = Math.min(from, to);
   const end = Math.max(from, to);
   return steps.map((step, i) => (i >= start && i <= end ? value : step));
@@ -31,7 +56,7 @@ export function averageBpm(beats: number[]): number | null {
 }
 
 /** 拍 beat を、anchor の拍から消灯の拍だけをたどって行ける範囲に収める。既存のブロックの上は塗れないようにするのに使う */
-export function clampToEmpty(steps: readonly (Effect | null)[], anchor: number, beat: number): number {
+export function clampToEmpty<E>(steps: readonly (E | null)[], anchor: number, beat: number): number {
   let lo = anchor;
   while (lo > 0 && steps[lo - 1] === null) lo--;
   let hi = anchor;
@@ -64,15 +89,15 @@ export function beatEndSec(beats: readonly number[], index: number): number {
   return beats[index] + (index > 0 ? beats[index] - beats[index - 1] : 0);
 }
 
-export type LightingBlock = { from: number; to: number; effect: Effect };
+export type LightingBlock<E extends Effect = Effect> = { from: number; to: number; effect: E };
 
 /** 同じ動作が続く拍の範囲（to を含む）。消灯の拍は含めない */
-export function lightingBlocks(steps: readonly (Effect | null)[]): LightingBlock[] {
-  const blocks: LightingBlock[] = [];
+export function lightingBlocks<E extends Effect>(steps: readonly (E | null)[], same: (a: E | null, b: E | null) => boolean = sameEffect): LightingBlock<E>[] {
+  const blocks: LightingBlock<E>[] = [];
   steps.forEach((effect, i) => {
     if (!effect) return;
     const last = blocks[blocks.length - 1];
-    if (last && last.to === i - 1 && sameEffect(last.effect, effect)) last.to = i;
+    if (last && last.to === i - 1 && same(last.effect, effect)) last.to = i;
     else blocks.push({ from: i, to: i, effect });
   });
   return blocks;
@@ -82,7 +107,7 @@ export function lightingBlocks(steps: readonly (Effect | null)[]): LightingBlock
  * ブロックの端を拍 beat まで動かした新しい配列。縮めた拍は消灯になり、伸ばした拍はブロックの動作になる。
  * 隣のブロックには食い込まない。反対側の端は越えられず、ブロックは 1 拍より短くならない
  */
-export function resizeBlock(steps: readonly (Effect | null)[], block: LightingBlock, edge: "start" | "end", beat: number): (Effect | null)[] {
+export function resizeBlock<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, edge: "start" | "end", beat: number): (E | null)[] {
   let from = block.from;
   let to = block.to;
   if (edge === "start") {
@@ -102,7 +127,7 @@ export function resizeBlock(steps: readonly (Effect | null)[], block: LightingBl
 }
 
 /** ブロックを delta 拍動かそうとしたときに、実際に動かせる拍数。隣のブロックと配列の端は越えられない */
-export function movableBeats(steps: readonly (Effect | null)[], block: LightingBlock, delta: number): number {
+export function movableBeats<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, delta: number): number {
   let lo = block.from;
   while (lo > 0 && steps[lo - 1] === null) lo--;
   let hi = block.to;
@@ -111,7 +136,7 @@ export function movableBeats(steps: readonly (Effect | null)[], block: LightingB
 }
 
 /** ブロックを d 拍動かした新しい配列。d は movableBeats の範囲内 */
-export function moveBlock(steps: readonly (Effect | null)[], block: LightingBlock, d: number): (Effect | null)[] {
+export function moveBlock<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, d: number): (E | null)[] {
   return steps.map((step, i) => {
     if (i >= block.from + d && i <= block.to + d) return block.effect;
     if (i >= block.from && i <= block.to) return null;
@@ -129,7 +154,12 @@ export function shiftBeats(data: LightingData, deltaSec: number): LightingData {
   return {
     ...data,
     beats: shifted.slice(dropped),
-    steps: data.steps.slice(dropped),
+    lanes: {
+      parLight: data.lanes.parLight.slice(dropped),
+      panelFx: data.lanes.panelFx.slice(dropped),
+      starLed: data.lanes.starLed.slice(dropped),
+      movingLed: data.lanes.movingLed.slice(dropped),
+    },
     firstBarBeat: Math.max(0, data.firstBarBeat - dropped),
   };
 }

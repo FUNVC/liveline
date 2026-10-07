@@ -8,6 +8,7 @@ import { formatTime } from "../shared/format";
 import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
 import { notifyError } from "../shared/notify";
 import { loadPeaks } from "../timing/peaks";
+import { LIGHT_GROUPS } from "@liveline/shared";
 import { BeatLines, LIGHTING_LANE_H, LightingLane } from "../lighting/LightingLane";
 import type { LightingDraft } from "../lighting/useLightingDraft";
 import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from "./SourceLanes";
@@ -135,7 +136,7 @@ export function Timeline({
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
   const [showBeats, setShowBeats] = useState(true);
   const lightingTop = SOURCES_TOP + lanesHeight(shownGroups);
-  const totalH = lightingTop + (lighting.data ? LIGHTING_LANE_H : 0);
+  const totalH = lightingTop + (lighting.data ? LIGHT_GROUPS.length * LIGHTING_LANE_H : 0);
 
   const chorus = useMemo(
     () =>
@@ -431,14 +432,18 @@ export function Timeline({
             visibleTo={visibleTo}
             onSelect={onSelect}
           />
-          <LightingLane
-            draft={lighting}
-            top={lightingTop}
-            pxPerMs={pxPerMs}
-            visibleFrom={visibleFrom}
-            visibleTo={visibleTo}
-            editing={editingLighting}
-          />
+          {LIGHT_GROUPS.map((group, i) => (
+            <LightingLane
+              key={group}
+              draft={lighting}
+              group={group}
+              top={lightingTop + i * LIGHTING_LANE_H}
+              pxPerMs={pxPerMs}
+              visibleFrom={visibleFrom}
+              visibleTo={visibleTo}
+              editing={editingLighting}
+            />
+          ))}
           {showBeats && <BeatLines draft={lighting} height={totalH} pxPerMs={pxPerMs} visibleFrom={visibleFrom} visibleTo={visibleTo} />}
           <div
             ref={playheadRef}

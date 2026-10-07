@@ -1,8 +1,10 @@
-import type { Effect } from "@liveline/shared";
+import type { Effect, MovingEffect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, alignBarHead, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats } from "./editing";
+import { sameMovingEffect } from "./track";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, alignBarHead, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats, upgradeLighting } from "./editing";
 
 const red: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
+const moving: MovingEffect = { ...red, motion: "sweep", pan: 0, tilt: 30, range: 20 };
 
 describe("paintRange", () => {
   it("両端を含めて塗り、元の配列は変えない", () => {
@@ -34,7 +36,8 @@ describe("barPosition", () => {
 
 describe("emptyLightingData", () => {
   it("拍と同じ長さのすべて消灯の演出データを作る", () => {
-    expect(emptyLightingData("a".repeat(64), [0.5, 1], 120)).toMatchObject({ bpm: 120, beats: [0.5, 1], steps: [null, null], firstBarBeat: 0, beatsPerBar: 4 });
+    expect(emptyLightingData("a".repeat(64), [0.5, 1], 120)).toMatchObject({ bpm: 120, beats: [0.5, 1], firstBarBeat: 0, beatsPerBar: 4 });
+    expect(Object.values(emptyLightingData("a".repeat(64), [0.5, 1], 120).lanes)).toEqual(Array(4).fill([null, null]));
   });
 });
 
@@ -79,19 +82,22 @@ describe("lightingBlocks", () => {
 
 describe("shiftBeats", () => {
   const data = { ...emptyLightingData("a".repeat(64), [0.5, 1, 1.5, 2], 120), firstBarBeat: 2 };
-  data.steps[1] = red;
+  data.lanes.parLight[1] = red;
+  data.lanes.movingLed[2] = moving;
 
   it("後ろへずらすと、すべての拍が同じだけ動き、動作は拍に付いたまま", () => {
     const shifted = shiftBeats(data, 0.25);
     expect(shifted.beats).toEqual([0.75, 1.25, 1.75, 2.25]);
-    expect(shifted.steps).toEqual(data.steps);
+    expect(shifted.lanes).toEqual(data.lanes);
     expect(shifted.firstBarBeat).toBe(2);
   });
 
   it("0 秒より前に出た拍は、動作ごと捨て、小節の 1 拍目は同じ拍に追従する", () => {
     const shifted = shiftBeats(data, -0.6);
     expect(shifted.beats).toEqual([0.4, 0.9, 1.4]);
-    expect(shifted.steps).toEqual([red, null, null]);
+    // どのレーンも同じだけ捨てる
+    expect(shifted.lanes.parLight).toEqual([red, null, null]);
+    expect(shifted.lanes.movingLed).toEqual([null, moving, null]);
     expect(shifted.firstBarBeat).toBe(1);
   });
 
@@ -102,6 +108,45 @@ describe("shiftBeats", () => {
 
   it("浮動小数点の誤差を残さない", () => {
     expect(shiftBeats(data, 0.1).beats[0]).toBe(0.6);
+  });
+});
+
+describe("upgradeLighting", () => {
+  const v2 = { schemaVersion: 2 as const, audioSha256: "a".repeat(64), bpm: 120, beats: [0.5, 1, 1.5], beatsPerBar: 4, firstBarBeat: 0, steps: [null, red, null] };
+
+  it("v2 の steps は LEDパーライトのレーンに入り、ほかのレーンは消灯になる", () => {
+    const { lanes, ...rest } = upgradeLighting(v2);
+    expect(rest).toEqual({ schemaVersion: 3, audioSha256: v2.audioSha256, bpm: 120, beats: v2.beats, beatsPerBar: 4, firstBarBeat: 0 });
+    expect(lanes.parLight).toEqual([null, red, null]);
+    expect(lanes.panelFx).toEqual([null, null, null]);
+    expect(lanes.starLed).toEqual([null, null, null]);
+    expect(lanes.movingLed).toEqual([null, null, null]);
+  });
+
+  it("v3 はそのまま返す", () => {
+    const v3 = emptyLightingData("a".repeat(64), [0, 1], null);
+    expect(upgradeLighting(v3)).toBe(v3);
+  });
+});
+
+describe("ムービングLEDのレーンの編集", () => {
+  const other: MovingEffect = { ...moving, pan: 10 };
+
+  it("色や光り方が同じでも、向きの設定が違えば別のブロックになる", () => {
+    expect(sameMovingEffect(moving, { ...moving })).toBe(true);
+    expect(sameMovingEffect(moving, other)).toBe(false);
+    const blocks = lightingBlocks([moving, moving, other, other, null], sameMovingEffect);
+    expect(blocks).toEqual([
+      { from: 0, to: 1, effect: moving },
+      { from: 2, to: 3, effect: other },
+    ]);
+  });
+
+  it("動かす・伸ばす処理は、ムービングの動作を保ったまま使える", () => {
+    const steps: (MovingEffect | null)[] = [moving, moving, null, null, other];
+    const block = lightingBlocks(steps, sameMovingEffect)[0];
+    expect(moveBlock(steps, block, movableBeats(steps, block, 5))).toEqual([null, null, moving, moving, other]);
+    expect(resizeBlock(steps, block, "end", 9)).toEqual([moving, moving, moving, moving, other]);
   });
 });
 

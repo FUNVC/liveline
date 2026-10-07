@@ -1,7 +1,7 @@
 // 演出の選び方（よく使う組み合わせ・光り方・向き・色・速さ・明るさ）。曲の照明タブと、ライブの演出テストで共通に使う
 
 import { Button, ColorInput, Group, SegmentedControl, Slider, Stack, Text } from "@mantine/core";
-import { DIRECTIONS, PALETTES, PATTERNS, type Effect, type Rgb } from "@liveline/shared";
+import { DIRECTIONS, PALETTES, PATTERNS, type Effect, type Pattern, type Rgb } from "@liveline/shared";
 import type { ReactNode } from "react";
 import { applyPreset, DIRECTION_LABELS, PALETTE_LABELS, PATTERN_DEFS, PRESETS, shortestStep, usesDirection } from "./effects";
 
@@ -20,6 +20,8 @@ export function EffectControls({
   speed,
   timing,
   leading,
+  patterns = PATTERNS,
+  singleColor = false,
 }: {
   effect: Effect;
   // 光り方のボタンを選んだ表示にするか
@@ -33,6 +35,10 @@ export function EffectControls({
   timing: { unitMs: number | null; fadeMs: number; fixtures: number };
   // 光り方の行の先頭に置くもの（削除ボタンなど）
   leading?: ReactNode;
+  // 選べる光り方。スターLEDのように絞るグループで渡す
+  patterns?: readonly Pattern[];
+  // 色の付け方を単色に固定するか。固定のときは、色の付け方を選ばせない
+  singleColor?: boolean;
 }) {
   const pick = (patch: Partial<Effect>) => {
     onChange(patch);
@@ -48,7 +54,7 @@ export function EffectControls({
         <Text size="xs" w={70}>
           よく使う
         </Text>
-        {PRESETS.map((preset) => (
+        {PRESETS.filter((p) => patterns.includes(p.effect.pattern) && (!singleColor || p.effect.palette === "single")).map((preset) => (
           <Button key={preset.label} size="compact-xs" variant="default" disabled={disabled} onClick={() => pick(applyPreset(effect, preset))}>
             {preset.label}
           </Button>
@@ -59,7 +65,7 @@ export function EffectControls({
           光り方
         </Text>
         {leading}
-        {PATTERNS.map((pattern) => (
+        {patterns.map((pattern) => (
           <Button
             key={pattern}
             size="xs"
@@ -87,6 +93,7 @@ export function EffectControls({
         <Text size="xs" w={70}>
           色
         </Text>
+        {!singleColor && (
         <SegmentedControl
           size="xs"
           disabled={disabled}
@@ -94,6 +101,7 @@ export function EffectControls({
           data={PALETTES.map((value) => ({ value, label: PALETTE_LABELS[value] }))}
           onChange={(palette) => pick({ palette: palette as Effect["palette"] })}
         />
+        )}
         {effect.palette === "single" && (
           <ColorInput
             size="xs"

@@ -242,14 +242,22 @@ describe("素材バージョンとライブ", () => {
       body: readFileSync(file),
     });
 
-  const lightingData = (extra = {}) => ({
-    schemaVersion: 2,
+  const redStep = { pattern: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], brightness: 1 };
+  const movingStep = { ...redStep, motion: "sweep", pan: 0, tilt: 30, range: 20 };
+  const lightingData = (extra: Record<string, unknown> = {}, lanes: Record<string, unknown> = {}) => ({
+    schemaVersion: 3,
     audioSha256: "c".repeat(64),
     bpm: 120,
     beats: [0.5, 1, 1.5],
     beatsPerBar: 4,
     firstBarBeat: 0,
-    steps: [null, { pattern: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], brightness: 1 }, null],
+    lanes: {
+      parLight: [null, redStep, null],
+      panelFx: [redStep, null, null],
+      starLed: [null, null, null],
+      movingLed: [null, movingStep, null],
+      ...lanes,
+    },
     ...extra,
   });
   const registerLighting = (ctx: ReturnType<typeof setup>, songId: string, data: unknown = lightingData()) =>
@@ -370,20 +378,27 @@ describe("素材バージョンとライブ", () => {
     expect(second.id).not.toBe(version.id);
 
     const step = { pattern: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], brightness: 1 };
+    const par = (steps: unknown[]) => lightingData({}, { parLight: steps });
     for (const bad of [
-      lightingData({ schemaVersion: 1 }),
+      lightingData({ schemaVersion: 2 }),
       lightingData({ audioSha256: "x" }),
       lightingData({ bpm: 20 }),
       lightingData({ bpm: "120" }),
       lightingData({ beats: [1, 1, 2] }),
-      lightingData({ steps: [null] }),
       lightingData({ firstBarBeat: 3 }),
       lightingData({ beatsPerBar: 0 }),
-      lightingData({ steps: [null, { ...step, pattern: "strobe" }, null] }),
-      lightingData({ steps: [null, { ...step, direction: "up" }, null] }),
-      lightingData({ steps: [null, { ...step, palette: undefined }, null] }),
-      lightingData({ steps: [null, { ...step, color: [256, 0, 0] }, null] }),
-      lightingData({ steps: [null, { ...step, brightness: 1.5 }, null] }),
+      lightingData({ lanes: undefined }),
+      lightingData({}, { parLight: [null] }),
+      lightingData({}, { movingLed: [null] }),
+      lightingData({}, { panelFx: undefined }),
+      par([null, { ...step, pattern: "strobe" }, null]),
+      par([null, { ...step, direction: "up" }, null]),
+      par([null, { ...step, palette: undefined }, null]),
+      par([null, { ...step, color: [256, 0, 0] }, null]),
+      par([null, { ...step, brightness: 1.5 }, null]),
+      lightingData({}, { movingLed: [null, { ...movingStep, motion: "spin" }, null] }),
+      lightingData({}, { movingLed: [null, { ...movingStep, pan: "0" }, null] }),
+      lightingData({}, { movingLed: [null, redStep, null] }),
     ]) {
       expect((await registerLighting(ctx, song.id, bad)).status).toBe(422);
     }
