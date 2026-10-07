@@ -252,6 +252,7 @@ export function Editor({
         voice={voice}
         lighting={lightingDraft}
         editingLighting={tab === "lighting"}
+        videos={videos}
       />
 
       {/* 上の段。作業の順に並べる。開けるページがないタブは、無効にして理由を出す */}

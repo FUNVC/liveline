@@ -15,6 +15,8 @@ import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from
 import { sourceGroups, type VoiceView } from "../timing/laneData";
 import { CANVAS_H, drawWaveform } from "../timing/waveform";
 import { useSongLiveId } from "../shared/songLive";
+import type { SongVideos } from "../video/useSongVideos";
+import { LightingScreens } from "./LightingScreens";
 
 const CHORUS_H = 14;
 // 確定値の 3 段（見出しの下）
@@ -60,6 +62,7 @@ export function Timeline({
   voice,
   lighting,
   editingLighting,
+  videos,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
@@ -72,6 +75,8 @@ export function Timeline({
   lighting: LightingDraft;
   // 照明の行をなぞって編集できるか。照明タブのときだけ
   editingLighting: boolean;
+  // 照明プレビューの映像（本番で使うバージョンと開始オフセット）
+  videos: SongVideos;
 }) {
   // 歌詞がなくても、照明は作れる。そのときは、歌詞の段は空にする。
   // 歌詞があってもタイミングがまだ（見本タップを打つ前）なら、ブロックの位置が決まらないので同様に空にする
@@ -135,6 +140,7 @@ export function Timeline({
   const [hidden, setHidden] = useState<Set<string>>(new Set(["taps"]));
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
   const [showBeats, setShowBeats] = useState(true);
+  const [showPreview, setShowPreview] = useState(false);
   const lightingTop = SOURCES_TOP + lanesHeight(shownGroups);
   const totalH = lightingTop + (lighting.data ? LIGHT_GROUPS.length * LIGHTING_LANE_H : 0);
 
@@ -306,6 +312,7 @@ export function Timeline({
           }
         />
         {lighting.data && <Checkbox size="xs" label="拍の線" checked={showBeats} onChange={(e) => setShowBeats(e.currentTarget.checked)} />}
+        {lighting.tracks && <Checkbox size="xs" label="照明プレビュー" checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />}
         {selection && selectionSpan && (
           <>
             <CommitNumber
@@ -331,10 +338,12 @@ export function Timeline({
           ドラッグで移動 / 両端で伸縮 / Shift+クリックで範囲選択 / ←→ で移動（Shift でコマ送り） / ピンクの帯: ドラッグでサビを追加、クリックで削除
         </Text>
       </Group>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+      {showPreview && lighting.tracks && <LightingScreens songId={project.id} videos={videos} tracks={lighting.tracks} audioRef={audioRef} />}
       <div
         ref={scrollRef}
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
-        style={{ overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
+        style={{ flex: 1, minWidth: 0, overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
       >
         <div style={{ width: durationMs * pxPerMs, height: totalH, position: "relative" }}>
           <canvas
@@ -450,6 +459,7 @@ export function Timeline({
             style={{ position: "absolute", top: 0, left: 0, width: 1, height: totalH, background: "#e22", pointerEvents: "none" }}
           />
         </div>
+      </div>
       </div>
     </section>
   );
