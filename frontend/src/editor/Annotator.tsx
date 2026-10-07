@@ -10,7 +10,7 @@ import { timingsAfterTaps } from "../timing/timingsFromTaps";
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
 const LEAD_IN_SEC = 2;
 
-// 曲を聴きながら、Enter で音節の頭と各フレーズの終わりを打つ。歌声に合わせた補正と確定値の作成は「補正・確定」で行う
+// 曲を聴きながら、Enter で音節の頭と各フレーズの終わりを打つ。歌声に合わせた補正と確定値の作成は「歌詞タイミング補正」で行う
 export function Annotator({
   project,
   update,

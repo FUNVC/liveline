@@ -1,5 +1,5 @@
 import { Divider, Stack, Tabs, Text } from "@mantine/core";
-import { IconAdjustments, IconBulb, IconFileText, IconHandFinger, IconMovie, IconSettings } from "@tabler/icons-react";
+import { IconBulb, IconFileText, IconMovie, IconSettings } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "../shared/api";
@@ -35,6 +35,23 @@ const snapshotOf = (p: Project): Snapshot => ({
 
 export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video", "lighting"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
+
+// 上の段のタブと、その下の段に並ぶページ。URL はページ id の 1 段のままにして、ルーティングを変えずに 2 段に見せる
+type TabGroup = { id: string; label: string; icon: typeof IconSettings; pages: EditorTab[] };
+const TAB_GROUPS: TabGroup[] = [
+  { id: "general", label: "一般", icon: IconSettings, pages: ["general"] },
+  { id: "lyrics", label: "歌詞", icon: IconFileText, pages: ["lyrics", "annotate", "check"] },
+  { id: "video", label: "映像", icon: IconMovie, pages: ["video"] },
+  { id: "lighting", label: "照明", icon: IconBulb, pages: ["lighting"] },
+];
+
+// 下の段に出すページの名前。ページが 1 つだけのタブは下の段を出さないので持たない
+const PAGE_LABELS: Partial<Record<EditorTab, string>> = {
+  lyrics: "歌詞取り込み",
+  annotate: "歌詞タップ",
+  check: "歌詞タイミング補正",
+  video: "リリックビデオ書き出し",
+};
 
 export function Editor({
   project,
@@ -174,18 +191,24 @@ export function Editor({
   const ready = project.lyrics && project.timings;
   const hasLyrics = !!project.lyrics;
   const hasTaps = Object.keys(project.taps ?? {}).length > 0;
-  const blocked = {
+  const blocked: Partial<Record<EditorTab, string>> = {
     annotate: "歌詞を取り込むと開けます",
-    check: "見本タップを 1 件以上打つと開けます",
-    video: "見本タップを 1 件以上打つと開けます",
+    check: "歌詞タップを 1 件以上打つと開けます",
+    video: "歌詞タップを 1 件以上打つと開けます",
   };
-  // URL で、まだ開けないタブ（歌詞がない・確定値がないなど）を指していたら、最初のタブへ戻す
-  const allowed = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, lighting: true }[tab];
+  const openable: Record<EditorTab, boolean> = { general: true, lyrics: true, annotate: hasLyrics, check: hasTaps, video: !!ready, lighting: true };
+  // URL で、まだ開けないページ（歌詞がない・確定値がないなど）を指していたら、最初のページへ戻す
+  const allowed = openable[tab];
   useEffect(() => {
     if (!allowed) onTabChange("lyrics", { replace: true });
   });
-  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある。テキストの歌詞は、見本タップを打つと確定値ができる
+  const group = TAB_GROUPS.find((g) => g.pages.includes(tab))!;
+  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある。テキストの歌詞は、歌詞タップを打つと確定値ができる
   const nextStep = !hasLyrics ? blocked.annotate : !ready ? blocked.video : null;
+  const changeTab = (next: EditorTab) => {
+    onTabChange(next);
+    setTapPhrase(null);
+  };
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
@@ -216,41 +239,49 @@ export function Editor({
         editingLighting={tab === "lighting"}
       />
 
+      {/* 上の段。作業の順に並べる。開けるページがないタブは、無効にして理由を出す */}
       <Tabs
-        value={tab}
+        value={group.id}
         onChange={(next) => {
-          onTabChange(next as EditorTab);
-          setTapPhrase(null);
+          // 開いているタブをもう一度押したときは、下の段で選んでいるページのままにする
+          if (next === group.id) return;
+          const pages = TAB_GROUPS.find((g) => g.id === next)!.pages;
+          changeTab(pages.find((page) => openable[page])!);
         }}
-        keepMounted={false}
-        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
       >
-        {/* 作業の順に並べる。前の作業が終わっていないタブは、無効にして理由を出す */}
         <Tabs.List px="md">
-          <Tabs.Tab value="general" leftSection={<IconSettings size={16} />}>
-            一般
-          </Tabs.Tab>
-          <Tabs.Tab value="lyrics" leftSection={<IconFileText size={16} />}>
-            歌詞・整列
-          </Tabs.Tab>
-          <Tabs.Tab value="annotate" leftSection={<IconHandFinger size={16} />} disabled={!hasLyrics} title={hasLyrics ? undefined : blocked.annotate}>
-            見本タップ
-          </Tabs.Tab>
-          <Tabs.Tab value="check" leftSection={<IconAdjustments size={16} />} disabled={!hasTaps} title={hasTaps ? undefined : blocked.check}>
-            補正・確定
-          </Tabs.Tab>
-          <Tabs.Tab value="video" leftSection={<IconMovie size={16} />} disabled={!ready} title={ready ? undefined : blocked.video}>
-            映像
-          </Tabs.Tab>
-          <Tabs.Tab value="lighting" leftSection={<IconBulb size={16} />}>
-            照明
-          </Tabs.Tab>
+          {TAB_GROUPS.map((g) => {
+            const disabled = !g.pages.some((page) => openable[page]);
+            return (
+              <Tabs.Tab key={g.id} value={g.id} leftSection={<g.icon size={16} />} disabled={disabled} title={disabled ? blocked[g.pages[0]] : undefined}>
+                {g.label}
+              </Tabs.Tab>
+            );
+          })}
           {nextStep && (
             <Text size="xs" c="dimmed" ml="auto" style={{ alignSelf: "center" }}>
               {nextStep}
             </Text>
           )}
         </Tabs.List>
+      </Tabs>
+      <Tabs
+        value={tab}
+        onChange={(next) => changeTab(next as EditorTab)}
+        variant="pills"
+        keepMounted={false}
+        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+      >
+        {/* 下の段。上の段と見分けやすいように pills にする。ページが 1 つだけのタブでは出さない */}
+        {group.pages.length > 1 && (
+          <Tabs.List px="md" pt="xs">
+            {group.pages.map((page) => (
+              <Tabs.Tab key={page} value={page} disabled={!openable[page]} title={openable[page] ? undefined : blocked[page]}>
+                {PAGE_LABELS[page]}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        )}
         <Tabs.Panel value="general" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <Stack gap="lg">
             {general}
