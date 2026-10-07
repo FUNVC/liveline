@@ -1,10 +1,12 @@
 // 映像のプリセット。見た目の違いはここのデータだけで決まり、描画は renderer.ts が共通で行う
-export type FontId = "noto-sans" | "zen-maru" | "shippori";
+export type FontId = "noto-sans" | "zen-maru" | "shippori" | "klee";
 
-export const FONTS: Record<FontId, { label: string; family: string }> = {
-  "noto-sans": { label: "Noto Sans JP（ゴシック）", family: "Noto Sans JP" },
-  "zen-maru": { label: "Zen Maru Gothic（丸ゴシック）", family: "Zen Maru Gothic" },
-  shippori: { label: "Shippori Mincho（明朝）", family: "Shippori Mincho" },
+// weight は読み込んである太さ。Klee One は 600 までしかない
+export const FONTS: Record<FontId, { label: string; family: string; weight: string }> = {
+  "noto-sans": { label: "Noto Sans JP（ゴシック）", family: "Noto Sans JP", weight: "700" },
+  "zen-maru": { label: "Zen Maru Gothic（丸ゴシック）", family: "Zen Maru Gothic", weight: "700" },
+  shippori: { label: "Shippori Mincho（明朝）", family: "Shippori Mincho", weight: "700" },
+  klee: { label: "Klee One（手書き風）", family: "Klee One", weight: "600" },
 };
 
 export type Gradient = { top: string; bottom: string };
@@ -19,10 +21,19 @@ export type Preset = {
   highlight: string;
   chorusHighlight: string;
   outline: string | null;
-  // wipe: 歌った分だけ色が変わる / pop: 歌った文字から順に現れる / static: 行ごとに現れるだけ
-  mode: "wipe" | "pop" | "static";
-  // 登場・退場の動き
-  motion: "slide" | "fade" | "zoom";
+  // wipe: 歌った分だけ色が変わる / pop: 歌った文字から順に現れる / static: 行ごとに現れるだけ /
+  // fly: 文字がばらばらの方向から飛んできて歌い始めに着地する / slam: 文字が手前から叩きつけられる /
+  // flicker: 消えたネオン管のように薄く見えていて、歌うと点滅しながら点く /
+  // drop: 文字が上から落ちてきて、歌い始めに着地して弾む / write: ペン先が輪郭を先になぞり、歌うとインクが染みて塗られる
+  mode: "wipe" | "pop" | "static" | "fly" | "slam" | "flicker" | "drop" | "write";
+  // 登場・退場の動き。scatter は退場のときに文字がばらばらに飛び散る、fall は文字が順に下へ落ちていく
+  motion: "slide" | "fade" | "zoom" | "scatter" | "fall";
+  // 歌った文字の色を、文字ごと・時間ごとに虹色に変える
+  rainbow?: boolean;
+  // 文字が波打つ振れ幅（文字の大きさに対する割合）
+  wave?: number;
+  // 歌った文字から飛び散る粒の数
+  sparks?: number;
   // 文字の大きさ（短辺に対する割合）と、サビのときの倍率
   fontScale: number;
   chorusScale: number;
@@ -83,6 +94,80 @@ export const PRESETS = {
     y: 0.5,
     leadMs: 400,
     holdMs: 400,
+  },
+  kinetic: {
+    name: "キネティック",
+    font: "noto-sans",
+    background: { top: "#ffd400", bottom: "#ff9f00" },
+    chorusBackground: { top: "#ff3b3b", bottom: "#b3001b" },
+    text: "#111111",
+    highlight: "#111111",
+    chorusHighlight: "#ffffff",
+    outline: null,
+    mode: "fly",
+    motion: "scatter",
+    fontScale: 0.09,
+    chorusScale: 1.15,
+    y: 0.5,
+    // 最初の文字が飛んでくる時間より長くする
+    leadMs: 450,
+    holdMs: 450,
+  },
+  sparkle: {
+    name: "スパークル",
+    font: "zen-maru",
+    background: { top: "#141e46", bottom: "#050818" },
+    chorusBackground: { top: "#3d1460", bottom: "#0c0418" },
+    text: "#ffffff",
+    highlight: "#ffffff",
+    chorusHighlight: "#ffffff",
+    outline: "#1a1030",
+    mode: "pop",
+    motion: "zoom",
+    fontScale: 0.08,
+    chorusScale: 1.12,
+    y: 0.5,
+    leadMs: 250,
+    holdMs: 400,
+    rainbow: true,
+    wave: 0.08,
+    sparks: 8,
+  },
+  drop: {
+    name: "ドロップ",
+    font: "zen-maru",
+    background: { top: "#bde8ff", bottom: "#eef9ff" },
+    chorusBackground: { top: "#ffd1e6", bottom: "#fff2f8" },
+    text: "#2d3a8c",
+    highlight: "#2d3a8c",
+    chorusHighlight: "#e0306d",
+    outline: "#ffffff",
+    mode: "drop",
+    motion: "fall",
+    fontScale: 0.085,
+    chorusScale: 1.12,
+    y: 0.5,
+    // 最初の文字が落ちてくる時間より長くする
+    leadMs: 500,
+    holdMs: 500,
+  },
+  handwriting: {
+    name: "手書き",
+    font: "klee",
+    background: { top: "#fbfaf5", bottom: "#eeebe0" },
+    chorusBackground: { top: "#fff3df", bottom: "#f3dfbf" },
+    text: "#2a2a2a",
+    highlight: "#2a2a2a",
+    chorusHighlight: "#c0392b",
+    outline: null,
+    mode: "write",
+    motion: "fade",
+    fontScale: 0.08,
+    chorusScale: 1.08,
+    y: 0.5,
+    // ペン先が歌より先に進む分も含めて、余裕を持たせる
+    leadMs: 450,
+    holdMs: 450,
   },
 } as const satisfies Record<string, Preset>;
 
