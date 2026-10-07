@@ -489,6 +489,11 @@ describe("素材バージョンとライブ", () => {
     expect((await put({ address: 0, delayMs: 0, fadeMs: 0 })).status).toBe(422);
     expect((await put({ address: null, delayMs: -1, fadeMs: 0 })).status).toBe(422);
     expect((await put({ address: null, delayMs: 0, fadeMs: -1 })).status).toBe(422);
+    const putBrightness = (lyricBrightness: unknown) => ctx.json("PUT", `/api/lives/${live.id}/outputs`, { ...outputs, lyricBrightness });
+    expect((await putBrightness(0.5)).status).toBe(200);
+    expect((await ctx.live()).settings.outputs.lyricBrightness).toBe(0.5);
+    expect((await putBrightness(1.1)).status).toBe(422);
+    expect((await putBrightness(undefined)).status).toBe(422);
   });
 
   test("切り替え設定は範囲を検査して保存し、画像のファイル名はクライアントから変えられない", async () => {

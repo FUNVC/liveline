@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { videoPosition } from "./videoRange";
+import { videoFrame, videoPosition } from "./videoRange";
 
 describe("videoPosition", () => {
   it("曲の位置にオフセットを足した位置を返す", () => {
@@ -21,5 +21,20 @@ describe("videoPosition", () => {
   it("動画の尺が分からない間は、終わりを判断しない", () => {
     expect(videoPosition(1000, 0, NaN)).toBe(1000);
     expect(videoPosition(1, -2, NaN)).toBeNull();
+  });
+});
+
+describe("videoFrame", () => {
+  const video = (readyState: number, duration = 100) => ({ readyState, duration });
+
+  it("範囲内でフレームがあれば frame", () => {
+    const v = video(2);
+    expect(videoFrame(v, 10, 0)).toEqual({ kind: "frame", video: v });
+  });
+
+  it("読み込み前と範囲外は outside", () => {
+    expect(videoFrame(video(0), 10, 0)).toEqual({ kind: "outside" });
+    expect(videoFrame(video(2), 1, -2)).toEqual({ kind: "outside" });
+    expect(videoFrame(video(2), 100, 0)).toEqual({ kind: "outside" });
   });
 });

@@ -7,6 +7,7 @@
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       #stage { position: fixed; inset: 0; }
       #stage > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+      #screen { opacity: 0; }
       #cover { background: #000; opacity: 0; }
       #flash { background: #fff; opacity: 0; }
       img#still { opacity: 0; }
@@ -16,6 +17,7 @@
     <div id="stage">
       <video muted playsinline preload="auto"></video>
       <video muted playsinline preload="auto"></video>
+      <canvas id="screen" width="1920" height="1080"></canvas>
       <canvas id="hold"></canvas>
       <div id="cover"></div>
       <img id="still" alt="" />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { videoPosition } from "../playback/videoRange";
+import { videoFrame, videoPosition } from "../playback/videoRange";
 import type { VideoFrame } from "../stage/draw";
 
 // 再生中にこれ以上ずれたらシークし直す。止まっているときは、見ているコマに合わせるので小さくする
@@ -59,9 +59,7 @@ export function useSyncedVideo(url: string | null, audioRef: RefObject<HTMLAudio
   const frame = useCallback((): VideoFrame => {
     const audio = audioRef.current;
     if (!url || failed.current) return { kind: "none" };
-    // 読み込み前は、フレームがないので黒にする
-    if (!audio || video.readyState < 2 || videoPosition(audio.currentTime, offsetSec, video.duration) === null) return { kind: "outside" };
-    return { kind: "frame", video };
+    return audio ? videoFrame(video, audio.currentTime, offsetSec) : { kind: "outside" };
   }, [url, audioRef, offsetSec, video]);
 
   return frame;

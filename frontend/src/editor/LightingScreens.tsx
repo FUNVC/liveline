@@ -3,11 +3,12 @@
 
 import { Stack } from "@mantine/core";
 import type { RefObject } from "react";
+import { useEngine } from "../playback/engine";
 import { stageAt } from "../lighting/stage";
 import type { Tracks } from "../lighting/track";
 import { api } from "../shared/api";
 import { useSongLiveId } from "../shared/songLive";
-import { DEFAULT_LYRIC_BRIGHTNESS, drawLyricScreen, drawMotionScreen } from "../stage/draw";
+import { drawLyricScreen, drawMotionScreen } from "../stage/draw";
 import { ScreenCanvas } from "../stage/ScreenCanvas";
 import type { SongVideos } from "../video/useSongVideos";
 import { useSyncedVideo } from "../video/useSyncedVideo";
@@ -26,6 +27,7 @@ export function LightingScreens({
   audioRef: RefObject<HTMLAudioElement | null>;
 }) {
   const liveId = useSongLiveId();
+  const { lyricBrightness } = useEngine().settings;
   const { item, lyric, motion } = videos;
   const urlOf = (version: { id: string } | undefined) => (version ? api.versionVideoUrl(liveId, songId, version.id) : null);
   const lyricFrame = useSyncedVideo(urlOf(lyric), audioRef, (item?.lyricOffsetMs ?? 0) / 1000);
@@ -35,7 +37,7 @@ export function LightingScreens({
   return (
     <Stack gap={4} w={LIGHTING_SCREENS_W} style={{ flexShrink: 0 }}>
       {(["lyricA", "lyricB"] as const).map((side) => (
-        <ScreenCanvas key={side} draw={(ctx) => drawLyricScreen(ctx, side, lyricFrame(), { stage: stage(), brightness: DEFAULT_LYRIC_BRIGHTNESS })} />
+        <ScreenCanvas key={side} draw={(ctx) => drawLyricScreen(ctx, side, lyricFrame(), { stage: stage(), brightness: lyricBrightness })} />
       ))}
       {/* 照明入りの映像には、ムービングLEDがもう入っているので描かない */}
       <ScreenCanvas draw={(ctx) => drawMotionScreen(ctx, motionFrame(), motion?.lit ? undefined : stage().movingLed)} />

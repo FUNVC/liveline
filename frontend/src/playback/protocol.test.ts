@@ -1,10 +1,10 @@
-import { DEFAULT_LIVE_SETTINGS } from "@liveline/shared";
+import { DEFAULT_LIVE_SETTINGS, DEFAULT_OUTPUT_SETTINGS } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { buildOutputState } from "./protocol";
 import type { SessionState } from "./session";
 import { buildPlan } from "./timeline";
 
-const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1, lightingUrl: "", durationSec: 10 }]);
+const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1, lightingUrl: "li", durationSec: 10 }]);
 const session = (patch: Partial<SessionState>): SessionState => ({
   status: "standby",
   mode: null,
@@ -16,7 +16,7 @@ const session = (patch: Partial<SessionState>): SessionState => ({
   ...patch,
 });
 const build = (s: SessionState) =>
-  buildOutputState(s, plan, DEFAULT_LIVE_SETTINGS, DEFAULT_LIVE_SETTINGS.images, { lyricA: 0, lyricB: 0, motion: 0 }, null);
+  buildOutputState(s, plan, DEFAULT_LIVE_SETTINGS, DEFAULT_LIVE_SETTINGS.images, DEFAULT_OUTPUT_SETTINGS, null);
 
 describe("buildOutputState", () => {
   it("致命的なエラーで止まったときは一時停止と同じ表示にする", () => {
@@ -24,6 +24,6 @@ describe("buildOutputState", () => {
   });
 
   it("音源の URL は出力に渡さない", () => {
-    expect(build(session({})).songs).toEqual([{ startSec: 0, durationSec: 10, lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1 }]);
+    expect(build(session({})).songs).toEqual([{ startSec: 0, durationSec: 10, lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1, lightingUrl: "li" }]);
   });
 });

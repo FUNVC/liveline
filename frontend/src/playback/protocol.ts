@@ -2,7 +2,7 @@
 // 出力ウィンドウは、最新の OutputState だけで表示が決まる。そのため、開き直し・再接続・再試行では
 // 出力ウィンドウが hello を送り、操作画面が最新の OutputState を返せば元の状態に戻る。
 
-import type { LiveImageSlot, LiveSettings, OutputRole } from "@liveline/shared";
+import type { LiveImageSlot, LiveSettings, OutputRole, OutputSettings } from "@liveline/shared";
 import type { Anchor } from "./clock";
 import type { SessionState } from "./session";
 import type { Mode, Plan, Range, Span } from "./timeline";
@@ -17,7 +17,7 @@ export const ROLE_LABELS: Record<OutputRole, string> = { lyricA: "リリックA"
 
 export const mediaKindOf = (role: Role): "lyric" | "motion" => (role === "motion" || role === "previewMotion" ? "motion" : "lyric");
 
-export type OutputSong = Span & { lyricUrl: string; motionUrl: string; lyricOffsetSec: number; motionOffsetSec: number };
+export type OutputSong = Span & { lyricUrl: string; motionUrl: string; lyricOffsetSec: number; motionOffsetSec: number; lightingUrl: string };
 
 export type OutputPhase = "standby" | "playing" | "paused" | "ended";
 
@@ -37,6 +37,7 @@ export type OutputState = {
   // 開始前・終了後の画像の URL
   images: Record<LiveImageSlot, string | null>;
   offsetsMs: Record<OutputRole, number>;
+  lyricBrightness: number;
   // 同期確認用のテスト再生。あれば他の表示より優先する
   syncTest: Anchor | null;
 };
@@ -78,18 +79,19 @@ export function buildOutputState(
   plan: Plan,
   settings: Pick<LiveSettings, "transition" | "endFadeSec">,
   images: OutputState["images"],
-  offsetsMs: OutputState["offsetsMs"],
+  outputs: Pick<OutputSettings, "offsetsMs" | "lyricBrightness">,
   syncTest: Anchor | null,
 ): OutputState {
   return {
     type: "state",
-    songs: plan.songs.map(({ startSec, durationSec, lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec }) => ({
+    songs: plan.songs.map(({ startSec, durationSec, lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec, lightingUrl }) => ({
       startSec,
       durationSec,
       lyricUrl,
       motionUrl,
       lyricOffsetSec,
       motionOffsetSec,
+      lightingUrl,
     })),
     mode: session.mode,
     range: session.range,
@@ -100,7 +102,8 @@ export function buildOutputState(
     transition: settings.transition,
     endFadeSec: settings.endFadeSec,
     images,
-    offsetsMs,
+    offsetsMs: outputs.offsetsMs,
+    lyricBrightness: outputs.lyricBrightness,
     syncTest,
   };
 }

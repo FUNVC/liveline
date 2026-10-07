@@ -285,6 +285,8 @@ export const PRESETS = {
 export type PresetId = keyof typeof PRESETS;
 
 export const ASPECTS = {
+  // ライブ 2 画面ぶん（1920×1080 の画面 2 枚の帯を横に並べたもの）。3840×540
+  "64:9": { label: "64:9（ライブ 2 画面）", w: 64, h: 9 },
   "16:9": { label: "16:9（横）", w: 16, h: 9 },
   // リリック映像を投影するプロジェクター（1920×1200）の比率
   "16:10": { label: "16:10（横）", w: 16, h: 10 },
@@ -293,7 +295,7 @@ export const ASPECTS = {
 } as const;
 
 export type AspectId = keyof typeof ASPECTS;
-export type Resolution = 720 | 1080 | 1200;
+export type Resolution = 540 | 720 | 1080 | 1200;
 
 export type VideoSettings = {
   preset: PresetId;
@@ -305,7 +307,7 @@ export type VideoSettings = {
   fps: 30 | 60;
 };
 
-export const DEFAULT_VIDEO: VideoSettings = { preset: "karaoke", aspect: "16:9", resolution: 1080, fps: 30 };
+export const DEFAULT_VIDEO: VideoSettings = { preset: "karaoke", aspect: "64:9", resolution: 540, fps: 30 };
 
 // 解像度は短辺で決める。H.264 が扱いやすいよう、長辺は偶数にそろえる
 export function videoSize(aspect: AspectId, resolution: Resolution): { width: number; height: number } {

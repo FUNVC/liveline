@@ -8,14 +8,11 @@ import type { StageState } from "../lighting/stage";
 export const SCREEN_WIDTH = 1920;
 export const SCREEN_HEIGHT = 1080;
 
-// リリックビデオの既定の明るさ。パネルFX・スターLEDは常に 100%
-export const DEFAULT_LYRIC_BRIGHTNESS = 0.7;
-
 // 映像の状態。none は指定なし・読み込めない、outside は動画の範囲外（開始オフセットで動画の頭より前・終わり以降）
 export type VideoFrame = { kind: "none" } | { kind: "outside" } | { kind: "frame"; video: HTMLVideoElement };
 
 // 照明を重ねて描くときの指定
-export type LyricLights = { stage: Pick<StageState, "panelFx" | "starLed">; brightness: number };
+export type LyricLights = { stage?: Pick<StageState, "panelFx" | "starLed">; brightness: number };
 
 const rgba = ([r, g, b]: Rgb, alpha = 1) => `rgba(${r}, ${g}, ${b}, ${alpha})`;
 const isOff = ([r, g, b]: Rgb) => r + g + b === 0;
@@ -65,7 +62,7 @@ function drawStars(ctx: CanvasRenderingContext2D, side: LyricScreen, colors: Rgb
   });
 }
 
-// 3840×540 の横長の映像の、左半分（lyricA）か右半分（lyricB）を、帯に置く。lights を渡すと、上下の空きにパネルFX・スターLEDを描く
+// 3840×540 の横長の映像の、左半分（lyricA）か右半分（lyricB）を、帯に置く。lights を渡すと映像をその明るさで描き、lights.stage があれば上下の空きにパネルFX・スターLEDを描く
 export function drawLyricScreen(ctx: CanvasRenderingContext2D, side: LyricScreen, frame: VideoFrame, lights?: LyricLights) {
   fillBlack(ctx);
   if (frame.kind === "none") drawNoVideo(ctx);
@@ -76,7 +73,7 @@ export function drawLyricScreen(ctx: CanvasRenderingContext2D, side: LyricScreen
     ctx.drawImage(video, side === "lyricA" ? 0 : half, 0, half, video.videoHeight, 0, LYRIC_BAND.y, SCREEN_WIDTH, LYRIC_BAND.height);
     ctx.globalAlpha = 1;
   }
-  if (!lights) return;
+  if (!lights?.stage) return;
   drawPanels(ctx, side, lights.stage.panelFx);
   drawStars(ctx, side, lights.stage.starLed);
 }

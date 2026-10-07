@@ -213,13 +213,18 @@ export type OutputSettings = {
   audioDeviceId: string | null;
   // 音声に対する映像の補正。プラスで映像を進める（表示が遅い機器を補う）
   offsetsMs: Record<OutputRole, number>;
+  // リリックビデオの映像の明るさ（0〜1）。パネルFX・スターLEDは常に 100%
+  lyricBrightness: number;
   fixtures: Record<FixtureId, FixtureSettings>;
 };
+
+export const DEFAULT_LYRIC_BRIGHTNESS = 0.7;
 
 export const DEFAULT_OUTPUT_SETTINGS: OutputSettings = {
   displayIds: { lyricA: null, lyricB: null, motion: null },
   audioDeviceId: null,
   offsetsMs: { lyricA: 0, lyricB: 0, motion: 0 },
+  lyricBrightness: DEFAULT_LYRIC_BRIGHTNESS,
   fixtures: Object.fromEntries(FIXTURE_IDS.map((id) => [id, { address: null, delayMs: 0, fadeMs: 0 }])) as Record<FixtureId, FixtureSettings>,
 };
 

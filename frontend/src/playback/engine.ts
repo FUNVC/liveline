@@ -149,7 +149,7 @@ class PlaybackEngine {
         return [slot, live && file ? api.liveImageUrl(live.id, slot, file) : null];
       }),
     ) as OutputState["images"];
-    this.channel.postMessage(buildOutputState(session, plan, liveSettings, images, settings.offsetsMs, this.syncAnchor));
+    this.channel.postMessage(buildOutputState(session, plan, liveSettings, images, settings, this.syncAnchor));
   }
 
   private onMessage(msg: Message) {

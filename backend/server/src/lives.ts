@@ -85,8 +85,13 @@ const idOrNull = (v: unknown, label: string) => {
   return v;
 };
 
+const unitInterval = (v: unknown) => {
+  if (typeof v !== "number" || !(v >= 0 && v <= 1)) throw new HttpError(422, "リリックビデオの明るさは 0〜1 にしてください");
+  return v;
+};
+
 function parseOutputs(value: unknown): OutputSettings {
-  const { displayIds, audioDeviceId, offsetsMs, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
+  const { displayIds, audioDeviceId, offsetsMs, lyricBrightness, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
   return {
     displayIds: pick(OUTPUT_ROLES, (role) => idOrNull(displayIds?.[role], "ディスプレイ")),
     audioDeviceId: idOrNull(audioDeviceId, "音声の出力先"),
@@ -95,6 +100,7 @@ function parseOutputs(value: unknown): OutputSettings {
       if (typeof v !== "number" || !Number.isFinite(v)) throw new HttpError(422, "映像の補正は数値にしてください");
       return v;
     }),
+    lyricBrightness: unitInterval(lyricBrightness),
     fixtures: pick(FIXTURE_IDS, (id) => {
       const { address, delayMs, fadeMs } = fixtures?.[id] ?? {};
       if (address !== null && !(Number.isInteger(address) && address >= 1 && address <= MAX_ADDRESS)) {

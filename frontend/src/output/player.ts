@@ -4,9 +4,14 @@
 
 import { correct, DriftStats, expectedPos } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
-import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
+import { OUTPUT_ROLES, type LightingData, type OutputRole } from "@liveline/shared";
+import { upgradeLighting, type LightingDataV2 } from "../lighting/editing";
+import type { LyricScreen } from "../lighting/rig";
+import { stageAt } from "../lighting/stage";
+import { compileLanes, type Tracks } from "../lighting/track";
+import { drawLyricScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
 import { isFlashing } from "../playback/syncTest";
-import { videoPosition } from "../playback/videoRange";
+import { videoFrame, videoPosition } from "../playback/videoRange";
 import { visualAt } from "../playback/transition";
 
 // 先読みした映像が期待位置のこれ以内なら、シークせずそのまま再生する
@@ -52,6 +57,12 @@ export class OutputPlayer {
   private active: Slot | null = null;
   private state: OutputState | null = null;
   private hold: HTMLCanvasElement;
+  // リリックの出力（lyricA / lyricB）は、<video> を見せず、この canvas に帯・明るさ・照明を合成して見せる
+  private screen: HTMLCanvasElement;
+  private screenCtx: CanvasRenderingContext2D;
+  // 照明の演出データ。URL にバージョンの id が入っていて内容は変わらないので、読み込んだものを使い回す
+  private tracks = new Map<string, Tracks>();
+  private loadingTracks = new Set<string>();
   private cover: HTMLElement;
   private still: HTMLImageElement;
   private flash: HTMLElement;
@@ -72,6 +83,8 @@ export class OutputPlayer {
     const videos = [...root.querySelectorAll("video")] as HTMLVideoElement[];
     this.slots = [new Slot(videos[0]), new Slot(videos[1])];
     this.hold = el(root, "#hold");
+    this.screen = el(root, "#screen");
+    this.screenCtx = this.screen.getContext("2d")!;
     this.cover = el(root, "#cover");
     this.still = el(root, "#still");
     this.flash = el(root, "#flash");
@@ -114,6 +127,11 @@ export class OutputPlayer {
   private posAt(s: OutputState, epochMs: number): number {
     const base = s.phase === "playing" && s.anchor ? expectedPos(s.anchor, epochMs) : s.posSec;
     return base + this.offsetSec(s);
+  }
+
+  // リリックの出力ウィンドウだけ canvas で合成する。操作画面のプレビューは、横長の映像を照明なしでそのまま出す
+  private get composited(): boolean {
+    return this.role === "lyricA" || this.role === "lyricB";
   }
 
   private urlOf(s: OutputState, index: number): string {
@@ -180,9 +198,23 @@ export class OutputPlayer {
     if (this.state) this.onState(this.state);
   }
 
+  // 曲の照明を読み込んでおく。読み込めなければ、その曲の照明は消灯する
+  private loadTracks(s: OutputState) {
+    for (const { lightingUrl: url } of s.songs) {
+      if (!url || this.tracks.has(url) || this.loadingTracks.has(url)) continue;
+      this.loadingTracks.add(url);
+      fetch(url)
+        .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`${res.status}`))))
+        .then((data) => this.tracks.set(url, compileLanes(upgradeLighting(data))))
+        .catch(() => {})
+        .finally(() => this.loadingTracks.delete(url));
+    }
+  }
+
   private onState(s: OutputState) {
     this.state = s;
     this.token++;
+    if (this.composited) this.loadTracks(s);
     if (s.syncTest || (s.phase !== "playing" && s.phase !== "paused") || !s.range) {
       for (const slot of this.slots) slot.video.pause();
       return;
@@ -210,6 +242,13 @@ export class OutputPlayer {
   private captureHold() {
     const video = this.active?.video;
     if (!video || video.videoWidth === 0) return;
+    if (this.composited) {
+      // 画面と同じ帯・明るさで切り出して控える（照明は含めない。次曲の照明が下から見える）
+      this.hold.width = SCREEN_WIDTH;
+      this.hold.height = SCREEN_HEIGHT;
+      drawLyricScreen(this.hold.getContext("2d")!, this.role as LyricScreen, { kind: "frame", video }, { brightness: this.state!.lyricBrightness });
+      return;
+    }
     this.hold.width = video.videoWidth;
     this.hold.height = video.videoHeight;
     this.hold.getContext("2d")!.drawImage(video, 0, 0);
@@ -294,7 +333,8 @@ export class OutputPlayer {
   }
 
   private show(opacity: { video: number; hold: number; cover: number; still: number; flash: number }) {
-    for (const slot of this.slots) slot.video.style.opacity = slot === this.active ? String(opacity.video) : "0";
+    for (const slot of this.slots) slot.video.style.opacity = !this.composited && slot === this.active ? String(opacity.video) : "0";
+    this.screen.style.opacity = this.composited ? String(opacity.video) : "0";
     this.hold.style.opacity = String(opacity.hold);
     this.cover.style.opacity = String(opacity.cover);
     this.still.style.opacity = String(opacity.still);
@@ -339,8 +379,19 @@ export class OutputPlayer {
     this.setStill(null);
     // 範囲外の間は、動画を止めて黒を出す。曲の長さは動画によらないので、次の曲へは音源の尺で切り替わる
     const outside = !!this.active && this.outside(s, now, this.active);
-    this.show({ video: outside ? 0 : 1, hold: this.holdVisible ? v.crossfade : 0, cover: 1 - v.opacity, still: 0, flash: 0 });
+    // 合成する出力は、範囲外でも照明を描くので、canvas は出したままにする
+    if (this.composited) this.drawLyric(s, v.index, now);
+    this.show({ video: outside && !this.composited ? 0 : 1, hold: this.holdVisible ? v.crossfade : 0, cover: 1 - v.opacity, still: 0, flash: 0 });
   };
+
+  private drawLyric(s: OutputState, index: number, now: number) {
+    const video = this.active?.video;
+    const song = s.songs[index];
+    const frame = video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
+    const tracks = this.tracks.get(song.lightingUrl);
+    const stage = tracks && stageAt(tracks, this.posAt(s, now) - song.startSec);
+    drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });
+  }
 
   // 通しの終了後は、音声を止めて映像を黒にし、終了画像を黒からフェードインする。リハーサルは黒のまま待機に戻る
   private renderEnded(s: OutputState, endAt: number, now: number) {

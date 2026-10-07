@@ -102,6 +102,7 @@ export function VideoPanel({
             fullWidth
             value={String(settings.resolution)}
             data={[
+              { value: "540", label: "540p" },
               { value: "720", label: "720p" },
               { value: "1080", label: "1080p" },
               { value: "1200", label: "1200p" },

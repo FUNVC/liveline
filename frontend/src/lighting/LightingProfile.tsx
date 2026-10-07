@@ -52,6 +52,15 @@ export function LightingProfile() {
         </Text>
       )}
       <OutputMonitor />
+      <CommitNumber
+        width={120}
+        label="リリックビデオの明るさ"
+        suffix="%"
+        step={5}
+        decimalScale={0}
+        value={Math.round(settings.lyricBrightness * 100)}
+        onCommit={(v) => playback.setOutputSettings({ ...settings, lyricBrightness: Math.min(100, Math.max(0, v)) / 100 })}
+      />
       {liveHoldsLighting(session.status) && (
         <Text size="xs" c="yellow">
           ライブの再生中・一時停止中は、照明は再生位置の演出を出します。演出テストと 1 台ずつの点灯は、ライブを停止すると出ます。

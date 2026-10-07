@@ -15,7 +15,7 @@ import { createReadStream } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { AssetVersion, AudioInfo, Live, LiveSummary, ProjectCore, ProjectSummary } from "@liveline/shared";
+import { DEFAULT_LYRIC_BRIGHTNESS, type AssetVersion, type AudioInfo, type Live, type LiveSummary, type ProjectCore, type ProjectSummary } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
 
 const execFileAsync = promisify(execFile);
@@ -302,6 +302,8 @@ export function createStorage(workspace: string) {
     if (!live) throw new HttpError(404);
     // fadeMs を足す前に保存したライブには、器具の fadeMs がない
     for (const fixture of Object.values(live.settings.outputs.fixtures)) fixture.fadeMs ??= 0;
+    // 明るさの設定を足す前に保存したライブには、lyricBrightness がない
+    live.settings.outputs.lyricBrightness ??= DEFAULT_LYRIC_BRIGHTNESS;
     // 開始オフセットを足す前に保存したセットリストには、オフセットがない
     for (const item of live.setlist) {
       item.lyricOffsetMs ??= 0;
