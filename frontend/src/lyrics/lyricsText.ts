@@ -108,11 +108,17 @@ export function editPhrase(
   const old = phrase.words.flatMap((w) => w.chars);
   const next = [...input.split(SEPARATOR).join("")];
 
-  // 一度の編集は 1 か所なので、前後の共通部分を除いた真ん中が、消えた文字になる
+  // 一度の編集は 1 か所なので、前後の共通部分を除いた真ん中が、消えた文字になる。
+  // 後ろの共通部分は old 側でも head より手前に食い込ませない。同じ行を貼り付けたときなどに、前後が重なって文字が増えたまま通ってしまう
   let head = 0;
   while (head < next.length && next[head] === old[head]) head++;
   let tail = 0;
-  while (tail < next.length - head && next[next.length - 1 - tail] === old[old.length - 1 - tail]) tail++;
+  while (
+    tail < next.length - head &&
+    tail < old.length - head &&
+    next[next.length - 1 - tail] === old[old.length - 1 - tail]
+  )
+    tail++;
   if (head + tail !== next.length) return null;
   const deleted = { from: head, to: old.length - tail };
 

@@ -121,6 +121,11 @@ describe("editPhrase", () => {
     expect(editPhrase(lyrics, timings, {}, 0, "x|bc|d")).toBeNull();
   });
 
+  it("同じ行の貼り付けのように、前後の共通部分が重なる追加も受け付けない", () => {
+    expect(editPhrase(lyrics, timings, {}, 0, "a|bc|da|bc|d")).toBeNull();
+    expect(editPhrase(lyrics, timings, {}, 0, "a|bc|dd")).toBeNull();
+  });
+
   it("全部消すとフレーズごと消え、後ろのフレーズの taps の番号を詰める", () => {
     const taps = { "0-0": 1, "1-0": 2, "1-end": 3, "2-0": 4 };
     const next = editPhrase(lyrics, timings, taps, 1, "")!;
