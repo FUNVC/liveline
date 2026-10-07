@@ -14,6 +14,9 @@ import { Link } from "react-router";
 import { livePath } from "../routes";
 import { useSongLiveId } from "../shared/songLive";
 import { lighting, liveHoldsLighting, useLighting } from "./engine";
+import { download } from "../editor/ExportPanel";
+import type { Project } from "../shared/api";
+import { movingLedSheet } from "./moving";
 import { LightingPreview } from "./LightingPreview";
 import { MovingControls } from "./MovingControls";
 import { GROUP_SIZE, RIG } from "./rig";
@@ -26,7 +29,17 @@ const STAR_PATTERNS: readonly Pattern[] = ["solid", "flash", "pulse", "sparkle"]
 
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
-export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDraft; audioRef: RefObject<HTMLAudioElement | null>; videos: SongVideos }) {
+export function LightingEditor({
+  draft,
+  project,
+  audioRef,
+  videos,
+}: {
+  draft: LightingDraft;
+  project: Project;
+  audioRef: RefObject<HTMLAudioElement | null>;
+  videos: SongVideos;
+}) {
   const liveId = useSongLiveId();
   const { data, tool, setTool } = draft;
   const { status } = useLighting();
@@ -50,6 +63,17 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
       : draft.loadVersion(draft.selectedVersion);
 
   const bpm = data ? averageBpm(data.beats) : null;
+  const { motion, item } = videos;
+  const exportSheet = () => {
+    if (!data || !motion || !project.audio) return;
+    const sheet = movingLedSheet(data, {
+      fps: motion.fps,
+      frameCount: Math.ceil((motion.durationMs / 1000) * motion.fps),
+      offsetSec: (item?.motionOffsetMs ?? 0) / 1000,
+      songDurationSec: project.audio.durationMs / 1000,
+    });
+    download(`${project.name}-moving-led.json`, JSON.stringify(sheet));
+  };
   const productionLighting = videos.item ? resolveVersion(draft.versions, "lighting", videos.item.lightingVersionId) : undefined;
 
   return (
@@ -175,6 +199,18 @@ export function LightingEditor({ draft, audioRef, videos }: { draft: LightingDra
             </>
           )}
         </Group>
+        {data && (
+          <Group gap="xs">
+            <Button size="xs" variant="default" disabled={!motion || !project.audio} onClick={exportSheet}>
+              ムービングLEDを Blender 用に書き出す
+            </Button>
+            {!motion && (
+              <Text size="xs" c="dimmed">
+                モデルビデオのバージョンを選ぶと書き出せます（fps・尺・開始オフセットを合わせるため）。
+              </Text>
+            )}
+          </Group>
+        )}
         {!data ? (
           <Text size="sm" c="dimmed">
             先に、一般タブで拍を検出してください。拍が並んだら、演出を選んで、上のタイムラインの照明の行をなぞります。

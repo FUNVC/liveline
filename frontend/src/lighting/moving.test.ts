@@ -1,6 +1,6 @@
 import type { MovingEffect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
-import { beamDirection, createMovingPath, movingAt, MOVING_MAX_SPEED } from "./moving";
+import { beamDirection, createMovingPath, movingAt, movingLedSheet, MOVING_MAX_SPEED } from "./moving";
 import type { Track } from "./track";
 
 const base: MovingEffect = {
@@ -117,5 +117,30 @@ describe("createMovingPath", () => {
     const path = createMovingPath({ at: (sec) => (sec < 1 ? { effect: { ...base, pan: 40 }, bars: 0 } : null) }, 4);
     const off = path.at(2)[0];
     expect([off.pan, off.intensity]).toEqual([40, 0]);
+  });
+});
+
+describe("movingLedSheet", () => {
+  // 0.5 秒間隔の 8 拍（0〜3.5 秒）を、全部 fixed で塗る
+  const beats = Array.from({ length: 8 }, (_, i) => i * 0.5);
+  const lane = beats.map(() => ({ ...base, pan: 20, tilt: 40 }));
+  const data = { beats, beatsPerBar: 4, lanes: { parLight: [], panelFx: [], starLed: [], movingLed: lane } };
+  const sheet = (offsetSec: number, songDurationSec: number) => movingLedSheet(data, { fps: 2, frameCount: 8, offsetSec, songDurationSec });
+  const intensities = (offsetSec: number, songDurationSec: number) => sheet(offsetSec, songDurationSec).fixtures[0].frames.map((f) => f[5]);
+
+  it("フレームごとに、向き・色・明るさを台ごとに並べる", () => {
+    const { fixtures, frameCount } = sheet(0, 4);
+    expect(fixtures).toHaveLength(4);
+    expect(fixtures[0].frames).toHaveLength(frameCount);
+    expect(fixtures[0].frames[1]).toEqual([20, 40, 255, 100, 0, 1]);
+  });
+
+  it("開始オフセットのぶん、曲の位置がずれる。曲の頭より前は消灯", () => {
+    // オフセット 1 秒なら、動画の 2 フレーム目（1 秒）が曲の頭
+    expect(intensities(1, 4)).toEqual([0, 0, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it("曲の尺以降は消灯", () => {
+    expect(intensities(0, 2)).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
   });
 });

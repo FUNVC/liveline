@@ -341,7 +341,7 @@ export function Editor({
           <VersionTab kind="motion" project={project} videos={videos} audioRef={audioRef} />
         </Tabs.Panel>
         <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <LightingEditor draft={lightingDraft} audioRef={audioRef} videos={videos} />
+          <LightingEditor draft={lightingDraft} project={project} audioRef={audioRef} videos={videos} />
         </Tabs.Panel>
       </Tabs>
     </div>

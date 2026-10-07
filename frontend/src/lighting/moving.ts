@@ -1,8 +1,9 @@
 // ムービングLED 1 台の向きと色を、演出と時刻から決める純関数。
 
-import { type MovingEffect, type Rgb } from "@liveline/shared";
+import type { LightingData, MovingEffect, Rgb } from "@liveline/shared";
 import { renderEffect, slotOf } from "./effects";
-import type { Track, TrackHit } from "./track";
+import { RIG } from "./rig";
+import { compileLanes, type Track, type TrackHit } from "./track";
 
 export type MovingState = {
   pan: number;
@@ -119,4 +120,37 @@ export function createMovingPath(track: Track<MovingEffect>, n: number): MovingP
       });
     },
   };
+}
+
+export type MovingLedSheet = {
+  format: "liveline-moving-led";
+  version: 1;
+  fps: number;
+  frameCount: number;
+  beamAngle: number;
+  fixtures: { id: string; position: [number, number, number]; frames: [pan: number, tilt: number, r: number, g: number, b: number, intensity: number][] }[];
+};
+
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
+
+/**
+ * Blender 向けの指示。モデルビデオの k フレーム目の曲の位置は k / fps − offsetSec。
+ * 曲の頭より前と、曲の尺以降は消灯にする。向きはプレビューと同じ、速度制限を通したもの
+ */
+export function movingLedSheet(
+  data: Pick<LightingData, "beats" | "beatsPerBar" | "lanes">,
+  { fps, frameCount, offsetSec, songDurationSec }: { fps: number; frameCount: number; offsetSec: number; songDurationSec: number },
+): MovingLedSheet {
+  const { movingPath } = compileLanes(data);
+  const fixtures = RIG.movingLed.fixtures.map(({ id, position }) => ({ id, position, frames: [] as MovingLedSheet["fixtures"][number]["frames"] }));
+  for (let k = 0; k < frameCount; k++) {
+    const sec = k / fps - offsetSec;
+    const lit = sec >= 0 && sec < songDurationSec;
+    const states = movingPath.at(sec);
+    fixtures.forEach(({ frames }, i) => {
+      const { pan, tilt, color, intensity } = lit ? states[i] : { ...states[i], color: [0, 0, 0], intensity: 0 };
+      frames.push([round(pan, 3), round(tilt, 3), color[0], color[1], color[2], round(intensity, 4)]);
+    });
+  }
+  return { format: "liveline-moving-led", version: 1, fps, frameCount, beamAngle: RIG.movingLed.beamAngle, fixtures };
 }
