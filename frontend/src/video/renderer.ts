@@ -22,10 +22,22 @@ import "@fontsource/klee-one/600.css";
 import { FONTS, PRESETS, videoSize, type Gradient, type Preset, type VideoSettings } from "../shared/presets";
 import { drawBackdrop } from "./backdrop";
 import { easeOut, enterPose, exitPose, hash01, hitStrength, inkAlpha, latest, sparks, WRITE_LEAD_MS } from "./motion";
-import { breakLines, chorusIntensity, phraseLife, wipeX, type Line, type Scene, type ScenePhrase } from "./scene";
+import {
+  breakLines,
+  chorusIntensity,
+  phraseLife,
+  scatterLayout,
+  verticalForm,
+  wipeX,
+  type Box,
+  type Line,
+  type Scene,
+  type ScenePhrase,
+} from "./scene";
 
-// 画面の幅に対する、歌詞の最大幅
+// 画面の幅・高さに対する、歌詞を置ける範囲
 const MAX_WIDTH_RATIO = 0.86;
+const MAX_HEIGHT_RATIO = 0.8;
 // 登場・退場で動く距離（画面の高さに対する割合）
 const SLIDE_RATIO = 0.04;
 const CHORUS_RAMP_MS = 400;
@@ -60,18 +72,23 @@ function mixColor(a: string, b: string, t: number): Color {
 const rainbowAt = (i: number, tMs: number): ColorSource => ({ h: (i * 24 + tMs * 0.06) % 360, s: 90, l: 65 });
 
 // 1 文字分の表示物。wipe・write は 2 枚の Text を重ねるので、動きは texts の全部に同じだけ付ける。
-// x・y は動く前の本来の位置
-type Glyph = { x: number; y: number; texts: Text[]; accent: Text | null };
+// x・y・rotation・size は動く前の本来の置き方（size は散らばり配置での単語の倍率）
+type Glyph = { x: number; y: number; rotation: number; size: number; texts: Text[]; accent: Text | null };
+
+// 文字が並ぶひと続き。横書きの行・縦書きの列・散らばり配置の単語のどれか。x・y はその中心で、
+// 文字は vertical なら上から下、そうでなければ左から右へ advances の幅で並ぶ
+type Run = { line: Line; advances: number[]; x: number; y: number; vertical: boolean; size: number };
+
+const sum = (values: number[], from: number, to: number) => values.slice(from, to).reduce((a, b) => a + b, 0);
 
 // 1 フレーズ分の表示物。文字は 1 文字ずつ別の Text にして、歌った分だけ色を変える・文字ごとに動かす、を可能にする
 class PhraseView {
   readonly container = new Container();
-  // 塗り分け（wipe）・ペン先（write）のマスクを、行ごとに持つ
-  private readonly masks: { line: Line; y: number; mask: Graphics }[] = [];
+  // 塗り分け（wipe）・ペン先（write）のマスクを、ひと続きごとに持つ
+  private readonly masks: { run: Run; mask: Graphics }[] = [];
   private readonly glyphs: Glyph[] = [];
   // 粒とペン先を描く
   private readonly fx: Graphics | null;
-  private readonly widths: number[];
   private readonly lineHeight: number;
   private readonly accent: string;
   readonly scale: number;
@@ -80,7 +97,7 @@ class PhraseView {
     private readonly phrase: ScenePhrase,
     private readonly preset: Preset,
     private readonly fontSize: number,
-    maxWidth: number,
+    area: Box,
     family: string,
     weight: string,
     private readonly seed: number,
@@ -95,12 +112,15 @@ class PhraseView {
         stroke: stroke ? { ...stroke, join: "round" } : undefined,
       });
     const base = style(preset.text);
-    this.widths = phrase.chars.map((ch) => {
+    const widths = phrase.chars.map((ch) => {
       const w = CanvasTextMetrics.measureText(ch, base).width;
       return w > 0 ? w : fontSize * 0.3;
     });
+    // 縦書きの送り幅。横に寝かせる文字は、横書きの幅がそのまま縦の長さになる
+    const forms = phrase.chars.map(verticalForm);
+    const heights = forms.map((f, i) => (f.rotate ? widths[i] : fontSize * 1.05));
     this.lineHeight = fontSize * 1.35;
-    const lines = breakLines(this.widths, phrase.wordEnds, maxWidth / this.scale);
+    const runs = this.layout(widths, heights, { w: area.w / this.scale, h: area.h / this.scale });
     this.accent = phrase.chorus ? preset.chorusHighlight : preset.highlight;
     // 虹色は tint で付けるので、元の色は白にしておく
     const accentFill = preset.rainbow ? "#ffffff" : this.accent;
@@ -110,14 +130,22 @@ class PhraseView {
       return t;
     };
 
-    lines.forEach((line, li) => {
-      const y = (li - (lines.length - 1) / 2) * this.lineHeight;
+    for (const run of runs) {
       const layer = new Container();
       const masked = new Container();
-      let x = -line.width / 2;
-      for (let i = line.from; i < line.to; i++) {
-        const g: Glyph = { x: x + this.widths[i] / 2, y, texts: [], accent: null };
-        x += this.widths[i];
+      let pos = -run.line.width / 2;
+      for (let i = run.line.from; i < run.line.to; i++) {
+        const along = (pos + run.advances[i] / 2) * run.size;
+        pos += run.advances[i];
+        const form = run.vertical ? forms[i] : { rotate: false, dx: 0, dy: 0 };
+        const g: Glyph = {
+          x: run.vertical ? run.x + form.dx * fontSize * run.size : run.x + along,
+          y: run.vertical ? run.y + along + form.dy * fontSize * run.size : run.y,
+          rotation: form.rotate ? Math.PI / 2 : 0,
+          size: run.size,
+          texts: [],
+          accent: null,
+        };
         const ch = phrase.chars[i];
         if (preset.mode === "wipe") {
           const t = layer.addChild(text(ch, base));
@@ -147,12 +175,55 @@ class PhraseView {
         // write は輪郭を下、インクを上に重ねる
         if (preset.mode === "write") this.container.addChild(masked, mask, layer);
         else this.container.addChild(layer, masked, mask);
-        this.masks.push({ line, y, mask });
+        this.masks.push({ run, mask });
       } else {
         this.container.addChild(layer);
       }
-    });
+    }
     this.fx = preset.sparks || preset.mode === "write" ? this.container.addChild(new Graphics()) : null;
+  }
+
+  // 並べ方ごとに、文字のひと続きを作る。area はフレーズを置ける範囲
+  private layout(widths: number[], heights: number[], area: Box): Run[] {
+    const { phrase, preset, lineHeight } = this;
+    if (preset.layout === "vertical") {
+      // 右の列から読むので、最初の列を右端に置く
+      const cols = breakLines(heights, phrase.wordEnds, area.h);
+      return cols.map((line, ci) => ({
+        line,
+        advances: heights,
+        x: ((cols.length - 1) / 2 - ci) * lineHeight,
+        y: 0,
+        vertical: true,
+        size: 1,
+      }));
+    }
+    if (preset.layout === "scatter") {
+      const words = phrase.wordEnds.map((to, k) => ({ from: k === 0 ? 0 : phrase.wordEnds[k - 1], to }));
+      const spots = scatterLayout(
+        words.map(({ from, to }) => ({
+          horizontal: { w: sum(widths, from, to), h: lineHeight },
+          vertical: { w: lineHeight, h: sum(heights, from, to) },
+          chars: phrase.chars.slice(from, to).filter((ch) => ch.trim() !== "").length,
+        })),
+        area,
+        this.seed,
+      );
+      return words.map(({ from, to }, k) => {
+        const { x, y, scale, vertical } = spots[k];
+        const advances = vertical ? heights : widths;
+        return { line: { from, to, width: sum(advances, from, to) }, advances, x, y, vertical, size: scale };
+      });
+    }
+    const lines = breakLines(widths, phrase.wordEnds, area.w);
+    return lines.map((line, li) => ({
+      line,
+      advances: widths,
+      x: 0,
+      y: (li - (lines.length - 1) / 2) * lineHeight,
+      vertical: false,
+      size: 1,
+    }));
   }
 
   // exit は退場の進み具合（0〜1）
@@ -161,35 +232,42 @@ class PhraseView {
     this.fx?.clear();
     // write はペン先を歌より先に進める
     const lead = preset.mode === "write" ? WRITE_LEAD_MS : 0;
-    for (const { line, y, mask } of this.masks) {
-      const left = -line.width / 2;
-      const d = wipeX(line, this.widths, phrase.times, tMs + lead);
-      mask.clear().rect(left, y - this.lineHeight / 2, d, this.lineHeight).fill(0xffffff);
-      if (preset.mode === "write" && d > 0 && d < line.width) {
-        const r = fontSize * 0.06;
-        this.fx!.circle(left + d, y, r * 2.5).fill({ color: this.accent, alpha: 0.2 });
-        this.fx!.circle(left + d, y, r).fill({ color: this.accent, alpha: 0.9 });
+    for (const { run, mask } of this.masks) {
+      const length = run.line.width * run.size;
+      const thick = this.lineHeight * run.size;
+      const d = wipeX(run.line, run.advances, phrase.times, tMs + lead) * run.size;
+      // ひと続きの先頭からの距離 a の位置
+      const at = (a: number) => (run.vertical ? { x: run.x, y: run.y - length / 2 + a } : { x: run.x - length / 2 + a, y: run.y });
+      const head = at(0);
+      if (run.vertical) mask.clear().rect(head.x - thick / 2, head.y, thick, d).fill(0xffffff);
+      else mask.clear().rect(head.x, head.y - thick / 2, d, thick).fill(0xffffff);
+      if (preset.mode === "write" && d > 0 && d < length) {
+        const pen = at(d);
+        const r = fontSize * 0.06 * run.size;
+        this.fx!.circle(pen.x, pen.y, r * 2.5).fill({ color: this.accent, alpha: 0.2 });
+        this.fx!.circle(pen.x, pen.y, r).fill({ color: this.accent, alpha: 0.9 });
       }
     }
     this.glyphs.forEach((g, i) => {
       const seed = this.seed + i;
+      const unit = fontSize * g.size;
       const [start] = phrase.times[i];
-      const pose = enterPose(preset.mode, tMs, start, seed, fontSize);
-      const out = exitPose(preset.motion, exit, seed, fontSize);
+      const pose = enterPose(preset.mode, tMs, start, seed, unit);
+      const out = exitPose(preset.motion, exit, seed, unit);
       const x = g.x + pose.x + out.x;
       let y = g.y + pose.y + out.y;
-      if (preset.wave) y += Math.sin(tMs * 0.005 - i * 0.6) * fontSize * preset.wave;
+      if (preset.wave) y += Math.sin(tMs * 0.005 - i * 0.6) * unit * preset.wave;
       for (const t of g.texts) {
         t.position.set(x, y);
-        t.rotation = pose.rotation + out.rotation;
-        t.scale.set(pose.scale);
+        t.rotation = g.rotation + pose.rotation + out.rotation;
+        t.scale.set(g.size * pose.scale);
         t.alpha = pose.alpha;
       }
       if (preset.mode === "write") g.accent!.alpha = inkAlpha(tMs, start);
       const color = preset.rainbow ? rainbowAt(i, tMs) : this.accent;
       if (preset.rainbow && g.accent) g.accent.tint = color;
       if (preset.sparks) {
-        for (const s of sparks(tMs, start, seed, preset.sparks, fontSize)) {
+        for (const s of sparks(tMs, start, seed, preset.sparks, unit)) {
           this.fx!.circle(g.x + s.x, g.y + s.y, s.r).fill({ color, alpha: s.alpha });
         }
       }
@@ -300,7 +378,8 @@ export class LyricRenderer {
       visible.add(i);
       let view = this.views.get(i);
       if (!view) {
-        view = new PhraseView(phrase, preset, unit, width * MAX_WIDTH_RATIO, this.font.family, this.font.weight, i * SEED_STRIDE);
+        const area = { w: width * MAX_WIDTH_RATIO, h: height * MAX_HEIGHT_RATIO };
+        view = new PhraseView(phrase, preset, unit, area, this.font.family, this.font.weight, i * SEED_STRIDE);
         this.views.set(i, view);
         this.phraseLayer.addChild(view.container);
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { videoSize } from "../shared/presets";
-import { breakLines, buildScene, chorusIntensity, phraseLife, wipeX } from "./scene";
+import { breakLines, buildScene, chorusIntensity, phraseLife, scatterLayout, verticalForm, wipeX } from "./scene";
 import type { Lyrics, Timing } from "../shared/model";
 
 describe("buildScene", () => {
@@ -95,5 +95,55 @@ describe("videoSize", () => {
     expect(videoSize("16:9", 1080)).toEqual({ width: 1920, height: 1080 });
     expect(videoSize("9:16", 720)).toEqual({ width: 720, height: 1280 });
     expect(videoSize("1:1", 720)).toEqual({ width: 720, height: 720 });
+  });
+});
+
+describe("verticalForm", () => {
+  it("長音と英字は横に寝かせ、句読点と小書きの仮名は右上に寄せる", () => {
+    expect(verticalForm("ー").rotate).toBe(true);
+    expect(verticalForm("A").rotate).toBe(true);
+    expect(verticalForm("あ")).toEqual({ rotate: false, dx: 0, dy: 0 });
+    expect(verticalForm("。")).toMatchObject({ rotate: false, dx: 0.32, dy: -0.32 });
+    expect(verticalForm("っ").dx).toBeGreaterThan(0);
+  });
+});
+
+describe("scatterLayout", () => {
+  const word = (chars: number) => ({ horizontal: { w: 100 * chars, h: 100 }, vertical: { w: 100, h: 100 * chars }, chars });
+  const area = { w: 1600, h: 900 };
+  const rects = (spots: ReturnType<typeof scatterLayout>, words: ReturnType<typeof word>[]) =>
+    spots.map((s, k) => {
+      const box = s.vertical ? words[k].vertical : words[k].horizontal;
+      return { x: s.x, y: s.y, w: box.w * s.scale, h: box.h * s.scale };
+    });
+
+  it("どの単語も範囲からはみ出さず、余裕があれば重ならない", () => {
+    const words = [word(3), word(2), word(4), word(1)];
+    for (let seed = 0; seed < 50; seed++) {
+      const placed = rects(scatterLayout(words, area, seed), words);
+      for (const r of placed) {
+        expect(Math.abs(r.x) + r.w / 2).toBeLessThanOrEqual(area.w / 2 + 1e-6);
+        expect(Math.abs(r.y) + r.h / 2).toBeLessThanOrEqual(area.h / 2 + 1e-6);
+      }
+      placed.forEach((a, i) =>
+        placed.slice(i + 1).forEach((b) => {
+          const apart = Math.abs(a.x - b.x) * 2 >= a.w + b.w || Math.abs(a.y - b.y) * 2 >= a.h + b.h;
+          expect(apart).toBe(true);
+        }),
+      );
+    }
+  });
+
+  it("範囲より長い単語は、範囲に収まるまで縮める", () => {
+    const [spot] = scatterLayout([word(30)], area, 1);
+    expect(100 * 30 * spot.scale).toBeLessThanOrEqual(area.w);
+  });
+
+  it("1 文字の単語は縦にしない。空白だけの単語は置かない", () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const [one, blank] = scatterLayout([word(1), word(0)], area, seed);
+      expect(one.vertical).toBe(false);
+      expect(blank).toEqual({ x: 0, y: 0, scale: 1, vertical: false });
+    }
   });
 });

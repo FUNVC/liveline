@@ -31,6 +31,9 @@ export type Preset = {
   mode: "wipe" | "pop" | "static" | "fly" | "slam" | "flicker" | "drop" | "write";
   // 登場・退場の動き。scatter は退場のときに文字がばらばらに飛び散る、fall は文字が順に下へ落ちていく
   motion: "slide" | "fade" | "zoom" | "scatter" | "fall";
+  // 文字の並べ方。指定なしは横書き。vertical は右から左へ進む縦書き、
+  // scatter は単語ごとに大きさと向き（横・縦）を変えて画面に散らす
+  layout?: "vertical" | "scatter";
   // 文字の後ろで動く背景
   backdrop?: Backdrop;
   // 文字を光らせる（ネオン風）
@@ -203,6 +206,25 @@ export const PRESETS = {
     backdrop: "warp",
     impact: true,
   },
+  tategaki: {
+    name: "縦書き",
+    font: "shippori",
+    background: { top: "#f4ecd8", bottom: "#e4d5b4" },
+    chorusBackground: { top: "#f6e0dc", bottom: "#e6bdb4" },
+    // 歌う前は薄墨、歌うと濃い墨、サビは朱色
+    text: "#a89a82",
+    highlight: "#1d150e",
+    chorusHighlight: "#b3122e",
+    outline: null,
+    mode: "wipe",
+    motion: "fade",
+    layout: "vertical",
+    fontScale: 0.075,
+    chorusScale: 1.08,
+    y: 0.5,
+    leadMs: 400,
+    holdMs: 400,
+  },
   drop: {
     name: "ドロップ",
     font: "zen-maru",
@@ -238,6 +260,25 @@ export const PRESETS = {
     // ペン先が歌より先に進む分も含めて、余裕を持たせる
     leadMs: 450,
     holdMs: 450,
+  },
+  scatter: {
+    name: "散らばり",
+    font: "noto-sans",
+    background: { top: "#101820", bottom: "#05080c" },
+    chorusBackground: { top: "#2a0f3a", bottom: "#0a0510" },
+    text: "#ffffff",
+    highlight: "#ffffff",
+    chorusHighlight: "#ffe14d",
+    outline: null,
+    mode: "slam",
+    motion: "zoom",
+    layout: "scatter",
+    // 単語ごとに 0.75〜1.65 倍するので、基準は小さめにする
+    fontScale: 0.07,
+    chorusScale: 1.05,
+    y: 0.5,
+    leadMs: 200,
+    holdMs: 350,
   },
 } as const satisfies Record<string, Preset>;
 
