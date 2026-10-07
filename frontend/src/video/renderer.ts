@@ -3,6 +3,7 @@
 import {
   Application,
   CanvasTextMetrics,
+  Color,
   Container,
   FillGradient,
   Graphics,
@@ -17,6 +18,7 @@ import "@fontsource/shippori-mincho/700.css";
 import "@fontsource/zen-maru-gothic/700.css";
 import "@fontsource/klee-one/600.css";
 import { FONTS, PRESETS, videoSize, type Gradient, type Preset, type VideoSettings } from "../shared/presets";
+import { drawBackdrop } from "./backdrop";
 import { easeOut, enterPose, exitPose, inkAlpha, sparks, WRITE_LEAD_MS } from "./motion";
 import { breakLines, chorusIntensity, phraseLife, wipeX, type Line, type Scene, type ScenePhrase } from "./scene";
 
@@ -39,6 +41,12 @@ function gradient(g: Gradient, w: number, h: number): Graphics {
     ],
   });
   return new Graphics().rect(0, 0, w, h).fill(fill);
+}
+
+function mixColor(a: string, b: string, t: number): Color {
+  const [ar, ag, ab] = new Color(a).toArray();
+  const [br, bg, bb] = new Color(b).toArray();
+  return new Color([ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t]);
 }
 
 const rainbowAt = (i: number, tMs: number): ColorSource => ({ h: (i * 24 + tMs * 0.06) % 360, s: 90, l: 65 });
@@ -185,6 +193,7 @@ export class LyricRenderer {
   private readonly views = new Map<number, PhraseView>();
   private readonly phraseLayer = new Container();
   private readonly chorusBackground: Graphics;
+  private readonly backdrop: Graphics | null;
 
   private constructor(
     readonly app: Application,
@@ -197,7 +206,9 @@ export class LyricRenderer {
     app.stage.addChild(gradient(preset.background, width, height));
     this.chorusBackground = gradient(preset.chorusBackground, width, height);
     this.chorusBackground.alpha = 0;
-    app.stage.addChild(this.chorusBackground, this.phraseLayer);
+    app.stage.addChild(this.chorusBackground);
+    this.backdrop = preset.backdrop ? app.stage.addChild(new Graphics()) : null;
+    app.stage.addChild(this.phraseLayer);
   }
 
   get canvas(): HTMLCanvasElement {
@@ -218,7 +229,11 @@ export class LyricRenderer {
 
   render(tMs: number): void {
     const { preset, scene, width, height } = this;
-    this.chorusBackground.alpha = chorusIntensity(tMs, scene.chorus, CHORUS_RAMP_MS);
+    const chorus = chorusIntensity(tMs, scene.chorus, CHORUS_RAMP_MS);
+    this.chorusBackground.alpha = chorus;
+    if (this.backdrop) {
+      drawBackdrop(this.backdrop, preset.backdrop!, tMs, width, height, chorus, mixColor(preset.highlight, preset.chorusHighlight, chorus));
+    }
     const fontSize = Math.min(width, height) * preset.fontScale;
     const visible = new Set<number>();
     scene.phrases.forEach((phrase, i) => {

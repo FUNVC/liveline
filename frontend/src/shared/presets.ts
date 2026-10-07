@@ -11,6 +11,9 @@ export const FONTS: Record<FontId, { label: string; family: string; weight: stri
 
 export type Gradient = { top: string; bottom: string };
 
+// grid: 奥へ流れる床の格子と地平線の太陽 / rays: 回る放射光 / bokeh: 浮かび上がる光の玉 / warp: 中心から飛び出す星
+export type Backdrop = "grid" | "rays" | "bokeh" | "warp";
+
 export type Preset = {
   name: string;
   font: FontId;
@@ -28,6 +31,8 @@ export type Preset = {
   mode: "wipe" | "pop" | "static" | "fly" | "slam" | "flicker" | "drop" | "write";
   // 登場・退場の動き。scatter は退場のときに文字がばらばらに飛び散る、fall は文字が順に下へ落ちていく
   motion: "slide" | "fade" | "zoom" | "scatter" | "fall";
+  // 文字の後ろで動く背景
+  backdrop?: Backdrop;
   // 歌った文字の色を、文字ごと・時間ごとに虹色に変える
   rainbow?: boolean;
   // 文字が波打つ振れ幅（文字の大きさに対する割合）
@@ -112,6 +117,7 @@ export const PRESETS = {
     // 最初の文字が飛んでくる時間より長くする
     leadMs: 450,
     holdMs: 450,
+    backdrop: "rays",
   },
   sparkle: {
     name: "スパークル",
@@ -129,6 +135,7 @@ export const PRESETS = {
     y: 0.5,
     leadMs: 250,
     holdMs: 400,
+    backdrop: "bokeh",
     rainbow: true,
     wave: 0.08,
     sparks: 8,
