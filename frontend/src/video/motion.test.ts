@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOUNCE_MS, DROP_MS, enterPose, exitPose, FLICKER_MS, FLY_MS, SLAM_MS, sparks, SPARK_MS } from "./motion";
+import { BOUNCE_MS, DROP_MS, enterPose, exitPose, FLICKER_MS, FLY_MS, hitStrength, latest, SLAM_MS, sparks, SPARK_MS } from "./motion";
 
 describe("enterPose", () => {
   it("fly は動き始めるまで見えず、歌い始めに元の位置へ着地する", () => {
@@ -44,6 +44,21 @@ describe("sparks", () => {
     expect(sparks(999, 1000, 1, 5, 50)).toEqual([]);
     expect(sparks(1000, 1000, 1, 5, 50)).toHaveLength(5);
     expect(sparks(1000 + SPARK_MS, 1000, 1, 5, 50)).toEqual([]);
+  });
+});
+
+describe("latest / hitStrength", () => {
+  const times = [100, 200, 300];
+  it("tMs 以下で一番遅い時刻を返す。境界の時刻は含む", () => {
+    expect(latest(times, 50)).toBeNull();
+    expect(latest(times, 200)).toBe(200);
+    expect(latest(times, 299)).toBe(200);
+    expect(latest(times, 1000)).toBe(300);
+  });
+  it("直近の時刻で 1、そこから減っていき、一度も来ていなければ 0", () => {
+    expect(hitStrength(times, 50, 100)).toBe(0);
+    expect(hitStrength(times, 200, 100)).toBe(1);
+    expect(hitStrength(times, 250, 100)).toBeCloseTo(Math.exp(-0.5));
   });
 });
 

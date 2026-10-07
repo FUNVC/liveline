@@ -33,12 +33,18 @@ export type Preset = {
   motion: "slide" | "fade" | "zoom" | "scatter" | "fall";
   // 文字の後ろで動く背景
   backdrop?: Backdrop;
+  // 文字を光らせる（ネオン風）
+  bloom?: boolean;
+  // 歌うたびに色ずれと位置の飛びが起きる。走査線も重ねる
+  glitch?: boolean;
   // 歌った文字の色を、文字ごと・時間ごとに虹色に変える
   rainbow?: boolean;
   // 文字が波打つ振れ幅（文字の大きさに対する割合）
   wave?: number;
   // 歌った文字から飛び散る粒の数
   sparks?: number;
+  // 歌うたびに画面が揺れ、フレーズの頭で衝撃波、サビの頭で白く光る
+  impact?: boolean;
   // 文字の大きさ（短辺に対する割合）と、サビのときの倍率
   fontScale: number;
   chorusScale: number;
@@ -100,6 +106,44 @@ export const PRESETS = {
     leadMs: 400,
     holdMs: 400,
   },
+  neon: {
+    name: "ネオン",
+    font: "noto-sans",
+    background: { top: "#0b0221", bottom: "#000000" },
+    chorusBackground: { top: "#2b0a3d", bottom: "#05000f" },
+    text: "#ffffff",
+    highlight: "#39f3ff",
+    chorusHighlight: "#ff3df2",
+    outline: null,
+    mode: "flicker",
+    motion: "fade",
+    fontScale: 0.08,
+    chorusScale: 1.1,
+    // 地平線より上に置き、太陽と格子に重ならないようにする
+    y: 0.38,
+    leadMs: 400,
+    holdMs: 350,
+    backdrop: "grid",
+    bloom: true,
+  },
+  glitch: {
+    name: "グリッチ",
+    font: "noto-sans",
+    background: { top: "#0a0a0a", bottom: "#000000" },
+    chorusBackground: { top: "#1f0012", bottom: "#000000" },
+    text: "#d8d8d8",
+    highlight: "#00ff9c",
+    chorusHighlight: "#ff2a6d",
+    outline: null,
+    mode: "wipe",
+    motion: "fade",
+    fontScale: 0.08,
+    chorusScale: 1.12,
+    y: 0.5,
+    leadMs: 250,
+    holdMs: 250,
+    glitch: true,
+  },
   kinetic: {
     name: "キネティック",
     font: "noto-sans",
@@ -139,6 +183,25 @@ export const PRESETS = {
     rainbow: true,
     wave: 0.08,
     sparks: 8,
+  },
+  impact: {
+    name: "インパクト",
+    font: "noto-sans",
+    background: { top: "#05060a", bottom: "#000000" },
+    chorusBackground: { top: "#260d00", bottom: "#000000" },
+    text: "#ffffff",
+    highlight: "#ffffff",
+    chorusHighlight: "#ffb000",
+    outline: "#000000",
+    mode: "slam",
+    motion: "zoom",
+    fontScale: 0.095,
+    chorusScale: 1.15,
+    y: 0.5,
+    leadMs: 200,
+    holdMs: 250,
+    backdrop: "warp",
+    impact: true,
   },
   drop: {
     name: "ドロップ",

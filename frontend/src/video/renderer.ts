@@ -7,19 +7,21 @@ import {
   Container,
   FillGradient,
   Graphics,
+  Rectangle,
   Text,
   TextStyle,
   type ColorSource,
   type FillInput,
   type TextStyleFontWeight,
 } from "pixi.js";
+import { AdvancedBloomFilter, RGBSplitFilter, ShockwaveFilter } from "pixi-filters";
 import "@fontsource/noto-sans-jp/700.css";
 import "@fontsource/shippori-mincho/700.css";
 import "@fontsource/zen-maru-gothic/700.css";
 import "@fontsource/klee-one/600.css";
 import { FONTS, PRESETS, videoSize, type Gradient, type Preset, type VideoSettings } from "../shared/presets";
 import { drawBackdrop } from "./backdrop";
-import { easeOut, enterPose, exitPose, inkAlpha, sparks, WRITE_LEAD_MS } from "./motion";
+import { easeOut, enterPose, exitPose, hash01, hitStrength, inkAlpha, latest, sparks, WRITE_LEAD_MS } from "./motion";
 import { breakLines, chorusIntensity, phraseLife, wipeX, type Line, type Scene, type ScenePhrase } from "./scene";
 
 // 画面の幅に対する、歌詞の最大幅
@@ -27,6 +29,12 @@ const MAX_WIDTH_RATIO = 0.86;
 // 登場・退場で動く距離（画面の高さに対する割合）
 const SLIDE_RATIO = 0.04;
 const CHORUS_RAMP_MS = 400;
+// 歌うたびの揺れ・色ずれが収まる速さ
+const HIT_DECAY_MS = 120;
+const SHOCKWAVE_MS = 1200;
+const FLASH_DECAY_MS = 300;
+// 色ずれ・揺れの向きを変える間隔
+const JITTER_STEP_MS = 50;
 // 1 フレーズの文字の seed の幅。フレーズの文字数はこれより少ない
 const SEED_STRIDE = 10000;
 
@@ -194,6 +202,14 @@ export class LyricRenderer {
   private readonly phraseLayer = new Container();
   private readonly chorusBackground: Graphics;
   private readonly backdrop: Graphics | null;
+  private readonly flash: Graphics | null;
+  private readonly bloom: AdvancedBloomFilter | null;
+  private readonly rgbSplit: RGBSplitFilter | null;
+  private readonly shockwave: ShockwaveFilter | null;
+  // 文字の歌い始めとフレーズの歌い始め（昇順）。揺れ・衝撃波のきっかけに使う
+  private readonly charStarts: number[];
+  private readonly phraseStarts: number[];
+  private readonly unit: number;
 
   private constructor(
     readonly app: Application,
@@ -203,12 +219,55 @@ export class LyricRenderer {
     private readonly width: number,
     private readonly height: number,
   ) {
-    app.stage.addChild(gradient(preset.background, width, height));
-    this.chorusBackground = gradient(preset.chorusBackground, width, height);
+    this.unit = Math.min(width, height) * preset.fontScale;
+    this.charStarts = scene.phrases.flatMap((p) => p.times.map(([s]) => s)).sort((a, b) => a - b);
+    this.phraseStarts = scene.phrases.map((p) => p.startMs);
+    const screen = new Rectangle(0, 0, width, height);
+
+    // 衝撃波は背景ごと歪めるので、文字と背景をまとめた world にかける
+    const world = new Container();
+    world.addChild(gradient(preset.background, width, height));
+    this.chorusBackground = world.addChild(gradient(preset.chorusBackground, width, height));
     this.chorusBackground.alpha = 0;
-    app.stage.addChild(this.chorusBackground);
-    this.backdrop = preset.backdrop ? app.stage.addChild(new Graphics()) : null;
-    app.stage.addChild(this.phraseLayer);
+    this.backdrop = preset.backdrop ? world.addChild(new Graphics()) : null;
+    // 揺れ・拡大を画面の中心を基準にかける
+    this.phraseLayer.pivot.set(width / 2, height / 2);
+    this.phraseLayer.position.set(width / 2, height / 2);
+    world.addChild(this.phraseLayer);
+    app.stage.addChild(world);
+
+    this.bloom = preset.bloom
+      ? new AdvancedBloomFilter({ threshold: 0.15, bloomScale: 1.2, brightness: 1, blur: Math.min(width, height) * 0.01, quality: 6 })
+      : null;
+    this.rgbSplit = preset.glitch ? new RGBSplitFilter() : null;
+    const phraseFilters = [this.bloom, this.rgbSplit].filter((f) => f !== null);
+    if (phraseFilters.length > 0) {
+      this.phraseLayer.filters = phraseFilters;
+      // 文字の外に広がる光や色ずれが切れないよう、画面全体を対象にする
+      this.phraseLayer.filterArea = screen;
+    }
+    if (preset.impact) {
+      const m = Math.min(width, height);
+      this.shockwave = new ShockwaveFilter({
+        center: { x: width / 2, y: height * preset.y },
+        speed: Math.max(width, height) * 0.8,
+        amplitude: m * 0.03,
+        wavelength: m * 0.15,
+      });
+      world.filters = [this.shockwave];
+      world.filterArea = screen;
+      this.flash = app.stage.addChild(new Graphics().rect(0, 0, width, height).fill(0xffffff));
+    } else {
+      this.shockwave = null;
+      this.flash = null;
+    }
+    if (preset.glitch) {
+      // 走査線。動かないので一度だけ描く
+      const step = Math.max(3, Math.round(height / 270));
+      const scan = new Graphics();
+      for (let y = 0; y < height; y += step) scan.rect(0, y, width, step / 2);
+      app.stage.addChild(scan.fill({ color: 0x000000, alpha: 0.25 }));
+    }
   }
 
   get canvas(): HTMLCanvasElement {
@@ -228,13 +287,12 @@ export class LyricRenderer {
   }
 
   render(tMs: number): void {
-    const { preset, scene, width, height } = this;
+    const { preset, scene, width, height, unit } = this;
     const chorus = chorusIntensity(tMs, scene.chorus, CHORUS_RAMP_MS);
     this.chorusBackground.alpha = chorus;
     if (this.backdrop) {
       drawBackdrop(this.backdrop, preset.backdrop!, tMs, width, height, chorus, mixColor(preset.highlight, preset.chorusHighlight, chorus));
     }
-    const fontSize = Math.min(width, height) * preset.fontScale;
     const visible = new Set<number>();
     scene.phrases.forEach((phrase, i) => {
       const life = phraseLife(tMs, phrase.startMs, phrase.endMs, preset.leadMs, preset.holdMs);
@@ -242,7 +300,7 @@ export class LyricRenderer {
       visible.add(i);
       let view = this.views.get(i);
       if (!view) {
-        view = new PhraseView(phrase, preset, fontSize, width * MAX_WIDTH_RATIO, this.font.family, this.font.weight, i * SEED_STRIDE);
+        view = new PhraseView(phrase, preset, unit, width * MAX_WIDTH_RATIO, this.font.family, this.font.weight, i * SEED_STRIDE);
         this.views.set(i, view);
         this.phraseLayer.addChild(view.container);
       }
@@ -263,7 +321,44 @@ export class LyricRenderer {
       view.container.destroy({ children: true });
       this.views.delete(i);
     }
+    this.applyHits(tMs);
     this.app.render();
+  }
+
+  // 歌うたびに起きる揺れ・色ずれ・衝撃波・フラッシュ
+  private applyHits(tMs: number): void {
+    const { preset, unit, width, height } = this;
+    const hit = hitStrength(this.charStarts, tMs, HIT_DECAY_MS);
+    const step = Math.floor(tMs / JITTER_STEP_MS);
+    const jitter = (k: number) => hash01(step, k) - 0.5;
+    let shakeX = 0;
+    let shakeY = 0;
+    let zoom = 1;
+    if (preset.impact) {
+      zoom = 1 + 0.06 * hit;
+      shakeX = jitter(1) * unit * 0.25 * hit;
+      shakeY = jitter(2) * unit * 0.25 * hit;
+    }
+    if (this.rgbSplit) {
+      const amount = unit * (0.02 + 0.12 * hit);
+      this.rgbSplit.red = { x: jitter(3) * 2 * amount, y: jitter(4) * amount * 0.3 };
+      this.rgbSplit.blue = { x: jitter(5) * 2 * amount, y: jitter(6) * amount * 0.3 };
+      // 強く歌い始めた直後は、ときどき文字ごと横に飛ぶ
+      if (hit > 0.4 && jitter(7) < 0) shakeX += jitter(8) * unit * 0.5;
+    }
+    this.phraseLayer.position.set(width / 2 + shakeX, height / 2 + shakeY);
+    this.phraseLayer.scale.set(zoom);
+    if (this.bloom) this.bloom.bloomScale = 1.2 + 0.8 * hit;
+    if (this.shockwave) {
+      const start = latest(this.phraseStarts, tMs);
+      const since = start === null ? Infinity : tMs - start;
+      this.shockwave.enabled = since < SHOCKWAVE_MS;
+      if (this.shockwave.enabled) this.shockwave.time = since / 1000;
+    }
+    if (this.flash) {
+      const chorusStarts = this.scene.chorus.map((c) => c.startMs);
+      this.flash.alpha = 0.7 * hitStrength(chorusStarts, tMs, FLASH_DECAY_MS);
+    }
   }
 
   destroy(): void {

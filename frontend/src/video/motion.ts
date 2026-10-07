@@ -138,3 +138,21 @@ export function sparks(
     };
   });
 }
+
+// 昇順の times のうち、tMs 以下で一番遅い時刻。なければ null
+export function latest(times: number[], tMs: number): number | null {
+  let lo = 0;
+  let hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= tMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo === 0 ? null : times[lo - 1];
+}
+
+// 直近の時刻からの経過で、1 から 0 へ減っていく強さ。まだ一度も来ていなければ 0
+export function hitStrength(times: number[], tMs: number, decayMs: number): number {
+  const last = latest(times, tMs);
+  return last === null ? 0 : Math.exp(-(tMs - last) / decayMs);
+}
