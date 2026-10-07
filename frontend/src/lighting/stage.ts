@@ -2,7 +2,7 @@
 
 import type { Rgb } from "@liveline/shared";
 import { renderEffect } from "./effects";
-import { movingAt, MOVING_OFF, type MovingState } from "./moving";
+import type { MovingState } from "./moving";
 import { GROUP_SIZE, RIG } from "./rig";
 import type { Tracks } from "./track";
 
@@ -14,11 +14,10 @@ export function stageAt(tracks: Tracks, posSec: number): StageState {
   const par = tracks.parLight.at(posSec);
   const panel = tracks.panelFx.at(posSec);
   const star = tracks.starLed.at(posSec);
-  const moving = tracks.movingLed.at(posSec);
   return {
     parLight: Array.from({ length: GROUP_SIZE.parLight }, (_, i) => (par ? renderEffect(par.effect, par.bars, i, GROUP_SIZE.parLight) : BLACK)),
     panelFx: RIG.panelFx.fixtures.map(({ slot }) => (panel ? renderEffect(panel.effect, panel.bars, slot, GROUP_SIZE.panelFx) : BLACK)),
     starLed: RIG.starLed.fixtures.map((_, i) => (star ? renderEffect(star.effect, star.bars, i, GROUP_SIZE.starLed) : BLACK)),
-    movingLed: RIG.movingLed.fixtures.map((_, i) => (moving ? movingAt(moving.effect, moving.bars, i, GROUP_SIZE.movingLed) : MOVING_OFF)),
+    movingLed: tracks.movingPath.at(posSec),
   };
 }

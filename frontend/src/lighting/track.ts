@@ -2,6 +2,8 @@
 // 位置だけから値が決まるので、一時停止・シーク・曲切り替えでは、位置を変えれば状態が戻る。
 
 import type { Effect, LightGroup, LightingData, MovingEffect } from "@liveline/shared";
+import { createMovingPath, type MovingPath } from "./moving";
+import { GROUP_SIZE } from "./rig";
 
 export type TrackHit<E extends Effect = Effect> = {
   effect: E;
@@ -66,14 +68,16 @@ export function compileTrack<E extends Effect>(
   };
 }
 
-export type Tracks = { parLight: Track; panelFx: Track; starLed: Track; movingLed: Track<MovingEffect> };
+export type Tracks = { parLight: Track; panelFx: Track; starLed: Track; movingLed: Track<MovingEffect>; movingPath: MovingPath };
 
 /** グループごとのレーンを、それぞれ引けるようにする */
 export function compileLanes({ beats, beatsPerBar, lanes }: Pick<LightingData, "beats" | "beatsPerBar" | "lanes">): Tracks {
+  const movingLed = compileTrack({ beats, beatsPerBar, steps: lanes.movingLed }, sameMovingEffect);
   return {
     parLight: compileTrack({ beats, beatsPerBar, steps: lanes.parLight }),
     panelFx: compileTrack({ beats, beatsPerBar, steps: lanes.panelFx }),
     starLed: compileTrack({ beats, beatsPerBar, steps: lanes.starLed }),
-    movingLed: compileTrack({ beats, beatsPerBar, steps: lanes.movingLed }, sameMovingEffect),
+    movingLed,
+    movingPath: createMovingPath(movingLed, GROUP_SIZE.movingLed),
   };
 }

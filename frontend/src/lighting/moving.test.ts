@@ -1,6 +1,7 @@
 import type { MovingEffect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
-import { beamDirection, movingAt } from "./moving";
+import { beamDirection, createMovingPath, movingAt, MOVING_MAX_SPEED } from "./moving";
+import type { Track } from "./track";
 
 const base: MovingEffect = {
   pattern: "solid",
@@ -71,5 +72,50 @@ describe("beamDirection", () => {
 
   it("pan を増やすと、カメラから見て右へ回る", () => {
     expect(beamDirection(90, 30)[0]).toBeCloseTo(0.5);
+  });
+});
+
+describe("createMovingPath", () => {
+  // 1 秒の時点で、pan 0 から pan 90 に切り替わる演出（bars はブロックの先頭から数える）
+  const track: Track<MovingEffect> = {
+    at: (sec) => (sec < 1 ? { effect: { ...base, pan: 0, tilt: 0 }, bars: sec } : { effect: { ...base, pan: 90, tilt: 0 }, bars: sec - 1 }),
+  };
+  const slow: Track<MovingEffect> = {
+    at: (sec) => (sec < 1 ? { effect: { ...base, pan: 0, tilt: 0 }, bars: sec } : { effect: { ...base, motion: "sweep", pan: 90, tilt: 0, range: 0 }, bars: sec - 1 }),
+  };
+  const pan = (path: ReturnType<typeof createMovingPath>, sec: number) => path.at(sec)[0].pan;
+
+  it("切り替わっても、速度の上限を超えずに向きを変える", () => {
+    const path = createMovingPath(slow, 4);
+    expect(pan(path, 0.9)).toBe(0);
+    expect(pan(path, 1 + 0.25)).toBeCloseTo(MOVING_MAX_SPEED * 0.25, -1);
+    expect(pan(path, 1 + 90 / MOVING_MAX_SPEED + 0.1)).toBeCloseTo(90);
+  });
+
+  it("止まる動作に切り替わる手前で、速度の上限のまま向きを変え始め、切り替わる時点で合っている", () => {
+    const path = createMovingPath(track, 4);
+    // 90 度を動くのに 0.75 秒かかるので、0.25 秒から動き始める
+    expect(pan(path, 0.2)).toBeCloseTo(0);
+    expect(pan(path, 0.5)).toBeCloseTo(MOVING_MAX_SPEED * 0.25, -1);
+    expect(pan(path, 1)).toBeCloseTo(90);
+    for (let sec = 0; sec < 1.5; sec += 0.01) expect(Math.abs(pan(path, sec + 0.01) - pan(path, sec))).toBeLessThanOrEqual(MOVING_MAX_SPEED * 0.01 + 0.5);
+  });
+
+  it("シークで戻っても、同じ位置は同じ値になる", () => {
+    const path = createMovingPath(track, 4);
+    const first = pan(path, 1.4);
+    pan(path, 0.2);
+    expect(pan(path, 1.4)).toBe(first);
+  });
+
+  it("最初に演出が現れた台は、その向きから始める", () => {
+    const path = createMovingPath({ at: (sec) => (sec < 1 ? null : { effect: { ...base, pan: 90 }, bars: 0 }) }, 4);
+    expect(pan(path, 1.0)).toBeCloseTo(90);
+  });
+
+  it("演出がない間は、直前の向きで止まる", () => {
+    const path = createMovingPath({ at: (sec) => (sec < 1 ? { effect: { ...base, pan: 40 }, bars: 0 } : null) }, 4);
+    const off = path.at(2)[0];
+    expect([off.pan, off.intensity]).toEqual([40, 0]);
   });
 });

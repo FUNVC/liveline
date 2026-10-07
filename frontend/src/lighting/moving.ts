@@ -2,6 +2,7 @@
 
 import { type MovingEffect, type Rgb } from "@liveline/shared";
 import { renderEffect, slotOf } from "./effects";
+import type { Track, TrackHit } from "./track";
 
 export type MovingState = {
   pan: number;
@@ -37,4 +38,85 @@ export function movingAt(effect: MovingEffect, bars: number, i: number, n: numbe
 /** pan・tilt（度）から決まる、光の向き（単位ベクトル）。ステージ座標で x が右、y が奥、z が上 */
 export function beamDirection(pan: number, tilt: number): [x: number, y: number, z: number] {
   return [Math.sin(rad(tilt)) * Math.sin(rad(pan)), -Math.sin(rad(tilt)) * Math.cos(rad(pan)), -Math.cos(rad(tilt))];
+}
+
+// 向きを変えるときの速さの上限（度/秒）。pan・tilt はそれぞれ別のモーターなので、軸ごとに制限する
+export const MOVING_MAX_SPEED = 120;
+// 向きの履歴を作る刻み（秒）
+const PATH_STEP = 1 / 60;
+// 止まる動作の先頭を先読みする長さ（秒）。向きの差が最大でも、この間に動き終えられる広さにする
+const LOOKAHEAD_STEPS = Math.ceil(6 / PATH_STEP);
+
+export type MovingPath = { at(posSec: number): MovingState[] };
+
+type Aim = { pan: number; tilt: number };
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * 演出が切り替わっても、向きが MOVING_MAX_SPEED を超えて動かないようにした、全台の状態。
+ * 速度制限は前の向きに依存するので、曲の頭から刻みごとに計算して覚える。
+ * 同じ位置からは必ず同じ値が返るので、シークしても結果は変わらない。
+ * 止まる動作（fixed）のブロックの手前では、先頭の時刻にちょうど向きが合うように、ぎりぎりのところから最高速度で向きを変え始める
+ * （前のブロックの動きや消灯中の時間を使う）。間に合わないときは、最高速度で向かって遅れて着く。
+ * 演出が最初に現れた台は、その向きから始める。演出がない間は、直前の向きで止まる（消灯しているので見えない）
+ */
+export function createMovingPath(track: Track<MovingEffect>, n: number): MovingPath {
+  const aims: (Aim | null)[][] = [];
+  let current: (Aim | null)[] = Array(n).fill(null);
+
+  // fixed のブロックの先頭の刻み。ブロックが変わると演出が始まってからの小節数（bars）が戻ることで見つける
+  const starts: { step: number; hit: TrackHit<MovingEffect> }[] = [];
+  let scanned = 0;
+  let prevBars: number | null = null;
+  let nextStart = 0;
+
+  const upcomingStart = (step: number) => {
+    for (; scanned <= step + LOOKAHEAD_STEPS; scanned++) {
+      const hit = track.at(scanned * PATH_STEP);
+      if (hit?.effect.motion === "fixed" && (prevBars === null || hit.bars < prevBars)) starts.push({ step: scanned, hit });
+      prevBars = hit ? hit.bars : null;
+    }
+    while (nextStart < starts.length && starts[nextStart].step <= step) nextStart++;
+    return starts[nextStart];
+  };
+
+  const extendTo = (k: number) => {
+    while (aims.length <= k) {
+      const step = aims.length;
+      const hit = track.at(step * PATH_STEP);
+      const next = upcomingStart(step);
+      const limit = MOVING_MAX_SPEED * PATH_STEP;
+      current = current.map((from, i) => {
+        const own = hit ? movingAt(hit.effect, hit.bars, i, n) : null;
+        if (!from) return own && { pan: own.pan, tilt: own.tilt };
+        let want: Aim = own ?? from;
+        if (next) {
+          // 次の先頭の向きから、残り時間で動ける範囲の外には出ない
+          const goal = movingAt(next.hit.effect, next.hit.bars, i, n);
+          const slack = MOVING_MAX_SPEED * (next.step - step) * PATH_STEP;
+          want = { pan: clamp(want.pan, goal.pan - slack, goal.pan + slack), tilt: clamp(want.tilt, goal.tilt - slack, goal.tilt + slack) };
+        }
+        return { pan: from.pan + clamp(want.pan - from.pan, -limit, limit), tilt: from.tilt + clamp(want.tilt - from.tilt, -limit, limit) };
+      });
+      aims.push(current);
+    }
+  };
+
+  return {
+    at(posSec) {
+      const t = Math.max(posSec, 0) / PATH_STEP;
+      const k = Math.floor(t);
+      extendTo(k + 1);
+      const frac = t - k;
+      const hit = track.at(posSec);
+      return Array.from({ length: n }, (_, i) => {
+        const a = aims[k][i];
+        const b = aims[k + 1][i];
+        const aim = a && b ? { pan: a.pan + (b.pan - a.pan) * frac, tilt: a.tilt + (b.tilt - a.tilt) * frac } : (b ?? a);
+        const target = hit ? movingAt(hit.effect, hit.bars, i, n) : MOVING_OFF;
+        return aim ? { ...target, ...aim } : target;
+      });
+    },
+  };
 }
