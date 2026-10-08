@@ -10,16 +10,13 @@
 // workspace/cache/<音源の sha256>/ は ai が使う、歌声の確認の中間結果
 
 import { createHash, randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { copyFile, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { AssetVersion, Live, LiveSummary, ProjectSummary, UnreadableSummary } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
+import { ffmpeg, MediaError, probeAudioCodec, probeDurationMs } from "./media.ts";
 import { AUDIO_PATH, readLedgerFile, readLiveFile, readProjectFile, SCHEMA_VERSION, SHA256, UUID, type ProjectData } from "./records.ts";
-
-const execFileAsync = promisify(execFile);
 
 // 名前の順。読めない 1 件は、名前のある項目のあとに id の順で並べる
 function sortSummaries<S extends { id: string; name: string } | UnreadableSummary>(items: S[]): S[] {
@@ -31,60 +28,6 @@ async function sha256Of(file: string): Promise<string> {
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(file)) digest.update(chunk);
   return digest.digest("hex");
-}
-
-export async function probeDurationMs(file: string): Promise<number> {
-  const { stdout } = await execFileAsync("ffprobe", [
-    "-v", "error",
-    "-show_entries", "format=duration",
-    "-of", "default=noprint_wrappers=1:nokey=1",
-    file,
-  ]);
-  return Math.round(Number(stdout.trim()) * 1000);
-}
-
-// 最初の音声ストリームのコーデック名。読めなければ null
-async function probeAudioCodec(file: string): Promise<string | null> {
-  const { stdout } = await execFileAsync("ffprobe", [
-    "-v", "error",
-    "-select_streams", "a:0",
-    "-show_entries", "stream=codec_name",
-    "-of", "default=noprint_wrappers=1:nokey=1",
-    file,
-  ]).catch(() => ({ stdout: "" }));
-  return stdout.trim() || null;
-}
-
-export type VideoInfo = { width: number; height: number; fps: number; durationMs: number };
-
-// 動画の最初の映像ストリームの寸法とフレームレート。動画として読めなければ null
-export async function probeVideo(file: string): Promise<VideoInfo | null> {
-  let stdout: string;
-  try {
-    ({ stdout } = await execFileAsync("ffprobe", [
-      "-v", "error",
-      "-protocol_whitelist", "file",
-      "-select_streams", "v:0",
-      "-show_entries", "stream=width,height,r_frame_rate:format=duration",
-      "-of", "json",
-      file,
-    ]));
-  } catch {
-    return null;
-  }
-  const { streams, format } = JSON.parse(stdout);
-  const stream = streams?.[0];
-  if (!stream || !format?.duration) return null;
-  // r_frame_rate は "30000/1001" の形
-  const [num, den] = String(stream.r_frame_rate).split("/").map(Number);
-  const fps = num / (den || 1);
-  if (!(fps > 0)) return null;
-  return {
-    width: stream.width,
-    height: stream.height,
-    fps: Math.round(fps * 1000) / 1000,
-    durationMs: Math.round(Number(format.duration) * 1000),
-  };
 }
 
 export type Storage = ReturnType<typeof createStorage>;
@@ -166,13 +109,18 @@ export function createStorage(workspace: string) {
       const converted = path.join(assets, `converted-${work}.m4a`);
       try {
         await copyFile(source, incoming);
-        const durationMs = await probeDurationMs(incoming).catch(() => NaN);
-        if (!(durationMs > 0)) throw new HttpError(422, "音源として読み込めません");
-        // ブラウザ（Chromium）は Apple Lossless をデコードできず、波形と再生に使えないので、高いビットレートの AAC にして保存する
-        const isAlac = (await probeAudioCodec(incoming)) === "alac";
-        if (isAlac) {
-          await execFileAsync("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file", "-i", incoming, "-vn", "-c:a", "aac", "-b:a", "256k", converted]);
+        let durationMs: number;
+        let codec: string;
+        try {
+          durationMs = await probeDurationMs(incoming);
+          codec = await probeAudioCodec(incoming);
+        } catch (e) {
+          if (e instanceof MediaError) throw new HttpError(422, "音源として読み込めません");
+          throw e;
         }
+        // ブラウザ（Chromium）は Apple Lossless をデコードできず、波形と再生に使えないので、高いビットレートの AAC にして保存する
+        const isAlac = codec === "alac";
+        if (isAlac) await ffmpeg(["-y", "-i", incoming, "-vn", "-c:a", "aac", "-b:a", "256k", converted]);
         const stored = isAlac ? converted : incoming;
         // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
         const name = `audio${isAlac ? ".m4a" : ext}`;

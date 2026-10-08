@@ -40,7 +40,7 @@ def test_分割できない音源の確認は失敗として理由を返す(clie
             break
         time.sleep(0.05)
     assert job["status"] == "failed"
-    assert "失敗しました" in job["error"]
+    assert job["error"].startswith("ffmpeg が失敗しました")
 
 
 def test_確認の実行中は別の確認を始められない(client, wav, monkeypatch):
@@ -78,7 +78,7 @@ def test_終わらない外部コマンドは止めて失敗にする(tmp_path, 
     monkeypatch.setattr(jobs, "PROCESS_TIMEOUT_SEC", 0.1)
     job = jobs.Job(id="x")
     with pytest.raises(RuntimeError, match="終わりませんでした"):
-        jobs._run_process(job, ["sleep", "5"], tmp_path / "log.txt")
+        jobs._run_process(job, "sleep", ["sleep", "5"], tmp_path / "log.txt")
     assert job.proc.poll() is not None
 
 

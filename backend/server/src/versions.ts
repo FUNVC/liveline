@@ -14,7 +14,8 @@ import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
 import { parseLightingData } from "./lighting.ts";
 import { SHA256 } from "./records.ts";
-import { probeVideo, type Storage, type VideoInfo } from "./storage.ts";
+import { probeVideo, type VideoInfo } from "./media.ts";
+import type { Storage } from "./storage.ts";
 
 // ブラウザ（Chromium）で再生できるコンテナ
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];

@@ -4,17 +4,14 @@
 // 全部そろったら FFmpeg で連結し、映像はそのまま（-c:v copy）、音声はローカル音源を AAC にして 1 本の MP4 にする。
 // 途中で失敗しても、送信済みのセグメントは残るので、同じ内容でもう一度始めれば続きから再開できる。
 
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { Hono, type Context } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
-import { probeDurationMs, type Storage } from "./storage.ts";
-
-const execFileAsync = promisify(execFile);
+import { ffmpeg, probeDurationMs } from "./media.ts";
+import type { Storage } from "./storage.ts";
 
 // 1 つの動画のセグメント数の上限（10 秒 × 1000 = 約 2.7 時間）。不正な番号で任意のファイル名を作らせないため
 const MAX_SEGMENTS = 1000;
@@ -98,10 +95,8 @@ export function exportsRoutes(storage: Storage) {
       const tmp = path.join(dir, `video.${work}.tmp`);
       await writeFile(listing, segments.map((p) => `file '${path.resolve(p)}'\n`).join(""), "utf-8");
       try {
-        await execFileAsync("ffmpeg", [
-          "-y", "-v", "error",
-          // 連結する各ファイルの中身から別のファイルや URL を読まないよう、プロトコルを file に限る
-          "-protocol_whitelist", "file",
+        await ffmpeg([
+          "-y",
           "-f", "concat", "-safe", "0", "-i", listing,
           "-i", path.join(storage.songDir(liveId, songId), audio.path),
           "-map", "0:v:0", "-map", "1:a:0",
@@ -112,8 +107,7 @@ export function exportsRoutes(storage: Storage) {
         ]);
       } catch (e) {
         await Promise.all([tmp, listing].map((p) => rm(p, { force: true })));
-        const stderr = String((e as { stderr?: string }).stderr ?? e);
-        throw new HttpError(500, `FFmpeg が失敗しました: ${stderr.slice(-500)}`);
+        throw e;
       }
       await rename(tmp, video);
       await Promise.all([...segments, listing].map((p) => unlink(p).catch(() => {})));
