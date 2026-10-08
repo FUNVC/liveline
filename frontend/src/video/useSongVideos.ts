@@ -7,7 +7,7 @@ import { useExportJob } from "./exportJobs";
 
 /**
  * この曲のセットリスト項目（本番で使うバージョンと開始オフセット）と、素材バージョンの台帳。
- * 曲ページで 1 つだけ読み込み、映像のタブとタイムラインの両方に渡す。
+ * 曲ページで 1 つだけ読み込み、映像・照明のタブとタイムラインに渡す。
  * 曲がセットリストにないときの item は null（本番では使われないので、選択はできない）
  */
 export function useSongVideos(liveId: string, songId: string) {
