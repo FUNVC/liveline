@@ -15,7 +15,7 @@ import type {
   SetlistItem,
   SplitPhrase,
 } from "@liveline/shared";
-import type { VideoSettings } from "./presets";
+import { upgradeVideo, type VideoSettings } from "./presets";
 import { serial } from "./serial";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 
@@ -37,6 +37,8 @@ export type Project = ProjectCore & {
   taps?: Record<string, number>;
 };
 
+
+const upgradeProject = (project: Project): Project => (project.video ? { ...project, video: upgradeVideo(project.video) } : project);
 
 export class ApiError extends Error {
   constructor(
@@ -83,12 +85,12 @@ export const api = {
     request<{ phrases: SplitPhrase[] }>("/api/lyrics/split", json("POST", { text })).then((r) => r.phrases),
   lyricsReadings: (words: string[]) =>
     request<{ readings: string[] }>("/api/lyrics/readings", json("POST", { words })).then((r) => r.readings),
-  getProject: (liveId: string, id: string) => request<Project>(songUrl(liveId, id)),
+  getProject: (liveId: string, id: string) => request<Project>(songUrl(liveId, id)).then(upgradeProject),
   saveProject: (liveId: string, project: Project) => request<Project>(songUrl(liveId, project.id), json("PUT", project)),
   uploadAudio: (liveId: string, id: string, file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<Project>(`${songUrl(liveId, id)}/audio`, { method: "POST", body: form });
+    return request<Project>(`${songUrl(liveId, id)}/audio`, { method: "POST", body: form }).then(upgradeProject);
   },
   startCheck: (liveId: string, id: string, taps: Record<string, number>) =>
     request<{ jobId: string }>(`${songUrl(liveId, id)}/check`, json("POST", { taps })).then((r) => r.jobId),
