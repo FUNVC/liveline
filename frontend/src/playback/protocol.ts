@@ -61,7 +61,7 @@ export type ToOutput = OutputState | { type: "retry"; role: Role } | { type: "re
 export type FromOutput =
   | { type: "hello"; role: Role }
   | DriftReport
-  | { type: "error"; role: Role; songIndex: number; asset: "lyric" | "motion"; reason: string };
+  | { type: "error"; role: Role; songIndex: number; asset: "lyric" | "motion" | "lighting"; reason: string };
 
 export type Message = ToOutput | FromOutput;
 

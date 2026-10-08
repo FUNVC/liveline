@@ -4,11 +4,11 @@
 
 import { correct, DriftStats, expectedPos } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
-import { OUTPUT_ROLES, type LightingData, type OutputRole } from "@liveline/shared";
-import { upgradeLighting, type LightingDataV2 } from "../lighting/editing";
+import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
+import { loadedLighting, loadLighting } from "../lighting/load";
 import type { LyricScreen } from "../lighting/rig";
 import { stageAt } from "../lighting/stage";
-import { compileLanes, type Tracks } from "../lighting/track";
+import { errorMessage } from "../shared/format";
 import { drawLyricScreen, drawMotionScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
 import { isFlashing } from "../playback/syncTest";
 import { videoFrame, videoPosition } from "../playback/videoRange";
@@ -61,9 +61,9 @@ export class OutputPlayer {
   // リリックの出力（lyricA / lyricB）は、<video> を見せず、この canvas に帯・明るさ・照明を合成して見せる
   private screen: HTMLCanvasElement;
   private screenCtx: CanvasRenderingContext2D;
-  // 照明の演出データ。URL にバージョンの id が入っていて内容は変わらないので、読み込んだものを使い回す
-  private tracks = new Map<string, Tracks>();
-  private loadingTracks = new Set<string>();
+  // 読み込み中の照明の演出データの URL と、失敗を報告済みの URL（再試行までは同じ失敗を報告し直さない）
+  private loadingLighting = new Set<string>();
+  private lightingReported = new Set<string>();
   private cover: HTMLElement;
   private still: HTMLImageElement;
   private flash: HTMLElement;
@@ -195,21 +195,24 @@ export class OutputPlayer {
   }
 
   private retry() {
+    this.lightingReported.clear();
     for (const slot of this.slots) if (slot.url) slot.reload();
     if (this.state) this.onState(this.state, true);
   }
 
-  // 曲の照明を読み込んでおく。読み込めなければ、その曲の照明は消灯する
+  // 曲の照明を読み込んでおく。読み込めなければ操作画面に報告し、その曲の照明は消灯する
   private loadTracks(s: OutputState) {
-    for (const { lightingUrl: url } of s.songs) {
-      if (!url || this.tracks.has(url) || this.loadingTracks.has(url)) continue;
-      this.loadingTracks.add(url);
-      fetch(url)
-        .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`${res.status}`))))
-        .then((data) => this.tracks.set(url, compileLanes(upgradeLighting(data))))
-        .catch(() => {})
-        .finally(() => this.loadingTracks.delete(url));
-    }
+    s.songs.forEach(({ lightingUrl: url }, songIndex) => {
+      if (!url || loadedLighting(url) || this.loadingLighting.has(url)) return;
+      this.loadingLighting.add(url);
+      loadLighting(url)
+        .catch((e) => {
+          if (this.lightingReported.has(url)) return;
+          this.lightingReported.add(url);
+          this.channel.postMessage({ type: "error", role: this.role, songIndex, asset: "lighting", reason: errorMessage(e) } satisfies Message);
+        })
+        .finally(() => this.loadingLighting.delete(url));
+    });
   }
 
   // 動画の動かし方を決める項目。ほかの出力の補正や明るさなど、これ以外だけが変わったときは、動画を止めて合わせ直さない
@@ -406,7 +409,7 @@ export class OutputPlayer {
     const video = this.active?.video;
     const song = s.songs[index];
     const frame = !song.lyricUrl ? { kind: "none" as const } : video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
-    const tracks = this.tracks.get(song.lightingUrl);
+    const tracks = loadedLighting(song.lightingUrl)?.tracks;
     const stage = tracks && stageAt(tracks, this.posAt(s, now) - song.startSec);
     drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });
   }

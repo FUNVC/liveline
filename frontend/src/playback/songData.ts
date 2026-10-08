@@ -2,7 +2,8 @@
 
 import type { LightingData } from "@liveline/shared";
 import { useEffect, useMemo, useState } from "react";
-import { emptyLightingData, upgradeLighting, type LightingDataV2 } from "../lighting/editing";
+import { emptyLightingData } from "../lighting/editing";
+import { loadLighting, type LoadedLighting } from "../lighting/load";
 import { compileLanes, type Tracks } from "../lighting/track";
 import { api } from "../shared/api";
 import type { Lyrics, Timing } from "../shared/model";
@@ -31,7 +32,7 @@ const NO_TRACKS = compileLanes(NO_LIGHTING);
 /** 計画の曲ごとに、itemId をキーにしたデータ。読み込みが終わるまでは歌詞なし・消灯 */
 export function useSongData(liveId: string | null, plan: Plan): ReadonlyMap<string, SongData> {
   const [phrases, setPhrases] = useState<ReadonlyMap<string, PhraseBlock[]>>(new Map());
-  const [lightings, setLightings] = useState<ReadonlyMap<string, LightingData>>(new Map());
+  const [lightings, setLightings] = useState<ReadonlyMap<string, LoadedLighting>>(new Map());
   const songKey = plan.songs.map((s) => s.songId).join();
   const lightingKey = plan.songs.map((s) => s.lightingUrl).join();
 
@@ -51,11 +52,9 @@ export function useSongData(liveId: string | null, plan: Plan): ReadonlyMap<stri
 
   useEffect(() => {
     let cancelled = false;
-    // URL にバージョンの id が入っていて内容は変わらないので、URL をキーにする
     for (const url of new Set(plan.songs.map((s) => s.lightingUrl).filter((u) => u !== ""))) {
-      fetch(url)
-        .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`照明を読み込めません（${res.status}）`))))
-        .then((data) => !cancelled && setLightings((all) => new Map(all).set(url, upgradeLighting(data))))
+      loadLighting(url)
+        .then((lighting) => !cancelled && setLightings((all) => new Map(all).set(url, lighting)))
         .catch(notifyError);
     }
     return () => {
@@ -63,16 +62,14 @@ export function useSongData(liveId: string | null, plan: Plan): ReadonlyMap<stri
     };
   }, [lightingKey]);
 
-  const tracksByUrl = useMemo(() => new Map([...lightings].map(([url, data]) => [url, compileLanes(data)])), [lightings]);
-
   return useMemo(
     () =>
       new Map(
         plan.songs.map((song) => {
-          const lighting = lightings.get(song.lightingUrl) ?? null;
-          return [song.itemId, { phrases: phrases.get(song.songId) ?? [], lighting, tracks: tracksByUrl.get(song.lightingUrl) ?? NO_TRACKS }];
+          const lighting = lightings.get(song.lightingUrl);
+          return [song.itemId, { phrases: phrases.get(song.songId) ?? [], lighting: lighting?.data ?? null, tracks: lighting?.tracks ?? NO_TRACKS }];
         }),
       ),
-    [plan, phrases, lightings, tracksByUrl],
+    [plan, phrases, lightings],
   );
 }

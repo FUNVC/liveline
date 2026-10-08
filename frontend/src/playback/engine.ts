@@ -191,7 +191,7 @@ class PlaybackEngine {
     } else if (msg.type === "error" && msg.role in this.snapshot.outputs) {
       const role = msg.role as OutputRole;
       const song = this.snapshot.plan.songs[msg.songIndex];
-      const reason = `${song?.name ?? "曲"}の${msg.asset === "lyric" ? "リリック映像" : "モーション映像"}: ${msg.reason}`;
+      const reason = `${song?.name ?? "曲"}の${ASSET_LABELS[msg.asset]}: ${msg.reason}`;
       this.setOutput(role, { error: reason });
       warn(`${ROLE_LABELS[role]}の出力でエラー`, `${reason}。ほかの出力と再生は続いています`);
     }
@@ -392,6 +392,8 @@ class PlaybackEngine {
 }
 
 const DISCONNECTED: OutputStatus = { connected: false, error: null };
+
+const ASSET_LABELS = { lyric: "リリック映像", motion: "モーション映像", lighting: "照明の演出データ" } as const;
 
 export const engine = new PlaybackEngine();
 
