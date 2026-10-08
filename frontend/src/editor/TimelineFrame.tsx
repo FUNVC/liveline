@@ -1,7 +1,7 @@
 // 曲ページとライブの再生画面で共通のタイムラインの枠。ズーム・スクロール・秒数の目盛り・再生位置の線・
 // 拍の線とプレビューの表示切り替えを持つ。中身（行）は children が、位置の単位をミリ秒として描く。
 
-import { ActionIcon, Checkbox, Group } from "@mantine/core";
+import { ActionIcon, Switch, Group } from "@mantine/core";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { drawRuler, RULER_H, type RulerSegment } from "../timing/ruler";
@@ -86,9 +86,9 @@ export function TimelineFrame({
   tools?: ReactNode;
   // 右端に出す説明
   hint?: ReactNode;
-  // 渡すと「プレビュー」のチェックが出て、チェックすると行の左に出す
+  // 渡すと「プレビュー」のスイッチが出て、オンにすると行の左に出す
   preview?: ReactNode;
-  // 渡すと「音声出力」のチェックが出て、チェックすると行の右に、行と同じ高さで出す
+  // 渡すと「音声出力」のスイッチが出て、オンにすると行の右に、行と同じ高さで出す
   audioOutput?: ReactNode;
   // 拍の線を出せるか（演出データがあるか）
   hasBeats: boolean;
@@ -150,10 +150,10 @@ export function TimelineFrame({
           <IconPlus size={16} />
         </ActionIcon>
         {tools}
-        <Checkbox size="xs" label="再生カーソル固定" checked={fixedCursor} onChange={(e) => setFixedCursor(e.currentTarget.checked)} />
-        {hasBeats && <Checkbox size="xs" label="拍の線" checked={showBeats} onChange={(e) => setShowBeats(e.currentTarget.checked)} />}
-        {preview && <Checkbox size="xs" label="プレビュー" checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />}
-        {audioOutput && <Checkbox size="xs" label="音声出力" checked={showAudio} onChange={(e) => setShowAudio(e.currentTarget.checked)} />}
+        <Switch size="xs" label="再生カーソル固定" checked={fixedCursor} onChange={(e) => setFixedCursor(e.currentTarget.checked)} />
+        {hasBeats && <Switch size="xs" label="拍の線" checked={showBeats} onChange={(e) => setShowBeats(e.currentTarget.checked)} />}
+        {preview && <Switch size="xs" label="プレビュー" checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />}
+        {audioOutput && <Switch size="xs" label="音声出力" checked={showAudio} onChange={(e) => setShowAudio(e.currentTarget.checked)} />}
         {hint}
       </Group>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
