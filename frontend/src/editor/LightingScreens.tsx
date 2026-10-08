@@ -29,10 +29,10 @@ type ScreensProps = {
 
 // 映像がない（url が null）ときは、画面に NO VIDEO を出す
 export function LightingScreens({ lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec, motionLit, tracks, clock }: ScreensProps) {
-  const { lyricBrightness } = useEngine().settings;
+  const { lyricBrightness, fixtures } = useEngine().settings;
   const lyricFrame = useSyncedVideo(lyricUrl, clock, lyricOffsetSec);
   const motionFrame = useSyncedVideo(motionUrl, clock, motionOffsetSec);
-  const stage = () => stageAt(tracks, clock.current?.currentTime ?? 0);
+  const stage = () => stageAt(tracks, clock.current?.currentTime ?? 0, fixtures);
 
   return (
     <Stack gap={4} w={LIGHTING_SCREENS_W} style={{ flexShrink: 0 }}>
@@ -43,7 +43,7 @@ export function LightingScreens({ lyricUrl, motionUrl, lyricOffsetSec, motionOff
       </SimpleGrid>
       <SimpleGrid cols={2} spacing={4} style={{ alignItems: "start" }}>
         <ScreenCanvas draw={(ctx) => drawMotionScreen(ctx, motionFrame(), motionLit ? undefined : stage().movingLed)} />
-        <LightingPreview tracks={tracks} audioRef={clock} />
+        <LightingPreview tracks={tracks} audioRef={clock} fixtures={fixtures} />
       </SimpleGrid>
     </Stack>
   );

@@ -7,7 +7,7 @@ import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, 
 import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
 import { loadedLighting, loadLighting } from "../lighting/load";
 import type { LyricScreen } from "../lighting/rig";
-import { stageAt } from "../lighting/stage";
+import { screenLightsAt } from "../lighting/stage";
 import { errorMessage } from "../shared/format";
 import { drawLyricScreen, drawMotionScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
 import { isFlashing } from "../playback/syncTest";
@@ -410,7 +410,7 @@ export class OutputPlayer {
     const song = s.songs[index];
     const frame = !song.lyricUrl ? { kind: "none" as const } : video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
     const tracks = loadedLighting(song.lightingUrl)?.tracks;
-    const stage = tracks && stageAt(tracks, this.posAt(s, now) - song.startSec);
+    const stage = tracks && screenLightsAt(tracks, this.posAt(s, now) - song.startSec);
     drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });
   }
 
