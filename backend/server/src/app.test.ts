@@ -786,6 +786,17 @@ describe("素材バージョンとライブ", () => {
       expect(readdirSync(path.join(ctx.workspace, "lives"))).toEqual([LIVE]);
     });
 
+    test("live.json が壊れたライブも、置き換えを指定すれば取り込んで直せる", async () => {
+      const { ctx, live } = await populated();
+      const zip = newZip();
+      expect((await packageTo(ctx, live, zip)).status).toBe(200);
+      writeFileSync(path.join(ctx.workspace, "lives", LIVE, "live.json"), "");
+
+      expect((await importTo(ctx.app, { file: zip })).status).toBe(409);
+      expect((await importTo(ctx.app, { file: zip, replaceLive: true })).status).toBe(200);
+      expect((await ctx.app.request(`/api/lives/${LIVE}`)).status).toBe(200);
+    });
+
     test("zip でないファイル・live.json のない zip・ライブ id が不正な zip は取り込まない", async () => {
       const target = emptyTarget().app;
       const notZip = path.join(dir, "not.zip");
@@ -814,18 +825,26 @@ describe("素材バージョンとライブ", () => {
         await pipeline(zip.outputStream, createWriteStream(file));
         return file;
       };
-      const liveJson: [string, string] = ["live.json", JSON.stringify({ id: LIVE, name: "ライブ" })];
+      const live = { id: LIVE, name: "ライブ", setlist: [], settings: DEFAULT_LIVE_SETTINGS };
+      const liveJson: [string, string] = ["live.json", JSON.stringify(live)];
       const ledger = (file: string): [string, string] => [`songs/${SONG}/versions.json`, JSON.stringify([{ id: VERSION, kind: "motion", file }])];
-      const project = (audioPath: string): [string, string] => [`songs/${SONG}/project.json`, JSON.stringify({ id: SONG, name: "曲", audio: { path: audioPath, sha256: "a".repeat(64) } })];
+      const audio = { path: "assets/audio.wav", originalName: "曲.wav", durationMs: 1500, sha256: "a".repeat(64) };
+      const project = (extra: object = {}): [string, string] => [`songs/${SONG}/project.json`, JSON.stringify({ id: SONG, name: "曲", audio, ...extra })];
 
       const target = emptyTarget();
-      const ok = await zipOf([liveJson, ledger(`assets/versions/${VERSION}/video.mp4`), project("assets/audio.wav")]);
+      const ok = await zipOf([liveJson, ledger(`assets/versions/${VERSION}/video.mp4`), project()]);
       expect((await importTo(target.app, { file: ok })).status).toBe(200);
 
       for (const entries of [
         [liveJson, ledger("../../../../../etc/passwd")],
         [liveJson, ledger("assets/audio.wav")],
-        [liveJson, project("../../../../etc/passwd")],
+        [liveJson, project({ audio: { ...audio, path: "../../../../etc/passwd" } })],
+        // id がフォルダ名と違う曲・中身が null の曲
+        [liveJson, project({ id: VERSION })],
+        [liveJson, [`songs/${SONG}/project.json`, "null"]],
+        // 画像がライブのフォルダの外を指す・出力の設定がない
+        [["live.json", JSON.stringify({ ...live, settings: { ...live.settings, images: { ...live.settings.images, endLyric: "../../../../etc/hosts" } } })]],
+        [["live.json", JSON.stringify({ ...live, settings: { ...live.settings, outputs: undefined } })]],
       ] as [string, string][][]) {
         const other = emptyTarget();
         expect((await importTo(other.app, { file: await zipOf(entries) })).status).toBe(422);

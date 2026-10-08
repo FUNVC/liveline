@@ -13,6 +13,7 @@ import {
   OUTPUT_ROLES,
   type AssetVersion,
   type Live,
+  type LiveImageSlot,
   type LiveSettings,
   type OutputSettings,
   type ProjectCore,
@@ -29,8 +30,10 @@ export type ProjectData = ProjectCore & Record<string, unknown>;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const SHA256 = /^[0-9a-f]{64}$/;
 
-// 曲のフォルダからの音源のパス。ファイルの配信に使うので、決まった形だけ通す
-const AUDIO_PATH = /^assets\/audio\.[A-Za-z0-9]+$/;
+// 曲のフォルダからの音源のパス。ファイルの配信に使うので、英数字だけの拡張子の決まった名前だけ通す（音源の登録・取り込みで共通）
+export const AUDIO_PATH = /^assets\/audio\.[a-z0-9]{1,8}$/;
+
+export const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
 // バージョンのファイルは、曲のフォルダの assets/versions/<バージョン id>/ の直下だけ。"." で始まる名前（".." など）は通さない
 const VERSION_FILE = /^assets\/versions\/([^/]+)\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
@@ -162,6 +165,16 @@ function parseLedger(raw: unknown): AssetVersion[] {
   return raw;
 }
 
+// 画像は lives/<id>/images/ の直下の "<スロット>-<uuid><拡張子>"。ほかの形はワークスペースの外を指しうるので通さない
+function imageName(value: unknown, slot: LiveImageSlot): string | null {
+  if (value === null) return null;
+  const ext = typeof value === "string" ? path.extname(value) : "";
+  if (typeof value !== "string" || !IMAGE_EXTENSIONS.includes(ext) || !value.startsWith(`${slot}-`) || !UUID.test(value.slice(slot.length + 1, -ext.length))) {
+    throw new Error(`画像 ${slot} のファイル名が不正です`);
+  }
+  return value;
+}
+
 function parseLive(raw: unknown, liveId: string): Live {
   if (!isObject(raw)) throw new Error("オブジェクトではありません");
   const { id, name, setlist, settings } = raw;
@@ -176,7 +189,7 @@ function parseLive(raw: unknown, liveId: string): Live {
     setlist: setlist.map(parseSetlistItem),
     settings: {
       ...parseTransition(settings),
-      images: pick(LIVE_IMAGE_SLOTS, (slot) => idOrNull(images[slot] ?? null, "画像") as string | null),
+      images: pick(LIVE_IMAGE_SLOTS, (slot) => imageName(images[slot] ?? null, slot)),
       // 明るさの設定・器具の fadeMs を足す前に保存したライブには、これらがない
       outputs: parseOutputs({
         ...outputs,

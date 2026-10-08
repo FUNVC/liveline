@@ -7,10 +7,8 @@ import { DEFAULT_LIVE_SETTINGS, LIVE_IMAGE_SLOTS, LATEST_VERSION, type AssetVers
 import { Hono } from "hono";
 import { BrokenFileError, HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
-import { isId, parseOutputs, parseSetlistItem, parseTransition } from "./records.ts";
+import { IMAGE_EXTENSIONS, isId, parseOutputs, parseSetlistItem, parseTransition } from "./records.ts";
 import type { Storage } from "./storage.ts";
-
-const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
 // 曲の台帳。曲がこのライブになければ 422。
 // project.json や台帳が壊れていても曲はあるので、名前や曲順の保存は止めない。台帳が読めなければ null（バージョンを確かめられない）

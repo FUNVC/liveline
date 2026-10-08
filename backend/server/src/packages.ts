@@ -3,7 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -11,10 +11,9 @@ import { text } from "node:stream/consumers";
 import { Hono } from "hono";
 import yauzl from "yauzl";
 import yazl from "yazl";
-import { HttpError } from "./errors.ts";
-import { SHA256, type ProjectData } from "./records.ts";
+import { BrokenFileError, HttpError } from "./errors.ts";
+import { readLedgerFile, readLiveFile, readProjectFile, UUID } from "./records.ts";
 import type { Storage } from "./storage.ts";
-import type { AssetVersion } from "@liveline/shared";
 
 const BROKEN_ZIP = "エクスポートしたライブの zip ではありません";
 
@@ -119,26 +118,20 @@ async function extractZip(file: string, dest: string) {
   return { songs, files, bytes };
 }
 
-const AUDIO_PATH = /^assets\/audio\.[A-Za-z0-9]+$/;
-
-// 展開した曲の project.json と versions.json が書いたパスは、そのまま配信やファイル読み込みに使われる。
-// zip の中身は信用できないので、曲のフォルダの決まった場所の外を指していれば取り込まない
-async function assertSongPaths(storage: Storage, staging: string, liveId: string, songId: string) {
-  const read = async <T>(name: string, fallback: T): Promise<T> => {
-    try {
-      return JSON.parse(await readFile(path.join(staging, "songs", songId, name), "utf-8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return fallback;
-      throw new HttpError(422, BROKEN_ZIP);
+// 展開した中身を、ふだんの読み込みと同じ関数で確かめる。読み込みで通らないファイルがあれば取り込まない
+async function assertReadable(staging: string, liveId: string, songIds: Iterable<string>) {
+  try {
+    // 大文字小文字を区別しない環境では、別名のエントリが live.json を上書きしうる。実際に展開された live.json で確かめる
+    if (!(await readLiveFile(path.join(staging, "live.json"), liveId))) throw new HttpError(422, BROKEN_ZIP);
+    for (const songId of songIds) {
+      if (!UUID.test(songId)) throw new HttpError(422, BROKEN_ZIP);
+      const songDir = path.join(staging, "songs", songId);
+      await readProjectFile(path.join(songDir, "project.json"), songId);
+      await readLedgerFile(path.join(songDir, "versions.json"));
     }
-  };
-  const project = await read<ProjectData | null>("project.json", null);
-  if (project?.audio && (!AUDIO_PATH.test(project.audio.path) || !SHA256.test(project.audio.sha256))) throw new HttpError(422, BROKEN_ZIP);
-  const ledger = await read<AssetVersion[]>("versions.json", []);
-  const songDir = storage.songDir(liveId, songId);
-  for (const version of ledger) {
-    const from = path.resolve(songDir, String(version.file));
-    if (!inside(storage.versionDir(liveId, songId, version.id), from)) throw new HttpError(422, BROKEN_ZIP);
+  } catch (e) {
+    if (e instanceof BrokenFileError) throw new HttpError(422, `${BROKEN_ZIP}（${e.message}）`);
+    throw e;
   }
 }
 
@@ -167,35 +160,42 @@ export function packagesRoutes(storage: Storage) {
     } catch {
       throw new HttpError(422, BROKEN_ZIP);
     }
-    const exists = await storage.readLive(id).then(
-      () => true,
-      () => false,
-    );
-    if (exists && body.replaceLive !== true) return c.json({ detail: "同じライブがすでにあります", code: "live-exists", name }, 409);
+    return storage.liveExclusive(id, async () => {
+      // live.json が壊れていてもフォルダがあればライブはあるとみなし、置き換えで直せるようにする
+      const exists = await stat(dir).then(
+        () => true,
+        () => false,
+      );
+      if (exists && body.replaceLive !== true) return c.json({ detail: "同じライブがすでにあります", code: "live-exists", name }, 409);
 
-    // 展開が途中で止まっても、いまのライブを壊さないよう、別の場所へ展開してから入れ替える
-    const staging = `${dir}.importing-${randomUUID()}`;
-    const old = `${staging}.old`;
-    let movedOld = false;
-    try {
-      const { songs, ...result } = await extractZip(body.file, staging);
-      // 大文字小文字を区別しない環境では、別名のエントリが live.json を上書きしうる。実際に展開された live.json で確かめる
-      const extracted = JSON.parse(await readFile(path.join(staging, "live.json"), "utf-8")) as { id?: unknown };
-      if (extracted.id !== id) throw new HttpError(422, BROKEN_ZIP);
-      for (const songId of songs) await assertSongPaths(storage, staging, id, songId);
-      if (exists) {
-        await rename(dir, old);
-        movedOld = true;
+      // 展開が途中で止まっても、いまのライブを壊さないよう、別の場所へ展開してから入れ替える
+      const staging = `${dir}.importing-${randomUUID()}`;
+      const old = `${staging}.old`;
+      let movedOld = false;
+      let result;
+      try {
+        const { songs, ...counts } = await extractZip(body.file, staging);
+        await assertReadable(staging, id, songs);
+        if (exists) {
+          await rename(dir, old);
+          movedOld = true;
+        }
+        await rename(staging, dir);
+        result = { songs: songs.size, ...counts };
+      } catch (e) {
+        // 入れ替えの途中で失敗したら、元のライブを戻す。戻せなければ、ライブが一覧から消えるので、残っている場所を知らせる
+        if (movedOld) {
+          await rename(old, dir).catch((restoreError) => {
+            console.error(restoreError);
+            throw new HttpError(500, `取り込みに失敗し、元のライブも戻せませんでした。元のライブは ${old} に残っています`);
+          });
+        }
+        await rm(staging, { recursive: true, force: true });
+        throw e;
       }
-      await rename(staging, dir);
       await rm(old, { recursive: true, force: true });
-      return c.json({ liveId: id, name, songs: songs.size, ...result });
-    } catch (e) {
-      // 入れ替えの途中で失敗したら、元のライブを戻す
-      if (movedOld) await rename(old, dir).catch(() => {});
-      await rm(staging, { recursive: true, force: true });
-      throw e;
-    }
+      return c.json({ liveId: id, name, ...result });
+    });
   });
 
   return app;

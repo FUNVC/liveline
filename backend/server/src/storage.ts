@@ -17,7 +17,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { AssetVersion, Live, LiveSummary, ProjectSummary, UnreadableSummary } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
-import { readLedgerFile, readLiveFile, readProjectFile, SCHEMA_VERSION, SHA256, UUID, type ProjectData } from "./records.ts";
+import { AUDIO_PATH, readLedgerFile, readLiveFile, readProjectFile, SCHEMA_VERSION, SHA256, UUID, type ProjectData } from "./records.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -155,8 +155,8 @@ export function createStorage(workspace: string) {
   // 読み込めない音源や途中の失敗で、いま使っている音源を消さないよう、新しい音源を置いて project.json を更新してから古い音源を消す
   async function registerAudio(liveId: string, songId: string, source: string, originalName: string): Promise<ProjectData> {
     const ext = path.extname(originalName).toLowerCase();
-    // コピー先の名前に使うので、英数字だけの拡張子に限る（ライブの書き出し・取り込みでも同じ形だけ通す）
-    if (!/^\.[a-z0-9]{1,8}$/.test(ext)) throw new HttpError(422, "音源の拡張子が不正です");
+    // コピー先の名前に使うので、取り込みと同じ形の名前になる拡張子だけ通す
+    if (!AUDIO_PATH.test(`assets/audio${ext}`)) throw new HttpError(422, "音源の拡張子が不正です");
     return guarded(liveId, `project:${songId}`, async () => {
       const project = await readProject(liveId, songId);
       const assets = path.join(songDir(liveId, songId), "assets");
