@@ -78,7 +78,7 @@ class LightingEngine {
     this.timer = null;
   }
 
-  // 曲の編集画面が、音源の再生位置にある演出を確かめるためのプレビュー。待機中の照明プロファイルの場面より優先する
+  // 曲の編集画面が、音源の再生位置にある演出を確かめるためのプレビュー。待機中の照明設定の場面より優先する
   private preview: { track: Track; position: () => number } | null = null;
 
   setPreview(preview: { track: Track; position: () => number } | null) {
@@ -86,7 +86,7 @@ class LightingEngine {
   }
 
   // ライブの再生中・一時停止中・致命的エラーは、再生位置にある曲の演出データを引く。
-  // それ以外（待機・終了）は、同期確認、曲の編集画面のプレビュー、照明プロファイルの場面の順に出す
+  // それ以外（待機・終了）は、同期確認、曲の編集画面のプレビュー、照明設定の場面の順に出す
   private tick = () => {
     const { settings, session, plan } = playback.getSnapshot();
     const { fixtures } = settings;
@@ -151,7 +151,7 @@ class LightingEngine {
       previous = session.status;
       const used = Object.values(settings.fixtures).some((f) => f.address !== null);
       if (started && used && this.snapshot.status !== "open") {
-        notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "ライブの照明プロファイルで出力を開くと、照明が動きます。映像・音声は再生します" });
+        notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "ライブの照明設定で出力を開くと、照明が動きます。映像・音声は再生します" });
       }
     };
   })();

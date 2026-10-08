@@ -99,7 +99,7 @@ export function LightingEditor({
         <Text size="xs" c="yellow">
           器具が設定されていません。
           <Anchor component={Link} to={livePath(liveId, "lighting")} size="xs">
-            ライブの照明プロファイル
+            ライブの照明設定
           </Anchor>
           で、器具の開始アドレスを入れてください。
         </Text>

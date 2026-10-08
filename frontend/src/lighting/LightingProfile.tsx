@@ -15,7 +15,7 @@ const STATUS_LABELS = {
   error: ["エラー", "red"],
 } as const;
 
-// 照明プロファイル。器具 a〜h の開始アドレス・遅延・フェード、DMX の出力、演出テスト。ライブごとに持ち、そのライブの曲の編集と再生で使う
+// 照明設定。器具 a〜h の開始アドレス・遅延・フェード、DMX の出力、演出テスト。ライブごとに持ち、そのライブの曲の編集と再生で使う
 export function LightingProfile() {
   const { settings, session } = useEngine();
   const { status, error, scene, effect } = useLighting();
