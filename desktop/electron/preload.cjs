@@ -26,4 +26,9 @@ contextBridge.exposeInMainWorld("desktop", {
     ipcRenderer.on("desktop:output-event", handler);
     return () => ipcRenderer.removeListener("desktop:output-event", handler);
   },
+  onFreeze: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on("desktop:freeze", handler);
+    return () => ipcRenderer.removeListener("desktop:freeze", handler);
+  },
 });

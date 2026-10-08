@@ -111,8 +111,16 @@ export class OutputPlayer {
     };
     // プレビューは補正しないので測らない
     if ((OUTPUT_ROLES as readonly Role[]).includes(role)) setInterval(() => this.reportDrift(role as OutputRole), DRIFT_REPORT_MS);
+    window.desktop?.onFreeze(() => this.freeze());
     this.channel.postMessage({ type: "hello", role } satisfies Message);
     requestAnimationFrame(this.render);
+  }
+
+  // 操作画面が落ちると音声も止まる。映像だけ進まないよう、今の位置での一時停止に切り替える
+  private freeze() {
+    const s = this.state;
+    if (s?.phase !== "playing") return;
+    this.onState({ ...s, phase: "paused", posSec: s.anchor ? expectedPos(s.anchor, nowEpochMs()) : s.posSec, anchor: null });
   }
 
   private get kind() {

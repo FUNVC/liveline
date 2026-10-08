@@ -2,7 +2,7 @@
 // DMX 送信プロセス（dmx.mjs）の起動と終了を担当する。
 // 出力ウィンドウの中身（再生）は、フロントエンドの output.html が行う。
 
-import { app, BrowserWindow, dialog, ipcMain, screen, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, utilityProcess } from "electron";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -80,7 +80,7 @@ function openOutput(role, displayId) {
     frame: false,
     backgroundColor: "#000",
     // 隠れたウィンドウの描画が間引かれると、映像の同期が崩れる
-    webPreferences: { backgroundThrottling: false },
+    webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), backgroundThrottling: false },
   });
   const entry = { win, displayId, intentional: false };
   outputs.set(role, entry);
@@ -191,7 +191,32 @@ async function waitForApp() {
   throw new Error(`${APP_URL} に接続できません`);
 }
 
+// 本番中に操作画面を誤って再読み込み・閉じると、音声と再生の状態が消える。既定のメニューから再読み込みと閉じるを外す
+function setMenu() {
+  const isMac = process.platform === "darwin";
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(isMac ? [{ role: "appMenu" }] : []),
+      { role: "editMenu" },
+      {
+        label: "表示",
+        submenu: [
+          { role: "toggleDevTools" },
+          { type: "separator" },
+          { role: "resetZoom" },
+          { role: "zoomIn" },
+          { role: "zoomOut" },
+          { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      },
+      ...(isMac ? [{ role: "window", submenu: [{ role: "minimize" }, { role: "zoom" }] }] : []),
+    ]),
+  );
+}
+
 app.whenReady().then(async () => {
+  setMenu();
   if (app.isPackaged) await startServer();
   await waitForApp();
   control = new BrowserWindow({
@@ -205,6 +230,39 @@ app.whenReady().then(async () => {
     },
   });
   void control.loadURL(APP_URL);
+
+  // 操作画面は再生中、beforeunload で閉じるのを止める（playback/engine.ts）。ここで確認して、閉じてよければ続ける
+  control.webContents.on("will-prevent-unload", (e) => {
+    const choice = dialog.showMessageBoxSync(control, {
+      type: "warning",
+      message: "再生中です。操作画面を閉じますか？",
+      detail: "閉じると、音声・映像・照明の再生が止まります。",
+      buttons: ["閉じない", "閉じる"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 1) e.preventDefault();
+  });
+
+  // 操作画面がないと出力を止められないので、操作画面を閉じたらアプリごと終える
+  control.on("closed", () => {
+    control = null;
+    app.quit();
+  });
+
+  // 操作画面のレンダラーが落ちると音声が止まる。映像だけ進み続けないよう、出力を今の表示のまま止める
+  control.webContents.on("render-process-gone", (_e, { reason }) => {
+    if (reason === "clean-exit") return;
+    for (const { win } of outputs.values()) win.webContents.send("desktop:freeze");
+    void dialog
+      .showMessageBox(control, {
+        type: "error",
+        message: "操作画面が異常終了しました",
+        detail: "音声は止まり、映像出力は今の表示のまま止めています。操作画面を読み込み直します。再生はやり直してください。",
+        buttons: ["読み込み直す"],
+      })
+      .then(() => control?.reload());
+  });
 
   screen.on("display-removed", (_e, display) => {
     for (const [role, displayId] of wanted) {
@@ -229,9 +287,10 @@ app.on("quit", () => {
   ai.stop();
 });
 
-// 終了する前に、照明を消灯してから送信プロセスを閉じる
+// 終了する前に、照明を消灯してから送信プロセスを閉じる。
+// 操作画面の「閉じますか」で取りやめることがあるので、窓が全部閉じた後（will-quit）に行う
 let quitting = false;
-app.on("before-quit", (e) => {
+app.on("will-quit", (e) => {
   if (quitting || !dmx) return;
   e.preventDefault();
   quitting = true;

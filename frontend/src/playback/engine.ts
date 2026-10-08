@@ -96,6 +96,11 @@ class PlaybackEngine {
     };
     this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
     setInterval(() => this.session.tick(), TICK_MS);
+    // 閉じる・読み込み直すと音声と再生の状態が消える。Electron では main がこれを受けて確認を出す
+    window.addEventListener("beforeunload", (e) => {
+      const { status } = this.session.state;
+      if (status === "playing" || status === "paused") e.preventDefault();
+    });
     window.desktop?.onOutputEvent(({ role, type }) => {
       if (type === "reconnected") {
         notifications.show({ color: "green", message: `${ROLE_LABELS[role]}の画面が再接続され、出力を復帰しました` });
