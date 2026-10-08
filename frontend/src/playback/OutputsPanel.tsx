@@ -2,14 +2,15 @@ import { Badge, Button, Group, NativeSelect, Stack, Table, Text } from "@mantine
 import { useEffect, useState } from "react";
 import { listAudioOutputs } from "./audioDriver";
 import type { DisplayInfo } from "./desktop";
-import { engine, useEngine } from "./engine";
+import { engine, useDrift, useEngine } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { notifyError } from "../shared/notify";
 import { OUTPUT_ROLES } from "@liveline/shared";
 import { ROLE_LABELS } from "./protocol";
 
 export function OutputsPanel() {
-  const { settings, outputs, session, syncTesting, drift } = useEngine();
+  const { settings, outputs, session, syncTesting } = useEngine();
+  const drift = useDrift();
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [audioOutputs, setAudioOutputs] = useState<{ id: string; label: string }[]>([]);
   // 再生中は出力先を変えられない。映像のタイミング補正は、再生しながら聞き見て合わせるので変えられる

@@ -1,10 +1,12 @@
-// 照明タブの左側に出す、ライトのプレビュー。
-// LEDパーライトは実際に器具へ送っている色を出し、ほかのグループは編集中の演出を音源の再生位置で計算した色・向きを出す。
+// 照明タブの左側に出す、ライトのプレビュー。編集中の演出を、音源の再生位置で計算した色・向きを出す。
+// LEDパーライトは DMX と同じ並び（アドレスを設定した器具の中の順番と台数）で数える。器具ごとのフェードと遅延は入れない。
+// 照明の出力を開いているときは、実際に器具へ送っている色も別に出す。
 // 毎フレーム描き直すので、React の再描画を通さずに直接スタイル・canvas を書き換える
 
 import { Group, Stack, Text } from "@mantine/core";
-import type { Rgb } from "@liveline/shared";
-import { Fragment, useEffect, useRef, type RefObject } from "react";
+import type { FixtureId, FixtureSettings, Rgb } from "@liveline/shared";
+import { Fragment, useRef, type RefObject } from "react";
+import { useAnimationFrame } from "../shared/useAnimationFrame";
 import { beamDirection, type MovingState } from "./moving";
 import { useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
@@ -39,7 +41,15 @@ const SCREEN_LABELS: Record<LyricScreen, string> = { lyricA: "左", lyricB: "右
 const SCREENS: LyricScreen[] = ["lyricA", "lyricB"];
 const isTopRow = (y: number) => y < LYRIC_BAND.y;
 
-export function LightingPreview({ tracks, audioRef }: { tracks: Tracks; audioRef: RefObject<PlayClock | null> }) {
+export function LightingPreview({
+  tracks,
+  audioRef,
+  fixtures,
+}: {
+  tracks: Tracks;
+  audioRef: RefObject<PlayClock | null>;
+  fixtures: Record<FixtureId, FixtureSettings>;
+}) {
   const movingRefs = useRef<(HTMLCanvasElement | null)[]>([]);
   const parRefs = useRef<(HTMLDivElement | null)[]>([]);
   const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -47,28 +57,22 @@ export function LightingPreview({ tracks, audioRef }: { tracks: Tracks; audioRef
   // 実機の色は、接続しているときだけ出す
   const { status } = useLighting();
 
-  useEffect(() => {
-    let id = 0;
-    const tick = () => {
-      const stage = stageAt(tracks, audioRef.current?.currentTime ?? 0);
-      stage.movingLed.forEach((state, i) => {
-        const canvas = movingRefs.current[i];
-        if (canvas) drawMoving(canvas, state);
+  useAnimationFrame(() => {
+    const stage = stageAt(tracks, audioRef.current?.currentTime ?? 0, fixtures);
+    stage.movingLed.forEach((state, i) => {
+      const canvas = movingRefs.current[i];
+      if (canvas) drawMoving(canvas, state);
+    });
+    for (const [refs, colors] of [[parRefs, stage.parLight], [panelRefs, stage.panelFx]] as const) {
+      colors.forEach((rgb, i) => {
+        const el = refs.current[i];
+        if (el) paintSwatch(el, rgb);
       });
-      for (const [refs, colors] of [[parRefs, stage.parLight], [panelRefs, stage.panelFx]] as const) {
-        colors.forEach((rgb, i) => {
-          const el = refs.current[i];
-          if (el) paintSwatch(el, rgb);
-        });
-      }
-      // 星は 1 つずつ見せると多すぎるので、いちばん明るいものを代表にする
-      const brightest = stage.starLed.reduce<Rgb>((a, b) => (b[0] + b[1] + b[2] > a[0] + a[1] + a[2] ? b : a), [0, 0, 0]);
-      if (starRef.current) paintSwatch(starRef.current, brightest);
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [tracks, audioRef]);
+    }
+    // 星は 1 つずつ見せると多すぎるので、いちばん明るいものを代表にする
+    const brightest = stage.starLed.reduce<Rgb>((a, b) => (b[0] + b[1] + b[2] > a[0] + a[1] + a[2] ? b : a), [0, 0, 0]);
+    if (starRef.current) paintSwatch(starRef.current, brightest);
+  });
 
   const panelSwatches = (screen: LyricScreen, top: boolean) => (
     <Group gap={6} wrap="nowrap" justify="center">

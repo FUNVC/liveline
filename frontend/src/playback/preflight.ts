@@ -1,5 +1,7 @@
 // 事前チェック。必須素材が選ばれているかは plan.ts で、実際に読み込めるかはここで確かめる
 
+import { loadLighting } from "../lighting/load";
+import { errorMessage } from "../shared/format";
 import type { Problem } from "./plan";
 import type { Plan } from "./timeline";
 
@@ -23,15 +25,13 @@ export function probeMedia(url: string, kind: "audio" | "video"): Promise<string
   });
 }
 
-/** 演出データを取得できるか。取得できなければ理由を返す */
+/** 演出データを、再生と同じ手順で読み込めるか。読み込めなければ理由を返す */
 export async function probeLighting(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url);
-    if (!res.ok) return `読み込めません（${res.status}）`;
-    await res.json();
+    await loadLighting(url);
     return null;
   } catch (e) {
-    return e instanceof Error ? e.message : "読み込めません";
+    return errorMessage(e);
   }
 }
 

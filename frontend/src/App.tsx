@@ -3,6 +3,7 @@ import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useParams } from "react-router";
 import { AiSetupDialog } from "./shared/aiSetup";
+import { ErrorBoundary } from "./shared/ErrorBoundary";
 import { runningCheckCount } from "./editor/useCheckJob";
 import { engine, useEngine } from "./playback/engine";
 import { HomePage } from "./pages/HomePage";
@@ -21,7 +22,8 @@ const RedirectToSong = () => {
 export function App() {
   const exporting = useRunningExports();
   const { live: playingLive, session } = useEngine();
-  const atHome = useLocation().pathname === "/";
+  const { pathname } = useLocation();
+  const atHome = pathname === "/";
   // 曲から戻るときは、曲を開く前にいたライブの画面に戻る。それ以外はホーム
   const songLiveId = useMatch("/lives/:liveId/songs/*")?.params.liveId;
   const backTo = songLiveId ? livePath(songLiveId) : "/";
@@ -70,14 +72,17 @@ export function App() {
               </Text>
             ))}
           </Group>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/lives/:liveId" element={<RedirectToLive />} />
-            <Route path="/lives/:liveId/:tab" element={<LivePage />} />
-            <Route path="/lives/:liveId/songs/:songId" element={<RedirectToSong />} />
-            <Route path="/lives/:liveId/songs/:songId/:tab" element={<SongPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          {/* ページの中で描画が落ちても、ヘッダー（「再生中」から再生の画面へ戻るリンク）は残す。ページを移ったら表示し直す */}
+          <ErrorBoundary label="この画面" resetKey={pathname}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/lives/:liveId" element={<RedirectToLive />} />
+              <Route path="/lives/:liveId/:tab" element={<LivePage />} />
+              <Route path="/lives/:liveId/songs/:songId" element={<RedirectToSong />} />
+              <Route path="/lives/:liveId/songs/:songId/:tab" element={<SongPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </ErrorBoundary>
           <AiSetupDialog />
         </div>
       )}

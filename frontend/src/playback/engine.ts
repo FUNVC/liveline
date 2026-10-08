@@ -45,11 +45,14 @@ export type EngineSnapshot = {
   // 読み込んだライブの出力の設定。ライブがなければ既定
   settings: OutputSettings;
   syncTesting: boolean;
-  // 出力ウィンドウごとの、映像のずれの直近の集計
-  drift: Partial<Record<OutputRole, DriftReport>>;
 };
 
+// 出力ウィンドウごとの、映像のずれの直近の集計。毎秒届くので、再生の状態とは別に購読する（全画面を描き直さないため）
+export type DriftSnapshot = Partial<Record<OutputRole, DriftReport>>;
+
 const TICK_MS = 100;
+// 出力ウィンドウは 1 秒ごとにずれを報告する。これだけ途絶えたら、落ちたか固まったとみなして未接続にする
+const SILENT_MS = 3000;
 // 同期確認用のテストの長さ（開始の余裕を含む）
 const SYNC_TEST_MS = (SYNC_BEATS + 2) * 1000;
 
@@ -74,6 +77,10 @@ class PlaybackEngine {
   );
   private listeners = new Set<() => void>();
   private snapshot: EngineSnapshot;
+  private driftListeners = new Set<() => void>();
+  private drift: DriftSnapshot = {};
+  // 出力ウィンドウから最後に届いた hello か drift の時刻（performance.now()）
+  private lastHeard: Partial<Record<OutputRole, number>> = {};
   private syncAnchor: Anchor | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSeq = 0;
@@ -92,10 +99,10 @@ class PlaybackEngine {
       outputs: { lyricA: DISCONNECTED, lyricB: DISCONNECTED, motion: DISCONNECTED },
       settings: DEFAULT_OUTPUT_SETTINGS,
       syncTesting: false,
-      drift: {},
     };
     this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
     setInterval(() => this.session.tick(), TICK_MS);
+    setInterval(() => this.markSilentOutputs(), SILENT_MS / 3);
     window.desktop?.onOutputEvent(({ role, type }) => {
       if (type === "reconnected") {
         notifications.show({ color: "green", message: `${ROLE_LABELS[role]}の画面が再接続され、出力を復帰しました` });
@@ -115,6 +122,18 @@ class PlaybackEngine {
   };
 
   getSnapshot = () => this.snapshot;
+
+  subscribeDrift = (listener: () => void) => {
+    this.driftListeners.add(listener);
+    return () => this.driftListeners.delete(listener);
+  };
+
+  getDrift = () => this.drift;
+
+  private setDrift(drift: DriftSnapshot) {
+    this.drift = drift;
+    for (const listener of this.driftListeners) listener();
+  }
 
   /** 再生を始める前に終えておく処理（書き出し・AI 解析）が動いていれば、その理由を返す関数を渡す */
   setBusyReason(read: () => string | null) {
@@ -145,7 +164,19 @@ class PlaybackEngine {
     this.update({ outputs: { ...outputs, [role]: { ...outputs[role], ...patch } } });
   }
 
+  /** 最後に出力へ送った状態。操作画面のプレビューが、出力と同じ規則で見せ方を決めるのに使う */
+  outputState(): OutputState {
+    return (this.output ??= this.buildOutput());
+  }
+
+  private output: OutputState | null = null;
+
   private publish() {
+    this.output = this.buildOutput();
+    this.channel.postMessage(this.output);
+  }
+
+  private buildOutput(): OutputState {
     const { live, plan, session, settings } = this.snapshot;
     const liveSettings = live?.settings ?? DEFAULT_LIVE_SETTINGS;
     const images = Object.fromEntries(
@@ -154,21 +185,34 @@ class PlaybackEngine {
         return [slot, live && file ? api.liveImageUrl(live.id, slot, file) : null];
       }),
     ) as OutputState["images"];
-    this.channel.postMessage(buildOutputState(session, plan, liveSettings, images, settings, this.syncAnchor));
+    return buildOutputState(session, plan, liveSettings, images, settings, this.syncAnchor);
   }
 
   private onMessage(msg: Message) {
     if (msg.type === "drift") {
-      this.update({ drift: { ...this.snapshot.drift, [msg.role]: msg } });
+      this.lastHeard[msg.role] = performance.now();
+      this.setDrift({ ...this.drift, [msg.role]: msg });
+      // 一時的に固まっていた出力が、報告を再開した
+      if (!this.snapshot.outputs[msg.role].connected) this.setOutput(msg.role, { connected: true });
     } else if (msg.type === "hello") {
       this.publish();
-      if (msg.role in this.snapshot.outputs) this.setOutput(msg.role as OutputRole, { connected: true, error: null });
+      if (msg.role in this.snapshot.outputs) {
+        this.lastHeard[msg.role as OutputRole] = performance.now();
+        this.setOutput(msg.role as OutputRole, { connected: true, error: null });
+      }
     } else if (msg.type === "error" && msg.role in this.snapshot.outputs) {
       const role = msg.role as OutputRole;
       const song = this.snapshot.plan.songs[msg.songIndex];
-      const reason = `${song?.name ?? "曲"}の${msg.asset === "lyric" ? "リリック映像" : "モーション映像"}: ${msg.reason}`;
+      const reason = `${song?.name ?? "曲"}の${ASSET_LABELS[msg.asset]}: ${msg.reason}`;
       this.setOutput(role, { error: reason });
       warn(`${ROLE_LABELS[role]}の出力でエラー`, `${reason}。ほかの出力と再生は続いています`);
+    }
+  }
+
+  private markSilentOutputs() {
+    const now = performance.now();
+    for (const role of OUTPUT_ROLES) {
+      if (this.snapshot.outputs[role].connected && now - (this.lastHeard[role] ?? 0) > SILENT_MS) this.setOutput(role, { connected: false });
     }
   }
 
@@ -201,6 +245,7 @@ class PlaybackEngine {
     const seq = ++this.loadSeq;
     const { live } = this.snapshot;
     const sources = new Map<string, SongSource>();
+    let failed = false;
     if (live) {
       await Promise.all(
         [...new Set(live.setlist.map((item) => item.songId))].map(async (songId) => {
@@ -209,14 +254,17 @@ class PlaybackEngine {
             sources.set(songId, { name: project.name, audio: project.audio, versions });
           } catch {
             // 読み込めない曲は、事前チェックで不足として出る
+            failed = true;
           }
         }),
       );
     }
     if (seq !== this.loadSeq) return;
+    // 待機以外では、取得に失敗したら前回の計画のまま続ける。作り直すと読み込めない曲が尺 0 になり、計画が変わったとみなされて待機に戻ってしまう
+    if (failed && this.session.state.status !== "standby") return;
     const { plan, problems } = live ? planFromLive(live, sources) : { plan: buildPlan([]), problems: [] };
     this.selectionProblems = problems;
-    this.session.setPlan(plan);
+    if (this.session.setPlan(plan)) warn("再生を止めました", "セットリストの曲順か素材が変わったので、待機に戻しました");
     this.update({ plan });
     this.publish();
   }
@@ -273,8 +321,9 @@ class PlaybackEngine {
     this.session.stop();
   }
 
-  seek(posSec: number) {
-    return this.session.seek(posSec).catch(notifyError);
+  /** index の曲の中で位置を動かす。いまの曲が index でなければ何もしない */
+  seek(posSec: number, index: number) {
+    return this.session.seek(posSec, index).catch(notifyError);
   }
 
   // --- 出力 ---
@@ -326,7 +375,7 @@ class PlaybackEngine {
   /** 出力ウィンドウのずれの集計をやり直す。補正を変えたあとに、その効果だけを見るため */
   resetDrift() {
     this.channel.postMessage({ type: "resetDrift" } satisfies Message);
-    this.update({ drift: {} });
+    this.setDrift({});
   }
 
   async startSyncTest() {
@@ -356,9 +405,13 @@ class PlaybackEngine {
 
 const DISCONNECTED: OutputStatus = { connected: false, error: null };
 
+const ASSET_LABELS = { lyric: "リリック映像", motion: "モーション映像", lighting: "照明の演出データ" } as const;
+
 export const engine = new PlaybackEngine();
 
 export const useEngine = () => useSyncExternalStore(engine.subscribe, engine.getSnapshot);
+
+export const useDrift = () => useSyncExternalStore(engine.subscribeDrift, engine.getDrift);
 
 // 本番再生中は編集や書き出しを止める。status が変わったときだけ再描画する
 export const usePlaying = () => useSyncExternalStore(engine.subscribe, () => engine.getSnapshot().session.status === "playing");

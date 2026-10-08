@@ -3,7 +3,7 @@
 
 import { errorMessage } from "../shared/format";
 import { expectedPos, type Anchor } from "./clock";
-import { rangeFor, songIndexAt, type Mode, type Plan, type Range } from "./timeline";
+import { rangeFor, samePlan, songIndexAt, type Mode, type Plan, type Range } from "./timeline";
 
 export type Status = "standby" | "playing" | "paused" | "ended" | "fatal";
 
@@ -88,11 +88,15 @@ export class Session {
     this.set({ ...this.state, status: "paused", anchor: null, posSec });
   }
 
-  /** 曲の中で位置を動かす。別の曲へは移れない（曲の先頭からやり直す start を使う） */
-  async seek(posSec: number): Promise<void> {
+  /**
+   * index の曲の中で位置を動かす。別の曲へは移れない（曲の先頭からやり直す start を使う）。
+   * 確認を待つ間に次の曲へ進んでいたら、何もしない（いまの曲の頭に戻ってしまうため）
+   */
+  async seek(posSec: number, index: number): Promise<void> {
     const { status, mode, range } = this.state;
     if ((status !== "playing" && status !== "paused") || !mode || !range) return;
-    const song = this.plan.songs[songIndexAt(this.plan.songs, this.position())];
+    if (songIndexAt(this.plan.songs, this.position()) !== index) return;
+    const song = this.plan.songs[index];
     const clamped = Math.max(song.startSec, Math.min(song.startSec + song.durationSec - SEEK_END_MARGIN_SEC, posSec));
     if (status === "paused") {
       this.set({ ...this.state, posSec: clamped });
@@ -131,16 +135,13 @@ export class Session {
     this.set({ ...this.state, status: "fatal", anchor: null, posSec, fatalReason: reason });
   }
 
-  /** 曲順・素材が変わったら、再生位置の対応が取れないので待機に戻る */
-  setPlan(next: Plan): void {
-    const same =
-      next.songs.length === this.plan.songs.length &&
-      next.songs.every((s, i) => {
-        const prev = this.plan.songs[i];
-        return s.itemId === prev.itemId && s.durationSec === prev.durationSec && s.audioUrl === prev.audioUrl && s.lyricUrl === prev.lyricUrl && s.motionUrl === prev.motionUrl && s.lyricOffsetSec === prev.lyricOffsetSec && s.motionOffsetSec === prev.motionOffsetSec;
-      });
+  /** 曲順・素材が変わったら、再生位置の対応が取れないので待機に戻る。待機に戻したら true */
+  setPlan(next: Plan): boolean {
+    const same = samePlan(next, this.plan);
     this.plan = next;
-    if (!same && this.state.status !== "standby") this.stop();
+    if (same || this.state.status === "standby") return false;
+    this.stop();
+    return true;
   }
 
   private async begin(fromSec: number, playing: (anchor: Anchor) => SessionState, mode: Mode, range: Range): Promise<void> {

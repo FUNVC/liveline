@@ -94,7 +94,7 @@ export function LightingEditor({
           {status === "open" ? "切断" : "接続"}
         </Button>
       </Group>
-      {data && <LightingPreview tracks={draft.tracks!} audioRef={audioRef} />}
+      {data && <LightingPreview tracks={draft.tracks!} audioRef={audioRef} fixtures={settings.fixtures} />}
       {noFixtures && (
         <Text size="xs" c="yellow">
           器具が設定されていません。

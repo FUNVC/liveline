@@ -1,6 +1,6 @@
 import { Anchor, Stack, Tabs, Text } from "@mantine/core";
 import { IconBulb, IconMusic, IconPlayerPlay, IconSettings } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Live, ProjectSummary } from "@liveline/shared";
 import { usePageTitle } from "../pageTitle";
@@ -23,6 +23,8 @@ export function LivePage() {
   const [live, setLive] = useState<Live | null>(null);
   const [songs, setSongs] = useState<ProjectSummary[]>([]);
   const [notFound, setNotFound] = useState(false);
+  // ページを開いたときに読み込んだライブ。編集で差し替えた live と見分ける
+  const opened = useRef<Live | null>(null);
 
   usePageTitle("ライブ", live?.name ?? null);
 
@@ -36,7 +38,11 @@ export function LivePage() {
     setNotFound(false);
     api
       .getLive(liveId)
-      .then((loaded) => !cancelled && setLive(loaded))
+      .then((loaded) => {
+        if (cancelled) return;
+        opened.current = loaded;
+        setLive(loaded);
+      })
       .catch((e) => {
         if (cancelled) return;
         setNotFound(true);
@@ -48,9 +54,11 @@ export function LivePage() {
     };
   }, [liveId, otherPlaying]);
 
-  // 再生はこのページの表示から独立して動く（engine はモジュールで 1 つ）。ページを離れても、ライブは engine に残す
+  // 再生はこのページの表示から独立して動く（engine はモジュールで 1 つ）。ページを離れても、ライブは engine に残す。
+  // ページを開いただけで engine が同じライブを持っていれば、再生計画を読み直さない（曲ページと同じ扱い）
   useEffect(() => {
-    if (live) void engine.setLive(live);
+    if (!live || (live === opened.current && engine.getSnapshot().live?.id === live.id)) return;
+    void engine.setLive(live);
   }, [live]);
 
   const saveLive = (patch: Partial<Live>) => {
