@@ -12,9 +12,11 @@ import type {
   OutputSettings,
   ProjectCore,
   ProjectSummary,
+  SetlistItem,
   SplitPhrase,
 } from "@liveline/shared";
 import type { VideoSettings } from "./presets";
+import { serial } from "./serial";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 
 export type Project = ProjectCore & {
@@ -69,6 +71,9 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 // 曲はライブの中にある
 const songUrl = (liveId: string, songId: string) => `/api/lives/${liveId}/songs/${songId}`;
+
+// ライブへの保存は、送り元（ライブページ・曲ページ・再生の出力設定）が違っても、この列で順番に送る
+export const saveLiveInOrder = serial();
 
 export const api = {
   listSongs: (liveId: string) => request<ProjectSummary[]>(`/api/lives/${liveId}/songs`),
@@ -127,6 +132,9 @@ export const api = {
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),
   saveLive: (live: Live) => request<Live>(`/api/lives/${live.id}`, json("PUT", live)),
+  // セットリストの 1 項目だけを変える。サーバーが保存の直前のライブに重ねるので、ほかの項目や並びを巻き戻さない
+  saveSetlistItem: (liveId: string, itemId: string, patch: Partial<Omit<SetlistItem, "id" | "songId">>) =>
+    request<Live>(`/api/lives/${liveId}/setlist/${itemId}`, json("PATCH", patch)),
   // 出力の設定は再生中にも変えるので、セットリストなどとは別に保存する
   saveOutputs: (liveId: string, outputs: OutputSettings) => request<Live>(`/api/lives/${liveId}/outputs`, json("PUT", outputs)),
   // 画像のファイル名は置き換えるたびに変わるので、query に付けて古い画像のキャッシュを避ける
