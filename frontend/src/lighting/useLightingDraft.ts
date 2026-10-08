@@ -7,6 +7,7 @@ import { type Effect, type LightGroup, type LightingData, type LightingVersion, 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
+import type { SongVideos } from "../video/useSongVideos";
 import { emptyHistory, record, redo as redoHistory, undo as undoHistory, type History } from "../timing/history";
 import { emptyLightingData, alignBarHead, lightingBlocks, shiftBeats, upgradeLighting, withLane, type LightingBlock } from "./editing";
 import { lighting } from "./engine";
@@ -35,14 +36,21 @@ const AUTOSAVE_MS = 400;
 
 type Lanes = LightingData["lanes"];
 
-export function useLightingDraft(liveId: string, project: Project, audioRef: RefObject<HTMLAudioElement | null>, persist: (data: LightingData) => void) {
+// 照明のバージョンの一覧は、曲ページの素材バージョンの台帳（videos）から絞り込む
+export function useLightingDraft(
+  liveId: string,
+  project: Project,
+  audioRef: RefObject<HTMLAudioElement | null>,
+  videos: SongVideos,
+  persist: (data: LightingData) => void,
+) {
   const songId = project.id;
   const audioSha256 = project.audio!.sha256;
 
   const [data, setData] = useState<LightingData | null>(() => (project.lighting ? upgradeLighting(project.lighting) : null));
   // 取り消し・やり直しできるのは、演出（4 本のレーンまとめて）の編集だけ。拍の検出・バージョンを開く・拍の起点を動かすと消える
   const [history, setHistory] = useState<History<Lanes>>(emptyHistory);
-  const [versions, setVersions] = useState<LightingVersion[]>([]);
+  const versions = useMemo(() => videos.versions.filter((v): v is LightingVersion => v.kind === "lighting"), [videos.versions]);
   const [selectedVersion, setSelectedVersion] = useState("");
   const [name, setName] = useState("演出");
   const [detecting, setDetecting] = useState(false);
@@ -87,18 +95,6 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
       setSelectedVersion(version.id);
     }
   };
-
-  // 保存したバージョンの一覧
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .listVersions(liveId, songId)
-      .then((all) => !cancelled && setVersions(all.filter((v): v is LightingVersion => v.kind === "lighting")))
-      .catch(notifyError);
-    return () => {
-      cancelled = true;
-    };
-  }, [songId]);
 
   const tracks = useMemo(() => (data ? compileLanes(data) : null), [data]);
   // 器具に出す。音源の再生位置にある演出を、編集の途中でも確かめられる。DMX に出すのは LEDパーライトだけ
@@ -205,7 +201,7 @@ export function useLightingDraft(liveId: string, project: Project, audioRef: Ref
     if (!data) return;
     try {
       const version = await api.saveLighting(liveId, songId, name.trim() || "演出", data);
-      setVersions((all) => [...all, version]);
+      videos.addVersion(version);
       setSelectedVersion(version.id);
       notifications.show({ color: "green", message: `「${version.name}」をバージョンとして登録しました` });
     } catch (e) {

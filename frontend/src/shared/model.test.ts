@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt } from "./model";
+import { chorusOf, inChorus, mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt } from "./model";
 
 const ch = (char: string, startTime: number, endTime: number) => ({ char, startTime, endTime });
 
@@ -40,7 +40,23 @@ describe("normalize", () => {
     expect(lyrics.phrases).toHaveLength(2);
   });
 
-  it("歌詞がない JSON と、整数でない時刻は取り込めない", () => {
+  it("文字のない単語と、単語のないフレーズは除く", () => {
+    const { lyrics, original } = normalize({
+      lyrics: {
+        phrases: [
+          { words: [] },
+          { words: [{ characters: [] }, { characters: [ch("あ", 0, 100)] }, { characters: [] }] },
+          { words: [{ characters: [] }] },
+          { words: [{ characters: [ch("い", 200, 300)] }] },
+        ],
+      },
+    });
+    expect(lyrics.phrases.map((p) => p.words.map((w) => w.chars))).toEqual([[["あ"]], [["い"]]]);
+    expect(original).toEqual([[0, 100], [200, 300]]);
+  });
+
+  it("歌詞がない JSON と、文字が 1 つもない JSON と、整数でない時刻は取り込めない", () => {
+    expect(() => normalize({ lyrics: { phrases: [{ words: [{ characters: [] }] }] } })).toThrow();
     expect(() => normalize({})).toThrow();
     expect(() => normalize({ lyrics: { phrases: [{ words: [{ characters: [ch("あ", 0.5, 1)] }] }] } })).toThrow();
   });
@@ -79,6 +95,24 @@ describe("songUrlFrom", () => {
   it("piapro の URL はそのまま通し、URL でない文字列は拒否する", () => {
     expect(songUrlFrom(" https://piapro.jp/t/ngJd/20230128200405 ")).toBe("https://piapro.jp/t/ngJd/20230128200405");
     expect(() => songUrlFrom("hello")).toThrow();
+  });
+});
+
+describe("chorusOf と inChorus", () => {
+  it("サビ区間を整列後のローカル時刻に直して重なりをまとめ、開始は含み終了は含まない", () => {
+    const chorus = chorusOf({
+      chorusSections: [
+        { startMs: 5000, endMs: 9000 },
+        { startMs: 8930, endMs: 12000 },
+      ],
+      alignment: { offsetMs: 100, scale: 1 },
+    });
+    expect(chorus).toEqual([{ startMs: 5100, endMs: 12100 }]);
+    expect([5099, 5100, 12099, 12100].map((ms) => inChorus(chorus, ms))).toEqual([false, true, true, false]);
+  });
+
+  it("サビ区間がない楽曲は、どこもサビでない", () => {
+    expect(inChorus(chorusOf({ alignment: IDENTITY }), 0)).toBe(false);
   });
 });
 
@@ -137,7 +171,10 @@ describe("tapTargets のフレーズの終わり", () => {
         { sung: false, words: [{ chars: ["作", "詞"] }] },
       ],
     };
-    expect(tapTargets(lyrics, { ends: true }).map((t) => t.key)).toEqual(["0-0", "0-end"]);
+    expect(tapTargets(lyrics, { ends: true }).map((t) => [t.key, t.kind])).toEqual([
+      ["0-0", "word"],
+      ["0-end", "end"],
+    ]);
     expect(tapTargets(lyrics).map((t) => t.key)).toEqual(["0-0"]);
   });
 });
@@ -170,5 +207,19 @@ describe("tapTargets を文字ごとにする", () => {
       ["0-4", "愛"],
     ]);
     expect(targets.filter((t) => t.word === "きょうと").map((t) => t.charIndex)).toEqual([0, 2, 3]);
+  });
+
+  it("単語の開始と、単語の中の文字を種類で見分け、単語の番号と単語の中の文字番号を持つ", () => {
+    const targets = tapTargets(lyrics, { chars: true });
+    expect(targets.map((t) => [t.kind, t.wordIndex, t.charIndex])).toEqual([
+      ["word", 0, 0],
+      ["char", 0, 2],
+      ["char", 0, 3],
+      ["word", 1, 0],
+      ["word", 2, 0],
+      ["word", 3, 0],
+      // 頭の記号を飛ばした、最初の音節の文字
+      ["word", 4, 1],
+    ]);
   });
 });

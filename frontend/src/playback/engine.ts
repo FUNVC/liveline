@@ -12,7 +12,7 @@ import {
   type OutputSettings,
 } from "@liveline/shared";
 import { useSyncExternalStore } from "react";
-import { api } from "../shared/api";
+import { api, saveLiveInOrder } from "../shared/api";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
 import { createAudioPlayer } from "./audioDriver";
@@ -328,9 +328,6 @@ class PlaybackEngine {
 
   // --- 出力 ---
 
-  // 保存は順番に行う（続けて変えたとき、古い値の保存があとに届いて上書きしないように）
-  private savingOutputs: Promise<unknown> = Promise.resolve();
-
   /** 読み込んだライブの出力の設定を変えて、ライブに保存する */
   setOutputSettings(settings: OutputSettings) {
     const { live } = this.snapshot;
@@ -338,7 +335,7 @@ class PlaybackEngine {
     this.applySettings(settings);
     this.update({ live: { ...live, settings: { ...live.settings, outputs: settings } } });
     this.publish();
-    this.savingOutputs = this.savingOutputs.then(() => api.saveOutputs(live.id, settings).catch(notifyError));
+    saveLiveInOrder(() => api.saveOutputs(live.id, settings)).catch(notifyError);
   }
 
   async openOutputs() {

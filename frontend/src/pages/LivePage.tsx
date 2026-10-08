@@ -8,7 +8,7 @@ import { engine, useEngine } from "../playback/engine";
 import { LivePlayback } from "../playback/LivePlayback";
 import { PlaybackPanel } from "../playback/PlaybackPanel";
 import { LIVE_TABS, livePath, type LiveTab } from "../routes";
-import { api } from "../shared/api";
+import { api, saveLiveInOrder } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { SetlistPanel } from "../setlist/SetlistPanel";
 import { LiveSettingsForm } from "../setlist/LiveSettingsForm";
@@ -20,7 +20,13 @@ export function LivePage() {
   const navigate = useNavigate();
   const { live: playingLive, session } = useEngine();
   const playing = session.status === "playing";
-  const [live, setLive] = useState<Live | null>(null);
+  const [live, setLiveState] = useState<Live | null>(null);
+  // 画面に出している内容。保存を待たずに変更を反映するので、続けて変えたときは前の変更の上に次の変更を重ねる
+  const latest = useRef<Live | null>(null);
+  const setLive = (next: Live | null) => {
+    latest.current = next;
+    setLiveState(next);
+  };
   const [songs, setSongs] = useState<ProjectSummary[]>([]);
   const [notFound, setNotFound] = useState(false);
   // ページを開いたときに読み込んだライブ。編集で差し替えた live と見分ける
@@ -61,12 +67,24 @@ export function LivePage() {
     void engine.setLive(live);
   }, [live]);
 
-  const saveLive = (patch: Partial<Live>) => {
-    if (!live) return;
-    api
-      .saveLive({ ...live, ...patch })
-      .then(setLive)
-      .catch(notifyError);
+  // 保存が終わるまで待てるよう Promise を返す。失敗したときは通知して、画面をサーバーの内容に戻す
+  const saveLive = async (patch: Partial<Live>) => {
+    if (!latest.current) return;
+    const next = { ...latest.current, ...patch };
+    setLive(next);
+    try {
+      await saveLiveInOrder(() => api.saveLive(next));
+    } catch (e) {
+      notifyError(e);
+      const saved = await api.getLive(next.id).catch(notifyError);
+      if (saved && latest.current?.id === saved.id) setLive(saved);
+    }
+  };
+
+  // 画像は専用の API で保存する。応答のうち画像だけを取り込み、保存待ちのほかの変更を巻き戻さない
+  const setImages = (saved: Live) => {
+    if (latest.current?.id !== saved.id) return;
+    setLive({ ...latest.current, settings: { ...latest.current.settings, images: saved.settings.images } });
   };
 
   if (!LIVE_TABS.includes(tab as LiveTab)) return <Navigate to={livePath(liveId)} replace />;
@@ -114,7 +132,7 @@ export function LivePage() {
       </Tabs.Panel>
       <Tabs.Panel value="settings" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <Stack gap="lg">
-          <LiveSettingsForm live={live} locked={playing} onSave={saveLive} onChange={setLive} />
+          <LiveSettingsForm live={live} locked={playing} onSave={saveLive} onChange={setImages} />
           <PackageExport live={live} locked={playing} />
         </Stack>
       </Tabs.Panel>

@@ -12,9 +12,11 @@ import type {
   OutputSettings,
   ProjectCore,
   ProjectSummary,
+  SetlistItem,
   SplitPhrase,
 } from "@liveline/shared";
-import type { VideoSettings } from "./presets";
+import { upgradeVideo, type VideoSettings } from "./presets";
+import { serial } from "./serial";
 import type { Alignment, ChorusSection, Lyrics, TextAliveEntry, Timing } from "./model";
 
 export type Project = ProjectCore & {
@@ -35,6 +37,8 @@ export type Project = ProjectCore & {
   taps?: Record<string, number>;
 };
 
+
+const upgradeProject = (project: Project): Project => (project.video ? { ...project, video: upgradeVideo(project.video) } : project);
 
 export class ApiError extends Error {
   constructor(
@@ -70,6 +74,9 @@ const json = (method: string, body: unknown): RequestInit => ({
 // 曲はライブの中にある
 const songUrl = (liveId: string, songId: string) => `/api/lives/${liveId}/songs/${songId}`;
 
+// ライブへの保存は、送り元（ライブページ・曲ページ・再生の出力設定）が違っても、この列で順番に送る
+export const saveLiveInOrder = serial();
+
 export const api = {
   listSongs: (liveId: string) => request<ProjectSummary[]>(`/api/lives/${liveId}/songs`),
   createSong: (liveId: string, name: string) => request<Project>(`/api/lives/${liveId}/songs`, json("POST", { name })),
@@ -78,16 +85,18 @@ export const api = {
     request<{ phrases: SplitPhrase[] }>("/api/lyrics/split", json("POST", { text })).then((r) => r.phrases),
   lyricsReadings: (words: string[]) =>
     request<{ readings: string[] }>("/api/lyrics/readings", json("POST", { words })).then((r) => r.readings),
-  getProject: (liveId: string, id: string) => request<Project>(songUrl(liveId, id)),
+  getProject: (liveId: string, id: string) => request<Project>(songUrl(liveId, id)).then(upgradeProject),
   saveProject: (liveId: string, project: Project) => request<Project>(songUrl(liveId, project.id), json("PUT", project)),
   uploadAudio: (liveId: string, id: string, file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<Project>(`${songUrl(liveId, id)}/audio`, { method: "POST", body: form });
+    return request<Project>(`${songUrl(liveId, id)}/audio`, { method: "POST", body: form }).then(upgradeProject);
   },
   startCheck: (liveId: string, id: string, taps: Record<string, number>) =>
     request<{ jobId: string }>(`${songUrl(liveId, id)}/check`, json("POST", { taps })).then((r) => r.jobId),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
+  // 実行中の歌声の確認のジョブ。再読み込みのあとでも取り消せるようにするため
+  runningJob: () => request<{ jobId: string | null }>("/api/jobs/running"),
   cancelJob: (jobId: string) => request<unknown>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
   exportStatus: (liveId: string, id: string, signature: string) =>
     request<{ segments: number[]; done: boolean }>(`${songUrl(liveId, id)}/exports/${signature}`),
@@ -127,6 +136,9 @@ export const api = {
   createLive: (name: string) => request<Live>("/api/lives", json("POST", { name })),
   getLive: (id: string) => request<Live>(`/api/lives/${id}`),
   saveLive: (live: Live) => request<Live>(`/api/lives/${live.id}`, json("PUT", live)),
+  // セットリストの 1 項目だけを変える。サーバーが保存の直前のライブに重ねるので、ほかの項目や並びを巻き戻さない
+  saveSetlistItem: (liveId: string, itemId: string, patch: Partial<Omit<SetlistItem, "id" | "songId">>) =>
+    request<Live>(`/api/lives/${liveId}/setlist/${itemId}`, json("PATCH", patch)),
   // 出力の設定は再生中にも変えるので、セットリストなどとは別に保存する
   saveOutputs: (liveId: string, outputs: OutputSettings) => request<Live>(`/api/lives/${liveId}/outputs`, json("PUT", outputs)),
   // 画像のファイル名は置き換えるたびに変わるので、query に付けて古い画像のキャッシュを避ける

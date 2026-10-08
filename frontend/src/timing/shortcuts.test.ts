@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { RATE_KEYS, RATES, seekTarget, transportAction } from "./shortcuts";
+import { FRAME_SEC, isTypingTarget, NUDGE_SEC, RATE_KEYS, RATES, seekTarget, transportAction } from "./shortcuts";
 
-const press = (key: string, modifiers: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
-  transportAction({ key, metaKey: false, ctrlKey: false, altKey: false, ...modifiers });
+const press = (key: string, modifiers: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) =>
+  transportAction({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers });
 
 describe("transportAction", () => {
   it("j・k・l・; が 5 秒戻し・2 秒戻し・2 秒進め・5 秒進めになる", () => {
@@ -19,6 +19,13 @@ describe("transportAction", () => {
     expect(RATE_KEYS.map((k) => press(k))).toEqual(RATES.map((rate) => ({ type: "rate", rate })));
   });
 
+  it("←/→ は 0.1 秒、Shift を押しながらで 1 コマ動かす", () => {
+    expect(press("ArrowLeft")).toEqual({ type: "seek", sec: -NUDGE_SEC });
+    expect(press("ArrowRight")).toEqual({ type: "seek", sec: NUDGE_SEC });
+    expect(press("ArrowRight", { shiftKey: true })).toEqual({ type: "seek", sec: FRAME_SEC });
+    expect(press("ArrowLeft", { metaKey: true })).toBeNull();
+  });
+
   it("割り当てのないキーと、修飾キーつきは何もしない", () => {
     expect(press("a")).toBeNull();
     expect(press("1", { metaKey: true })).toBeNull();
@@ -31,5 +38,28 @@ describe("seekTarget", () => {
     expect(seekTarget(3, -5, 100)).toBe(0);
     expect(seekTarget(98, 5, 100)).toBe(100);
     expect(seekTarget(10, 2, 100)).toBe(12);
+  });
+});
+
+describe("isTypingTarget", () => {
+  const press = (key: string, tagName: string, { role = null as string | null, isContentEditable = false } = {}) => ({
+    key,
+    target: { tagName, isContentEditable, getAttribute: (name: string) => (name === "role" ? role : null) } as unknown as EventTarget,
+  });
+
+  it("入力欄・選択欄・編集できる要素では、どのキーも画面のキー操作にしない", () => {
+    expect(["INPUT", "TEXTAREA", "SELECT"].map((tag) => isTypingTarget(press(" ", tag)))).toEqual([true, true, true]);
+    expect(isTypingTarget(press("z", "DIV", { isContentEditable: true }))).toBe(true);
+  });
+
+  it("スライダーでは、値を動かすキーだけを画面のキー操作にしない", () => {
+    expect(isTypingTarget(press("ArrowRight", "DIV", { role: "slider" }))).toBe(true);
+    expect(isTypingTarget(press(" ", "DIV", { role: "slider" }))).toBe(false);
+    expect(isTypingTarget(press("z", "DIV", { role: "slider" }))).toBe(false);
+  });
+
+  it("ボタンや本文にフォーカスがあるときは効かせる", () => {
+    expect(isTypingTarget(press("ArrowRight", "BUTTON"))).toBe(false);
+    expect(isTypingTarget(press("ArrowRight", "BODY"))).toBe(false);
   });
 });

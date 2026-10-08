@@ -5,7 +5,7 @@ import { api, type Project } from "../shared/api";
 import { CommitNumber } from "../shared/CommitNumber";
 import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type CharRange } from "../timing/edit";
 import { formatTime } from "../shared/format";
-import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
+import { addChorus, chorusOf, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
 import { notifyError } from "../shared/notify";
 import { loadPeaks } from "../timing/peaks";
 import { LIGHT_GROUPS } from "@liveline/shared";
@@ -38,8 +38,6 @@ const CLICK_PX = 3;
 const EDGE_PX = 6;
 // この距離(px)以内なら隣の境界・再生位置に吸着する
 const SNAP_PX = 8;
-// コマ送りの 1 コマ（30fps）
-const FRAME_MS = 1000 / 30;
 
 const EMPTY_LYRICS: Lyrics = { phrases: [] };
 const EMPTY_TIMINGS: Timing[] = [];
@@ -131,14 +129,7 @@ export function Timeline({
   const lightingTop = SOURCES_TOP + lanesHeight(shownGroups);
   const totalH = lightingTop + (lighting.data ? LIGHT_GROUPS.length * LIGHTING_LANE_H : 0);
 
-  const chorus = useMemo(
-    () =>
-      mergeChorus(project.chorusSections ?? []).map((c) => ({
-        startMs: applyAlignment(project.alignment, c.startMs),
-        endMs: applyAlignment(project.alignment, c.endMs),
-      })),
-    [project.chorusSections, project.alignment],
-  );
+  const chorus = useMemo(() => chorusOf(project), [project.chorusSections, project.alignment]);
 
   useEffect(() => {
     if (canvasRef.current) drawWaveform(canvasRef.current, peaks, zoom, scrollLeft, viewWidth);
@@ -154,21 +145,6 @@ export function Timeline({
       scroller.scrollLeft = Math.max(0, x - 120);
     }
   }, [selection]);
-
-  // ←/→ で 0.1 秒、Shift を押しながらで 1 コマ（1/30 秒）移動する
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (["INPUT", "SELECT", "TEXTAREA", "AUDIO"].includes(target.tagName)) return;
-      const audio = audioRef.current;
-      if (!audio || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-      e.preventDefault();
-      const step = e.shiftKey ? FRAME_MS : 100;
-      audio.currentTime = Math.max(0, audio.currentTime + ((e.key === "ArrowRight" ? 1 : -1) * step) / 1000);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [audioRef]);
 
   const seek = (e: MouseEvent<HTMLElement>) => {
     const audio = audioRef.current;

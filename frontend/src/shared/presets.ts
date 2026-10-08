@@ -277,7 +277,8 @@ export const ASPECTS = {
 } as const;
 
 export type AspectId = keyof typeof ASPECTS;
-export type Resolution = 540 | 720 | 1080;
+export const RESOLUTIONS = [540, 720, 1080] as const;
+export type Resolution = (typeof RESOLUTIONS)[number];
 
 export type VideoSettings = {
   preset: PresetId;
@@ -290,6 +291,15 @@ export type VideoSettings = {
 };
 
 export const DEFAULT_VIDEO: VideoSettings = { preset: "karaoke", aspect: "64:9", resolution: 540, fps: 30 };
+
+// 選べる比率と解像度を絞ったので、保存済みの古い値（16:10 や 1200p など）は既定の値に置き換える
+export function upgradeVideo(video: VideoSettings): VideoSettings {
+  return {
+    ...video,
+    aspect: Object.hasOwn(ASPECTS, video.aspect) ? video.aspect : DEFAULT_VIDEO.aspect,
+    resolution: RESOLUTIONS.includes(video.resolution) ? video.resolution : DEFAULT_VIDEO.resolution,
+  };
+}
 
 // 解像度は短辺で決める。H.264 が扱いやすいよう、長辺は偶数にそろえる
 export function videoSize(aspect: AspectId, resolution: Resolution): { width: number; height: number } {

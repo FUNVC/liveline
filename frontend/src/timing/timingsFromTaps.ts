@@ -16,10 +16,7 @@ function tapPoints(lyrics: Lyrics, taps: Record<string, number>): Point[] {
   lyrics.phrases.forEach((_, pi) => {
     const own = targets.filter((t) => t.phrase === pi && taps[t.key] !== undefined);
     if (!own.length) return;
-    for (const t of own) {
-      const wi = Number(t.key.split("-")[1]);
-      points.push({ index: us[pi].words[wi].from + (t.charIndex ?? 0), ms: taps[t.key] });
-    }
+    for (const t of own) points.push({ index: us[pi].words[t.wordIndex].from + t.charIndex, ms: taps[t.key] });
     if (taps[`${pi}-end`] !== undefined) points.push({ index: us[pi].range.to, ms: taps[`${pi}-end`] });
   });
   points.forEach((p, i) => {
@@ -63,7 +60,7 @@ export function timingsFromTaps(lyrics: Lyrics, taps: Record<string, number>): {
     }
   });
 
-  const untappedWords = targets.filter((t) => t.key.split("-").length === 2 && taps[t.key] === undefined).length;
+  const untappedWords = targets.filter((t) => t.kind === "word" && taps[t.key] === undefined).length;
   return { timings, untappedWords };
 }
 
@@ -101,12 +98,10 @@ export function tapsFromTimings(lyrics: Lyrics, taps: Record<string, number>, co
   const next = { ...taps };
   for (const t of tapTargets(lyrics, { chars: true, ends: true })) {
     if (taps[t.key] === undefined) continue;
-    if (t.end) {
-      next[t.key] = confirmed[us[t.phrase].range.to - 1][1];
-    } else {
-      const wi = Number(t.key.split("-")[1]);
-      next[t.key] = confirmed[us[t.phrase].words[wi].from + (t.charIndex ?? 0)][0];
-    }
+    next[t.key] =
+      t.kind === "end"
+        ? confirmed[us[t.phrase].range.to - 1][1]
+        : confirmed[us[t.phrase].words[t.wordIndex].from + t.charIndex][0];
   }
   return next;
 }

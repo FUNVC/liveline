@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useParams } from "react-router";
 import { AiSetupDialog } from "./shared/aiSetup";
 import { ErrorBoundary } from "./shared/ErrorBoundary";
-import { runningCheckCount } from "./editor/useCheckJob";
+import { adoptRunningCheck, checkRunning } from "./editor/useCheckJob";
 import { engine, useEngine } from "./playback/engine";
 import { HomePage } from "./pages/HomePage";
 import { PageTitleProvider } from "./pageTitle";
@@ -32,9 +32,10 @@ export function App() {
   useEffect(() => {
     engine.setBusyReason(() => {
       if (runningExportCount() > 0) return "動画を書き出し中です。完了または取り消してから始めてください";
-      if (runningCheckCount() > 0) return "歌声の確認（AI 解析）が動いています。完了または取り消してから始めてください";
+      if (checkRunning()) return "歌声の確認（AI 解析）が動いています。完了または取り消してから始めてください";
       return null;
     });
+    adoptRunningCheck();
   }, []);
 
   return (

@@ -11,16 +11,21 @@ import { BeatSettings } from "../lighting/BeatSettings";
 import { LightingEditor } from "../lighting/LightingEditor";
 import { useLightingDraft } from "../lighting/useLightingDraft";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
-import { tapsFromTimings } from "../timing/timingsFromTaps";
+import { tapsFromTimings, timingsFromTaps } from "../timing/timingsFromTaps";
 import type { VoiceView } from "../timing/laneData";
 import { Timeline } from "./Timeline";
 import { useSongVideos } from "../video/useSongVideos";
 import { VersionTab } from "../video/VersionTab";
 import { VideoPanel } from "../video/VideoPanel";
 import { TransportBar } from "./TransportBar";
-import { seekTarget, transportAction } from "../timing/shortcuts";
+import { isTypingTarget, seekTarget, transportAction } from "../timing/shortcuts";
 import { useCheckJob } from "./useCheckJob";
 import { useSongLiveId } from "../shared/songLive";
+import { notifyError } from "../shared/notify";
+import { serial } from "../shared/serial";
+
+// ドラッグやタップで続けて保存するので、順番に送る（古い内容の保存があとに届いて残らないように）
+const saveProjectInOrder = serial();
 
 // Undo / Redo の対象。音源情報は含めない
 const EDITABLE = ["textalive", "lyrics", "timings", "taps", "alignment", "chorusSections"] as const;
@@ -77,7 +82,7 @@ export function Editor({
   const audioRef = useRef<HTMLAudioElement>(null);
   // 照明の自動保存は、待っている間に歌詞などが変わっても、そのときの最新の状態に重ねて保存する
   const commitRef = useRef<(patch: Partial<Project>) => void>(() => {});
-  const lightingDraft = useLightingDraft(liveId, project, audioRef, (lighting) => commitRef.current({ lighting }));
+  const lightingDraft = useLightingDraft(liveId, project, audioRef, videos, (lighting) => commitRef.current({ lighting }));
   const [rate, setRate] = useState(1);
   const [returnOnPause, setReturnOnPause] = useState(false);
   // 再生を始めた位置。Space で一時停止したときの巻き戻し先
@@ -90,11 +95,12 @@ export function Editor({
   const commit = (patch: Partial<Project>) => {
     const updated = { ...project, ...patch };
     onChange(updated);
-    api.saveProject(liveId, updated);
+    saveProjectInOrder(() => api.saveProject(liveId, updated)).catch(notifyError);
   };
   commitRef.current = commit;
 
-  const update = (patch: Partial<Project>) => {
+  // group は、続けて行う変更を 1 回の取り消しにまとめるときの名前（history.ts の record）
+  const update = (patch: Partial<Project>, group?: string) => {
     // タイムラインのドラッグや補正の反映で確定値だけが変わったときは、打ってあるタップも確定値の位置に揃える。
     // 歌詞が変わるときは、タップのキーの対応が変わるので揃えない
     if (patch.timings && !("taps" in patch) && !("lyrics" in patch) && project.lyrics && project.taps) {
@@ -102,7 +108,7 @@ export function Editor({
       if (tapsChanged(project.taps, taps)) patch = { ...patch, taps };
     }
     if (EDITABLE.some((key) => key in patch)) {
-      setHistory((h) => record(h, snapshotOf(project)));
+      setHistory((h) => record(h, snapshotOf(project), group));
     }
     commit(patch);
   };
@@ -114,9 +120,14 @@ export function Editor({
     () => (check && project.lyrics ? correctTaps(project.lyrics, project.taps ?? {}, check.vocal) : null),
     [check, project.lyrics, project.taps],
   );
+  // 補正後のタップから作った確定値。タイムラインと「補正・確定」の両方が、反映済みかの判定に使う
+  const created = useMemo(
+    () => (correction && project.lyrics ? timingsFromTaps(project.lyrics, correction.taps) : null),
+    [correction, project.lyrics],
+  );
   const voice = useMemo<VoiceView | null>(
-    () => (check && correction ? { vocal: check.vocal, correction } : null),
-    [check, correction],
+    () => (check && correction && created ? { vocal: check.vocal, correction, created: created.timings } : null),
+    [check, correction, created],
   );
 
   const step = (move: typeof undo) => {
@@ -163,8 +174,7 @@ export function Editor({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (isTypingTarget(e)) return;
       // Space は、押した直後のボタンにフォーカスが残っていても、再生・一時停止にする
       if (e.code === "Space") {
         e.preventDefault();
@@ -178,8 +188,11 @@ export function Editor({
         return;
       }
       const action = transportAction(e);
-      if (action?.type === "seek") seekBy(action.sec);
-      else if (action?.type === "rate") changeRate(action.rate);
+      if (!action) return;
+      // ←/→ でページがスクロールしないように
+      e.preventDefault();
+      if (action.type === "seek") seekBy(action.sec);
+      else changeRate(action.rate);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -306,7 +319,7 @@ export function Editor({
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <LyricsPanel project={project} update={update} playFrom={playFrom} />
+          <LyricsPanel project={project} update={update} playFrom={playFrom} undo={undoEdit} canUndo={history.past.length > 0} />
         </Tabs.Panel>
         {project.lyrics && (
           <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
@@ -320,6 +333,7 @@ export function Editor({
             job={job}
             check={check}
             correction={correction}
+            created={created}
             selection={selection}
             onSelect={setSelection}
             playFrom={playFrom}

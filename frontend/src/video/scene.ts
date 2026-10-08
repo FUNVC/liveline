@@ -1,6 +1,7 @@
 // 映像に出す歌詞の時間と配置の計算。描画ライブラリに依存させず、時刻だけで決まるようにする
 // （書き出しでは時刻を固定してフレームを順に描くので、同じ時刻なら必ず同じ絵になる必要がある）
-import { applyAlignment, mergeChorus, type Alignment, type ChorusSection, type Lyrics, type Timing } from "../shared/model";
+import type { Project } from "../shared/api";
+import { chorusOf, inChorus, type ChorusSection, type Lyrics, type Timing } from "../shared/model";
 import { hash01 } from "./motion";
 
 // 英単語が出きるまでの最長時間。語尾を伸ばして歌っても、文字の登場まで遅くしない
@@ -22,17 +23,14 @@ export type Scene = {
   chorus: ChorusSection[];
 };
 
-// 歌でない行と、空の行は映像に出さない。サビは TextAlive の時刻なので、ローカル音源の時刻に直して判定する
-export function buildScene(
-  lyrics: Lyrics,
-  timings: Timing[],
-  chorusSections: ChorusSection[],
-  alignment: Alignment,
-): Scene {
-  const chorus = mergeChorus(chorusSections).map((c) => ({
-    startMs: applyAlignment(alignment, c.startMs),
-    endMs: applyAlignment(alignment, c.endMs),
-  }));
+// 楽曲の映像に出す歌詞。プレビュー・書き出し・書き出し後に変わったかの比較（sceneHash）で同じものを使うため、ここだけで作る。
+// 確定値がなければ null
+export function sceneOf(project: Pick<Project, "lyrics" | "timings" | "chorusSections" | "alignment">): Scene | null {
+  return project.lyrics && project.timings ? buildScene(project.lyrics, project.timings.confirmed, chorusOf(project)) : null;
+}
+
+// 歌でない行と、空の行は映像に出さない
+function buildScene(lyrics: Lyrics, timings: Timing[], chorus: ChorusSection[]): Scene {
   const phrases: ScenePhrase[] = [];
   let index = 0;
   for (const p of lyrics.phrases) {
@@ -52,7 +50,7 @@ export function buildScene(
       times: capLatinWords(p.words, sungTimes),
       startMs,
       endMs: sungTimes[sungTimes.length - 1][1],
-      chorus: chorus.some((c) => startMs >= c.startMs && startMs < c.endMs),
+      chorus: inChorus(chorus, startMs),
     });
   }
   return { phrases, chorus };

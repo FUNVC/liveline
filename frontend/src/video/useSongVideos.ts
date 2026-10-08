@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { resolveVersion, type AssetVersion, type SetlistItem } from "@liveline/shared";
 import { engine } from "../playback/engine";
-import { api } from "../shared/api";
+import { api, saveLiveInOrder } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { useExportJob } from "./exportJobs";
 
 /**
  * この曲のセットリスト項目（本番で使うバージョンと開始オフセット）と、素材バージョンの台帳。
- * 曲ページで 1 つだけ読み込み、映像のタブとタイムラインの両方に渡す。
+ * 曲ページで 1 つだけ読み込み、映像・照明のタブとタイムラインに渡す。
  * 曲がセットリストにないときの item は null（本番では使われないので、選択はできない）
  */
 export function useSongVideos(liveId: string, songId: string) {
@@ -28,12 +28,11 @@ export function useSongVideos(liveId: string, songId: string) {
     };
   }, [liveId, songId]);
 
-  // セットリストの並びなどが別で変わっていても巻き戻さないよう、保存の直前にライブを読み直して、この項目だけを変える
-  const update = async (patch: Partial<SetlistItem>) => {
+  // この項目だけを変える。セットリストの並びなどが別で変わっていても巻き戻さない
+  const update = async (patch: Partial<Omit<SetlistItem, "id" | "songId">>) => {
     if (!item) return;
     try {
-      const live = await api.getLive(liveId);
-      const saved = await api.saveLive({ ...live, setlist: live.setlist.map((i) => (i.id === item.id ? { ...i, ...patch } : i)) });
+      const saved = await saveLiveInOrder(() => api.saveSetlistItem(liveId, item.id, patch));
       setItem(saved.setlist.find((i) => i.id === item.id) ?? null);
       // 再生の計画に反映する。別のライブを載せているときは差し替えない
       if (engine.getSnapshot().live?.id === liveId) void engine.setLive(saved);

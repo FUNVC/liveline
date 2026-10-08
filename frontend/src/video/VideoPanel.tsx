@@ -2,10 +2,10 @@ import { Group, NativeSelect, SegmentedControl, Stack, Text } from "@mantine/cor
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
-import { ASPECTS, DEFAULT_VIDEO, FONTS, PRESETS, type AspectId, type FontId, type PresetId, type Resolution, type VideoSettings } from "../shared/presets";
+import { ASPECTS, DEFAULT_VIDEO, FONTS, PRESETS, RESOLUTIONS, type AspectId, type FontId, type PresetId, type Resolution, type VideoSettings } from "../shared/presets";
 import { VideoExport } from "./VideoExport";
 import { LyricRenderer } from "./renderer";
-import { buildScene } from "./scene";
+import { sceneOf } from "./scene";
 
 export function VideoPanel({
   project,
@@ -20,11 +20,8 @@ export function VideoPanel({
   const hostRef = useRef<HTMLDivElement>(null);
   const [renderer, setRenderer] = useState<LyricRenderer | null>(null);
 
-  const { lyrics, timings } = project;
-  const scene = useMemo(
-    () => buildScene(lyrics!, timings!.confirmed, project.chorusSections ?? [], project.alignment),
-    [lyrics, timings, project.chorusSections, project.alignment],
-  );
+  // このパネルは確定値があるときだけ出る
+  const scene = useMemo(() => sceneOf(project)!, [project.lyrics, project.timings, project.chorusSections, project.alignment]);
 
   const set = (patch: Partial<VideoSettings>) => update({ video: { ...settings, ...patch } });
 
@@ -101,11 +98,7 @@ export function VideoPanel({
             size="xs"
             fullWidth
             value={String(settings.resolution)}
-            data={[
-              { value: "540", label: "540p" },
-              { value: "720", label: "720p" },
-              { value: "1080", label: "1080p" },
-            ]}
+            data={RESOLUTIONS.map((r) => ({ value: String(r), label: `${r}p` }))}
             onChange={(v) => set({ resolution: Number(v) as Resolution })}
           />
         </div>
