@@ -51,6 +51,8 @@ export type EngineSnapshot = {
 export type DriftSnapshot = Partial<Record<OutputRole, DriftReport>>;
 
 const TICK_MS = 100;
+// 出力ウィンドウは 1 秒ごとにずれを報告する。これだけ途絶えたら、落ちたか固まったとみなして未接続にする
+const SILENT_MS = 3000;
 // 同期確認用のテストの長さ（開始の余裕を含む）
 const SYNC_TEST_MS = (SYNC_BEATS + 2) * 1000;
 
@@ -77,6 +79,8 @@ class PlaybackEngine {
   private snapshot: EngineSnapshot;
   private driftListeners = new Set<() => void>();
   private drift: DriftSnapshot = {};
+  // 出力ウィンドウから最後に届いた hello か drift の時刻（performance.now()）
+  private lastHeard: Partial<Record<OutputRole, number>> = {};
   private syncAnchor: Anchor | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSeq = 0;
@@ -98,6 +102,7 @@ class PlaybackEngine {
     };
     this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
     setInterval(() => this.session.tick(), TICK_MS);
+    setInterval(() => this.markSilentOutputs(), SILENT_MS / 3);
     window.desktop?.onOutputEvent(({ role, type }) => {
       if (type === "reconnected") {
         notifications.show({ color: "green", message: `${ROLE_LABELS[role]}の画面が再接続され、出力を復帰しました` });
@@ -173,16 +178,29 @@ class PlaybackEngine {
 
   private onMessage(msg: Message) {
     if (msg.type === "drift") {
+      this.lastHeard[msg.role] = performance.now();
       this.setDrift({ ...this.drift, [msg.role]: msg });
+      // 一時的に固まっていた出力が、報告を再開した
+      if (!this.snapshot.outputs[msg.role].connected) this.setOutput(msg.role, { connected: true });
     } else if (msg.type === "hello") {
       this.publish();
-      if (msg.role in this.snapshot.outputs) this.setOutput(msg.role as OutputRole, { connected: true, error: null });
+      if (msg.role in this.snapshot.outputs) {
+        this.lastHeard[msg.role as OutputRole] = performance.now();
+        this.setOutput(msg.role as OutputRole, { connected: true, error: null });
+      }
     } else if (msg.type === "error" && msg.role in this.snapshot.outputs) {
       const role = msg.role as OutputRole;
       const song = this.snapshot.plan.songs[msg.songIndex];
       const reason = `${song?.name ?? "曲"}の${msg.asset === "lyric" ? "リリック映像" : "モーション映像"}: ${msg.reason}`;
       this.setOutput(role, { error: reason });
       warn(`${ROLE_LABELS[role]}の出力でエラー`, `${reason}。ほかの出力と再生は続いています`);
+    }
+  }
+
+  private markSilentOutputs() {
+    const now = performance.now();
+    for (const role of OUTPUT_ROLES) {
+      if (this.snapshot.outputs[role].connected && now - (this.lastHeard[role] ?? 0) > SILENT_MS) this.setOutput(role, { connected: false });
     }
   }
 
