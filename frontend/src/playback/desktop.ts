@@ -12,8 +12,8 @@ export type DisplayInfo = {
 };
 
 // disconnected: 割り当てたディスプレイが外れた。reconnected: 同じディスプレイが戻り、出力ウィンドウを開き直した。
-// closed: 出力ウィンドウだけが閉じられた
-export type OutputEvent = { role: OutputRole; type: "disconnected" | "reconnected" | "closed" };
+// closed: 出力ウィンドウだけが閉じられた。crashed: 出力ウィンドウが落ちた・固まったので、読み込み直した
+export type OutputEvent = { role: OutputRole; type: "disconnected" | "reconnected" | "closed" | "crashed" };
 
 // AI 環境（Python 環境とモデル）の取得の進捗。percent は分からないとき null
 export type AiSetupProgress = { label: string; percent: number | null };

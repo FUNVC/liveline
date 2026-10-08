@@ -38,6 +38,15 @@ async function open() {
   if (!info) throw new Error("USB-DMX ケーブル（FTDI）が見つかりません");
   port = new SerialPort({ path: info.path, baudRate: 250000, dataBits: 8, stopBits: 2, parity: "none", autoOpen: false });
   await new Promise((resolve, reject) => port.open((e) => (e ? reject(e) : resolve())));
+  // ケーブルが抜けたことを、次の送信の失敗を待たずに知らせる。error は受け手がないと例外でプロセスごと落ちる。
+  // こちらから閉じたときの close も届くが、親はそのとき、もうこのプロセスの知らせを受けない
+  port.on("error", (e) => fail(`DMX の送信に失敗しました: ${e.message}`));
+  port.on("close", () => fail("USB-DMX ケーブルとの接続が切れました"));
+}
+
+function fail(message) {
+  running = false;
+  parent.postMessage({ type: "error", message });
 }
 
 async function loop() {
@@ -48,9 +57,7 @@ async function loop() {
       await sleep(FRAME_INTERVAL_MS);
     }
   } catch (e) {
-    running = false;
-    parent.postMessage({ type: "error", message: `DMX の送信に失敗しました: ${e.message}` });
-    return;
+    fail(`DMX の送信に失敗しました: ${e.message}`);
   }
 }
 

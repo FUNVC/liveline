@@ -26,13 +26,23 @@ const notify = (event) => control?.webContents.send("desktop:output-event", even
 // DMX 送信プロセス。開いていないときは null
 let dmx = null;
 
+// 消灯フレームの送信がケーブルの異常で返らないと、アプリを終了できなくなる。この時間で打ち切る
+const DMX_CLOSE_TIMEOUT_MS = 3000;
+
 // 送信プロセスが終わるまで待つ。消灯フレームを送ってから閉じる
 function closeDmx() {
   const child = dmx;
   if (!child) return Promise.resolve();
   dmx = null;
   return new Promise((resolve) => {
-    child.once("exit", resolve);
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve();
+    }, DMX_CLOSE_TIMEOUT_MS);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
     child.postMessage({ type: "close" });
   });
 }
@@ -43,17 +53,26 @@ function openDmx() {
   dmx = child;
   let opened = false;
   return new Promise((resolve, reject) => {
+    // 開く前の失敗は呼び出し元へ、開いた後の失敗（ケーブルが抜けた、など）は操作画面へ知らせる
+    const fail = (message) => {
+      dmx = null;
+      if (opened) control?.webContents.send("desktop:dmx-error", message);
+      else reject(new Error(message));
+    };
     child.on("message", (message) => {
       if (message.type === "opened") {
         opened = true;
         resolve();
       } else if (message.type === "error") {
-        if (dmx === child) dmx = null;
+        // 閉じた・止めた後のプロセスからの知らせは、もう伝えた後か、こちらから閉じたもの
+        if (dmx !== child) return;
         child.kill();
-        // 開く前の失敗は呼び出し元へ、開いた後の失敗（ケーブルが抜けた、など）は操作画面へ知らせる
-        if (opened) control?.webContents.send("desktop:dmx-error", message.message);
-        else reject(new Error(message.message));
+        fail(message.message);
       }
+    });
+    // 何も知らせずに終わったとき。残しておくと、次の open が成功扱いになって何も送られない
+    child.on("exit", () => {
+      if (dmx === child) fail("DMX の送信プロセスが終了しました");
     });
     child.postMessage({ type: "open" });
   });
@@ -93,6 +112,14 @@ function openOutput(role, displayId) {
       notify({ role, type: "closed" });
     }
   });
+  // レンダラーが落ちても closed は来ないので、ここで知らせて読み込み直す（hello で今の状態に戻る）
+  win.webContents.on("render-process-gone", (_e, { reason }) => {
+    if (reason === "clean-exit" || outputs.get(role) !== entry) return;
+    notify({ role, type: "crashed" });
+    win.webContents.reload();
+  });
+  // 固まったままでは戻らないので、レンダラーを落として上の経路で読み込み直す
+  win.webContents.on("unresponsive", () => win.webContents.forcefullyCrashRenderer());
   void win.loadURL(`${APP_URL}/output.html?role=${role}`);
 }
 
