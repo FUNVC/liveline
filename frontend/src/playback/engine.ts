@@ -125,6 +125,11 @@ class PlaybackEngine {
     return this.session.position();
   }
 
+  /** いま出力している音の左右のピーク（0〜1） */
+  audioLevels(): [number, number] {
+    return this.audio.levels();
+  }
+
   /** 同期確認のテスト再生中の基準。照明の点滅が、音・映像と同じ時刻に出るために使う。テスト中でなければ null */
   syncTestAnchor(): Anchor | null {
     return this.syncAnchor;
@@ -248,7 +253,7 @@ class PlaybackEngine {
     this.endSyncTest();
     const problems = await this.runPreflight(mode === "rehearsal" ? new Set([itemId]) : null);
     if (problems.length > 0) {
-      warn("再生を始められません", "必須の素材に不足があります。内容は「事前チェック」に表示しています");
+      warn("再生を始められません", "素材に問題があります。内容は「事前チェック」に表示しています");
       return;
     }
     const index = this.snapshot.plan.songs.findIndex((song) => song.itemId === itemId);

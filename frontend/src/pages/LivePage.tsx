@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Live, ProjectSummary } from "@liveline/shared";
 import { usePageTitle } from "../pageTitle";
 import { engine, useEngine } from "../playback/engine";
+import { LivePlayback } from "../playback/LivePlayback";
 import { PlaybackControls } from "../playback/PlaybackControls";
 import { PlaybackPanel } from "../playback/PlaybackPanel";
 import { LIVE_TABS, livePath, type LiveTab } from "../routes";
@@ -98,6 +99,7 @@ export function LivePage() {
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <Stack gap="lg">
           <PlaybackControls />
+          <LivePlayback />
           <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
         </Stack>
       </Tabs.Panel>

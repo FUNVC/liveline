@@ -10,6 +10,7 @@ import { songIndexAt, type Plan } from "./timeline";
 
 // 映像出力がシークして再生を始めるまでの余裕
 const START_LEAD_SEC = 0.5;
+const METER_FFT = 1024;
 
 type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 
@@ -17,10 +18,16 @@ export type AudioPlayer = AudioDriver & {
   setDevice(deviceId: string | null): Promise<void>;
   /** 同期確認用の音を鳴らし、テスト開始（位置 0）が聞こえる時刻を返す */
   startSyncTest(): Promise<Anchor>;
+  /** いま出力している音の左右のピーク（0〜1）。鳴っていなければ 0 */
+  levels(): [number, number];
 };
 
 export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string) => void): AudioPlayer {
   let ctx: SinkContext | null = null;
+  // 音源はすべてここへつなぐ。出力先と、レベル表示用の解析へ分ける（モノラルの音源も左右に出る）
+  let bus: GainNode | null = null;
+  const meters: AnalyserNode[] = [];
+  const meterBuffer = new Float32Array(METER_FFT);
   let deviceId: string | null = null;
   // stop や新しい start で増やす。古い準備が終わったあとに、鳴らしてしまわないため
   let generation = 0;
@@ -31,6 +38,18 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
   async function context(): Promise<SinkContext> {
     if (!ctx) {
       ctx = new AudioContext();
+      bus = ctx.createGain();
+      bus.channelCount = 2;
+      bus.channelCountMode = "explicit";
+      bus.connect(ctx.destination);
+      const splitter = ctx.createChannelSplitter(2);
+      bus.connect(splitter);
+      for (const channel of [0, 1]) {
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = METER_FFT;
+        splitter.connect(analyser, channel);
+        meters.push(analyser);
+      }
       ctx.onstatechange = () => {
         if (sounding && ctx?.state !== "running") onError("音声出力が止まりました");
       };
@@ -91,7 +110,7 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
     if (!first && songWhen < c.currentTime) throw new Error(`音源の準備が曲の開始に間に合いませんでした（${song.name}）`);
     const source = c.createBufferSource();
     source.buffer = buffer;
-    source.connect(c.destination);
+    source.connect(bus!);
     source.start(Math.max(songWhen, originWhen), Math.max(0, fromSec - song.startSec));
     // 音源が尺より長くても、次の曲に重ならないよう曲の長さで打ち切る
     source.stop(songWhen + song.durationSec);
@@ -129,6 +148,13 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
 
     stop: stopSources,
 
+    levels() {
+      return meters.map((analyser) => {
+        analyser.getFloatTimeDomainData(meterBuffer);
+        return meterBuffer.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0);
+      }) as [number, number];
+    },
+
     async setDevice(id) {
       deviceId = id;
       if (ctx) await context();
@@ -143,7 +169,7 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
         const gain = c.createGain();
         gain.gain.value = 0.3;
         osc.frequency.value = 1000;
-        osc.connect(gain).connect(c.destination);
+        osc.connect(gain).connect(bus!);
         osc.start(origin + beat);
         osc.stop(origin + beat + BEEP_SEC);
         sources.push(osc);
