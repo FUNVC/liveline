@@ -95,6 +95,8 @@ export const api = {
   startCheck: (liveId: string, id: string, taps: Record<string, number>) =>
     request<{ jobId: string }>(`${songUrl(liveId, id)}/check`, json("POST", { taps })).then((r) => r.jobId),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
+  // 実行中の歌声の確認のジョブ。再読み込みのあとでも取り消せるようにするため
+  runningJob: () => request<{ jobId: string | null }>("/api/jobs/running"),
   cancelJob: (jobId: string) => request<unknown>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
   exportStatus: (liveId: string, id: string, signature: string) =>
     request<{ segments: number[]; done: boolean }>(`${songUrl(liveId, id)}/exports/${signature}`),

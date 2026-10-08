@@ -201,6 +201,18 @@ export function CheckPanel({
               取り消す
             </Button>
           </>
+        ) : job.elsewhere ? (
+          <>
+            <Button size="xs" disabled>
+              歌声で確認
+            </Button>
+            <Text size="sm" c="dimmed">
+              別の歌声の確認（ほかの曲か、再読み込みの前に始めたもの）が動いています{job.stage && `（${job.stage}）`}
+            </Text>
+            <Button size="xs" variant="default" onClick={job.cancel}>
+              取り消す
+            </Button>
+          </>
         ) : (
           <Button size="xs" disabled={playing} onClick={() => job.start(taps)}>
             歌声で確認
