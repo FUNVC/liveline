@@ -18,7 +18,7 @@ import { useSongVideos } from "../video/useSongVideos";
 import { VersionTab } from "../video/VersionTab";
 import { VideoPanel } from "../video/VideoPanel";
 import { TransportBar } from "./TransportBar";
-import { seekTarget, transportAction } from "../timing/shortcuts";
+import { isTypingTarget, seekTarget, transportAction } from "../timing/shortcuts";
 import { useCheckJob } from "./useCheckJob";
 import { useSongLiveId } from "../shared/songLive";
 import { notifyError } from "../shared/notify";
@@ -169,8 +169,7 @@ export function Editor({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (isTypingTarget(e)) return;
       // Space は、押した直後のボタンにフォーカスが残っていても、再生・一時停止にする
       if (e.code === "Space") {
         e.preventDefault();
@@ -184,8 +183,11 @@ export function Editor({
         return;
       }
       const action = transportAction(e);
-      if (action?.type === "seek") seekBy(action.sec);
-      else if (action?.type === "rate") changeRate(action.rate);
+      if (!action) return;
+      // ←/→ でページがスクロールしないように
+      e.preventDefault();
+      if (action.type === "seek") seekBy(action.sec);
+      else changeRate(action.rate);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

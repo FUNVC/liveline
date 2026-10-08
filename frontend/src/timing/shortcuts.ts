@@ -12,15 +12,40 @@ export const SEEKS = [
   { key: ";", sec: 5 },
 ];
 
+// ←/→ で動かす秒数。Shift を押しながらで 1 コマ（30fps）
+export const NUDGE_SEC = 0.1;
+export const FRAME_SEC = 1 / 30;
+
 export type TransportAction = { type: "seek"; sec: number } | { type: "rate"; rate: number };
 
-export function transportAction(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): TransportAction | null {
+export function transportAction(e: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): TransportAction | null {
   // Cmd+1 などのブラウザ・OS のショートカットとは重ねない
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const sec = e.shiftKey ? FRAME_SEC : NUDGE_SEC;
+    return { type: "seek", sec: e.key === "ArrowRight" ? sec : -sec };
+  }
   const seek = SEEKS.find((s) => s.key === e.key);
   if (seek) return { type: "seek", sec: seek.sec };
   const rate = RATE_KEYS.indexOf(e.key);
   return rate >= 0 ? { type: "rate", rate: RATES[rate] } : null;
+}
+
+// スライダーが自分で受けるキー
+const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+
+// フォーカスのある部品が、そのキーを自分で受けるか。受けるなら、画面のキー操作は効かせない。
+// スライダーは ←/→ などで値が動くので、再生位置まで一緒に動かさない。Space や Cmd+Z は、スライダーを動かしたあとも効かせる
+export function isTypingTarget(e: { key: string; target: EventTarget | null }): boolean {
+  const el = e.target as HTMLElement;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable) return true;
+  return el.getAttribute("role") === "slider" && SLIDER_KEYS.includes(e.key);
 }
 
 // 再生位置を sec 秒動かした先。曲の範囲に収める

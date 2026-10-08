@@ -5,6 +5,7 @@ import type { Project } from "../shared/api";
 import { rangeSpan, units } from "../timing/edit";
 import { formatTime } from "../shared/format";
 import { applyAlignment, spans, tapTargets } from "../shared/model";
+import { isTypingTarget } from "../timing/shortcuts";
 import { timingsAfterTaps } from "../timing/timingsFromTaps";
 
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
@@ -104,7 +105,7 @@ export function Annotator({
   // 入力欄にフォーカスがないときだけ、Enter で次の単語に印を付ける
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (isTypingTarget(e)) return;
       const audio = audioRef.current;
       if (!audio) return;
       // 再生・一時停止（Space）は Editor で扱う
