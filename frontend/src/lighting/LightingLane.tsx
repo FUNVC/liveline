@@ -1,8 +1,8 @@
 // タイムラインに出す、曲の照明の行と、全体を貫く拍の線。
 // なぞって編集できるのは、editing のとき（照明タブ）だけ。ほかのタブでは表示だけにする。
 
-import type { Effect, LightGroup } from "@liveline/shared";
-import { type MouseEvent } from "react";
+import type { Effect, LightGroup, LightingData } from "@liveline/shared";
+import { type MouseEvent, type ReactNode } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
 import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, clampToEmpty, moveBlock, movableBeats, paintRange, resizeBlock, type LightingBlock } from "./editing";
 import { effectLabel } from "./effects";
@@ -19,6 +19,53 @@ export const LIGHTING_LANE_H = LABEL_H + ROW_H;
 export function background(effect: Effect): string {
   if (effect.palette === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
   return rgbCss(scaleRgb(effect.color, effect.brightness));
+}
+
+// 照明の行に並べる、演出 1 つぶんのブロック。親の行（position: relative）の中の、startMs〜endMs の位置に出す。
+// 端を掴むつまみなどは children で渡す
+export function LightingBlockBox({
+  effect,
+  startMs,
+  endMs,
+  pxPerMs,
+  top = 0,
+  selected = false,
+  children,
+}: {
+  effect: Effect;
+  startMs: number;
+  endMs: number;
+  pxPerMs: number;
+  top?: number;
+  selected?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      title={`${effectLabel(effect)}（速さ ${effect.speed}、明るさ ${effect.brightness}）`}
+      style={{
+        position: "absolute",
+        top,
+        height: ROW_H - 2,
+        left: startMs * pxPerMs,
+        width: Math.max(2, (endMs - startMs) * pxPerMs),
+        boxSizing: "border-box",
+        background: background(effect),
+        border: selected ? "2px solid #fff" : "1px solid rgba(0, 0, 0, 0.4)",
+        fontSize: 11,
+        lineHeight: `${ROW_H - 4}px`,
+        color: "#fff",
+        textShadow: "0 0 2px #000",
+        paddingLeft: 3,
+        overflow: "hidden",
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+      {effectLabel(effect)}
+    </div>
+  );
 }
 
 export function LightingLane({
@@ -135,27 +182,13 @@ export function LightingLane({
           const endMs = beatEndSec(beats, block.to) * 1000;
           if (endMs < visibleFrom || startMs > visibleTo) return null;
           return (
-            <div
+            <LightingBlockBox
               key={block.from}
-              title={`${effectLabel(block.effect)}（速さ ${block.effect.speed}、明るさ ${block.effect.brightness}）`}
-              style={{
-                position: "absolute",
-                top: 0,
-                height: ROW_H - 2,
-                left: startMs * pxPerMs,
-                width: Math.max(2, (endMs - startMs) * pxPerMs),
-                boxSizing: "border-box",
-                background: background(block.effect),
-                border: draft.selectedBlock?.group === group && block.from === draft.selectedBlock.from ? "2px solid #fff" : "1px solid rgba(0, 0, 0, 0.4)",
-                fontSize: 11,
-                lineHeight: `${ROW_H - 4}px`,
-                color: "#fff",
-                textShadow: "0 0 2px #000",
-                paddingLeft: 3,
-                overflow: "hidden",
-                whiteSpace: "nowrap",
-                pointerEvents: "none",
-              }}
+              effect={block.effect}
+              startMs={startMs}
+              endMs={endMs}
+              pxPerMs={pxPerMs}
+              selected={draft.selectedBlock?.group === group && block.from === draft.selectedBlock.from}
             >
               {editing &&
                 (["start", "end"] as const).map((edge) => (
@@ -173,8 +206,7 @@ export function LightingLane({
                     }}
                   />
                 ))}
-              {effectLabel(block.effect)}
-            </div>
+            </LightingBlockBox>
           );
         })}
       </div>
@@ -182,28 +214,29 @@ export function LightingLane({
   );
 }
 
-/** 全体を貫く拍の線。小節の頭は太く、番号を添える。表示している範囲の拍だけを描く */
+/** 全体を貫く拍の線。小節の頭は太く、番号を添える。表示している範囲の拍だけを描く。offsetMs は、曲の頭がタイムラインの何ミリ秒目にあるか */
 export function BeatLines({
-  draft,
+  data,
+  offsetMs = 0,
   height,
   pxPerMs,
   visibleFrom,
   visibleTo,
 }: {
-  draft: LightingDraft;
+  data: LightingData | null;
+  offsetMs?: number;
   height: number;
   pxPerMs: number;
   visibleFrom: number;
   visibleTo: number;
 }) {
-  const { data } = draft;
   if (!data) return null;
   const { beats, firstBarBeat, beatsPerBar } = data;
-  const first = beatIndexAt(beats, visibleFrom / 1000);
-  const last = beatIndexAt(beats, visibleTo / 1000);
+  const first = beatIndexAt(beats, (visibleFrom - offsetMs) / 1000);
+  const last = beatIndexAt(beats, (visibleTo - offsetMs) / 1000);
   const lines = [];
   for (let i = first; i <= last; i++) {
-    const ms = beats[i] * 1000;
+    const ms = offsetMs + beats[i] * 1000;
     if (ms < visibleFrom || ms > visibleTo) continue;
     const pos = barPosition(i, firstBarBeat, beatsPerBar);
     const barHead = pos?.beat === 0;
