@@ -1,6 +1,7 @@
 import { Text } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { notifyError } from "../shared/notify";
+import { useAnimationFrame } from "../shared/useAnimationFrame";
 import { listAudioOutputs } from "./audioDriver";
 import { engine, useEngine } from "./engine";
 
@@ -20,18 +21,12 @@ export function AudioMeter() {
     listAudioOutputs().then(setOutputs).catch(notifyError);
   }, []);
 
-  useEffect(() => {
-    let id = 0;
-    const tick = () => {
-      engine.audioLevels().forEach((peak, i) => {
-        const cover = covers.current[i];
-        if (cover) cover.style.height = `${(1 - barLength(peak)) * 100}%`;
-      });
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, []);
+  useAnimationFrame(() => {
+    engine.audioLevels().forEach((peak, i) => {
+      const cover = covers.current[i];
+      if (cover) cover.style.height = `${(1 - barLength(peak)) * 100}%`;
+    });
+  });
 
   return (
     <div style={{ width: 96, boxSizing: "border-box", border: "1px solid var(--mantine-color-dark-4)", padding: 6, display: "flex", flexDirection: "column", gap: 4 }}>

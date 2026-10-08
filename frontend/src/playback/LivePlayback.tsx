@@ -1,7 +1,8 @@
 import { Alert, Stack, Text } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { LightingScreens } from "../editor/LightingScreens";
 import { formatTime } from "../shared/format";
+import { useAnimationFrame } from "../shared/useAnimationFrame";
 import { AudioMeter } from "./AudioMeter";
 import { engine, useEngine } from "./engine";
 import { LiveTimeline } from "./LiveTimeline";
@@ -16,19 +17,13 @@ function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
   const clock = useRef({ currentTime: 0, paused: true, playbackRate: 1 });
   const [index, setIndex] = useState(() => songIndexAt(plan.songs, engine.position()));
 
-  useEffect(() => {
-    let id = 0;
-    const tick = () => {
-      const pos = engine.position();
-      const i = songIndexAt(plan.songs, pos);
-      setIndex(i);
-      clock.current.currentTime = pos - plan.songs[i].startSec;
-      clock.current.paused = engine.getSnapshot().session.status !== "playing";
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [plan]);
+  useAnimationFrame(() => {
+    const pos = engine.position();
+    const i = songIndexAt(plan.songs, pos);
+    setIndex(i);
+    clock.current.currentTime = pos - plan.songs[i].startSec;
+    clock.current.paused = engine.getSnapshot().session.status !== "playing";
+  });
 
   const song = plan.songs[index];
   return (
