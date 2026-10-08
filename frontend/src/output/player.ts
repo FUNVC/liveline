@@ -310,7 +310,9 @@ export class OutputPlayer {
       if (token !== this.token || slot !== this.active) return;
     }
     this.settleUntil = performance.now() + SETTLE_MS;
-    await video.play().catch(() => this.reportError(slot));
+    // 再生の開始前に pause されると（一時停止・停止・別の状態での切り替え）AbortError で拒否されるが、障害ではない。
+    // 報告するのは、動画そのものが読み込めないときだけ
+    await video.play().catch(() => video.error && this.reportError(slot));
   }
 
   private onFrame(slot: Slot, meta: VideoFrameCallbackMetadata) {
