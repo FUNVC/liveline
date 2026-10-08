@@ -164,7 +164,19 @@ class PlaybackEngine {
     this.update({ outputs: { ...outputs, [role]: { ...outputs[role], ...patch } } });
   }
 
+  /** 最後に出力へ送った状態。操作画面のプレビューが、出力と同じ規則で見せ方を決めるのに使う */
+  outputState(): OutputState {
+    return (this.output ??= this.buildOutput());
+  }
+
+  private output: OutputState | null = null;
+
   private publish() {
+    this.output = this.buildOutput();
+    this.channel.postMessage(this.output);
+  }
+
+  private buildOutput(): OutputState {
     const { live, plan, session, settings } = this.snapshot;
     const liveSettings = live?.settings ?? DEFAULT_LIVE_SETTINGS;
     const images = Object.fromEntries(
@@ -173,7 +185,7 @@ class PlaybackEngine {
         return [slot, live && file ? api.liveImageUrl(live.id, slot, file) : null];
       }),
     ) as OutputState["images"];
-    this.channel.postMessage(buildOutputState(session, plan, liveSettings, images, settings, this.syncAnchor));
+    return buildOutputState(session, plan, liveSettings, images, settings, this.syncAnchor);
   }
 
   private onMessage(msg: Message) {

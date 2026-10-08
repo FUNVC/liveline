@@ -2,7 +2,7 @@
 // 音声の基準時計から決めた期待位置に映像を合わせる（ずれが大きければシークし直し、小さければ再生速度で追従する）。
 // 次の曲は、もう一方の <video> に先読みしておき、曲の境目で切り替える。
 
-import { correct, DriftStats, expectedPos } from "../playback/clock";
+import { correct, DriftStats } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
 import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
 import { loadedLighting, loadLighting } from "../lighting/load";
@@ -10,9 +10,8 @@ import type { LyricScreen } from "../lighting/rig";
 import { screenLightsAt } from "../lighting/stage";
 import { errorMessage } from "../shared/format";
 import { drawLyricScreen, drawMotionScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
-import { isFlashing } from "../playback/syncTest";
 import { videoFrame, videoPosition } from "../playback/videoRange";
-import { visualAt } from "../playback/transition";
+import { lookAt, outputPos, visualAt } from "../playback/transition";
 
 // 先読みした映像が期待位置のこれ以内なら、シークせずそのまま再生する
 const SKIP_SEEK_SEC = 0.1;
@@ -124,10 +123,9 @@ export class OutputPlayer {
     return (this.role in s.offsetsMs ? s.offsetsMs[this.role as OutputRole] : 0) / 1000;
   }
 
-  // この出力が見せるライブの位置。補正を足す。再生中は、音声が鳴り出す前（開始の余裕の間）なら開始位置より手前になる
+  // この出力が見せるライブの位置。補正を足す
   private posAt(s: OutputState, epochMs: number): number {
-    const base = s.phase === "playing" && s.anchor ? expectedPos(s.anchor, epochMs) : s.posSec;
-    return base + this.offsetSec(s);
+    return outputPos(s, this.offsetSec(s), epochMs);
   }
 
   // リリックの出力ウィンドウだけ canvas で合成する。操作画面のプレビューは、横長の映像を照明なしでそのまま出す
@@ -374,21 +372,15 @@ export class OutputPlayer {
     const black = { video: 0, hold: 0, cover: 1, still: 0, flash: 0 };
     if (!s) return this.show(black);
 
-    if (s.syncTest) {
+    const v = lookAt(s, this.kind, this.offsetSec(s), now);
+    if (v.kind === "flash") {
       this.setStill(null);
-      return this.show({ ...black, flash: isFlashing(expectedPos(s.syncTest, now) + this.offsetSec(s)) ? 1 : 0 });
+      return this.show({ ...black, flash: v.on ? 1 : 0 });
     }
-    if (s.phase === "standby") {
-      this.setStill(s.images[this.kind === "lyric" ? "standbyLyric" : "standbyMotion"]);
-      return this.show({ ...black, cover: 0, still: 1 });
-    }
-    if (s.phase === "ended" && s.endedAtEpochMs !== null) return this.renderEnded(s, s.endedAtEpochMs - this.offsetSec(s) * 1000, now);
-    if (!s.range) return this.show(black);
-
-    const v = visualAt(s.songs, s.range, s.transition, this.posAt(s, now));
-    if (v.kind === "ended") {
-      const endAt = s.anchor ? s.anchor.atEpochMs + (s.range.endSec - s.anchor.posSec) * 1000 - this.offsetSec(s) * 1000 : now;
-      return this.renderEnded(s, endAt, now);
+    if (v.kind === "image") {
+      for (const slot of this.slots) slot.video.pause();
+      this.setStill(v.url);
+      return this.show({ ...black, still: v.opacity });
     }
     // 再生中に曲の境目を越えたら、先読みした次の曲へ切り替える
     if (this.active?.index !== v.index) this.activate(v.index, s.phase === "playing" && this.active?.index === v.index - 1);
@@ -414,14 +406,4 @@ export class OutputPlayer {
     drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });
   }
 
-  // 通しの終了後は、音声を止めて映像を黒にし、終了画像を黒からフェードインする。リハーサルは黒のまま待機に戻る
-  private renderEnded(s: OutputState, endAt: number, now: number) {
-    for (const slot of this.slots) slot.video.pause();
-    const image = this.kind === "lyric" ? s.images.endLyric : s.images.endMotion;
-    const shown = s.mode === "live" ? image : null;
-    this.setStill(shown);
-    const t = (now - endAt) / 1000;
-    const fade = s.endFadeSec > 0 ? Math.max(0, Math.min(1, t / s.endFadeSec)) : t >= 0 ? 1 : 0;
-    this.show({ video: 0, hold: 0, cover: 1, still: shown ? fade : 0, flash: 0 });
-  }
 }

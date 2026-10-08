@@ -9,10 +9,13 @@ import { engine, useEngine } from "./engine";
 import { LiveTimeline } from "./LiveTimeline";
 import { LiveTransport } from "./LiveTransport";
 import { useSongData } from "./songData";
+import { nowEpochMs } from "./protocol";
 import { songIndexAt } from "./timeline";
+import { lookAt } from "./transition";
 import { useConfirm } from "./useConfirm";
 
-// 再生位置にある曲の映像・照明を、曲ページと同じプレビューで出す。映像の動きは再生位置に合わせる
+// 再生位置にある曲の映像・照明を、曲ページと同じプレビューで出す。映像の動きは再生位置に合わせる。
+// 曲間のフェード・クロスフェード・開始前と終了後の画像は、出力と同じ規則（lookAt、補正 0）で重ねる
 function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
   const { plan } = useEngine();
   const clock = useRef({ currentTime: 0, paused: true, playbackRate: 1 });
@@ -22,9 +25,9 @@ function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
 
   useAnimationFrame(() => {
     const pos = engine.position();
-    const i = songIndexAt(plan.songs, pos);
-    if (i !== index) rerender();
-    clock.current.currentTime = pos - plan.songs[i].startSec;
+    if (songIndexAt(plan.songs, pos) !== index) rerender();
+    // 描き直すまでは、描いている曲の位置のまま進める（別の曲の動画を、次の曲の位置へシークしないため）
+    clock.current.currentTime = pos - plan.songs[index].startSec;
     clock.current.paused = engine.getSnapshot().session.status !== "playing";
   });
 
@@ -38,6 +41,7 @@ function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
       motionLit={song.motionLit}
       tracks={data.get(song.itemId)!.tracks}
       clock={clock}
+      look={(kind) => lookAt(engine.outputState(), kind, 0, nowEpochMs())}
     />
   );
 }
