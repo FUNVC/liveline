@@ -52,7 +52,7 @@ export function SetlistPanel({
   songs: ProjectSummary[];
   // 本番再生中は曲順を変えられない
   locked: boolean;
-  onSave: (patch: Partial<Live>) => Promise<void>;
+  onSave: (patch: Partial<Live>) => Promise<boolean>;
 }) {
   const navigate = useNavigate();
   const [unusedOpened, { toggle: toggleUnused }] = useDisclosure(false);
@@ -99,8 +99,7 @@ export function SetlistPanel({
     promptName("楽曲名", async (name) => {
       try {
         const song = await api.createSong(live.id, name);
-        await onSave({ setlist: [...setlist, itemOf(song.id)] });
-        navigate(songPath(live.id, song.id));
+        if (await onSave({ setlist: [...setlist, itemOf(song.id)] })) navigate(songPath(live.id, song.id));
       } catch (e) {
         notifyError(e);
       }

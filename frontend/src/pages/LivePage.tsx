@@ -67,17 +67,20 @@ export function LivePage() {
     void engine.setLive(live);
   }, [live]);
 
-  // 保存が終わるまで待てるよう Promise を返す。失敗したときは通知して、画面をサーバーの内容に戻す
+  // 保存が終わるまで待てるよう Promise を返す（成功したかどうか）。失敗したときは通知して、画面をサーバーの内容に戻す。
+  // 戻すための読み込みも列に入れ、あとに続く保存より先にサーバーを読まないようにする
   const saveLive = async (patch: Partial<Live>) => {
-    if (!latest.current) return;
+    if (!latest.current) return false;
     const next = { ...latest.current, ...patch };
     setLive(next);
     try {
       await saveLiveInOrder(() => api.saveLive(next));
+      return true;
     } catch (e) {
       notifyError(e);
-      const saved = await api.getLive(next.id).catch(notifyError);
+      const saved = await saveLiveInOrder(() => api.getLive(next.id)).catch(notifyError);
       if (saved && latest.current?.id === saved.id) setLive(saved);
+      return false;
     }
   };
 

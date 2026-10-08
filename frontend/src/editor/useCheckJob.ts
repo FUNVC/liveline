@@ -37,9 +37,14 @@ export const checkRunning = () => current !== null;
 
 // 完了まで 1 秒ごとに状態を確認する
 function follow(jobId: string) {
+  // 応答が 1 秒より遅いと次の確認が重なるので、前の応答を待つ
+  let polling = false;
   const timer = setInterval(async () => {
+    if (polling) return;
+    polling = true;
     try {
       const job = await api.getJob(jobId);
+      if (current?.jobId !== jobId) return clearInterval(timer);
       if (job.status === "running") {
         set({ ...current!, stage: job.stage });
         return;
@@ -53,6 +58,8 @@ function follow(jobId: string) {
       clearInterval(timer);
       set(null);
       notifyError(e);
+    } finally {
+      polling = false;
     }
   }, 1000);
 }
