@@ -179,6 +179,17 @@ describe("壊れたファイル", () => {
     expect(((await res.json()) as any).detail).toContain("project.json が壊れています");
   });
 
+  test("project.json の id がフォルダ名と違う曲は読めない扱いにし、別の曲を上書きしない", async () => {
+    const ctx = setup();
+    const a = await ctx.createProject("A");
+    const b = await ctx.createProject("B");
+    writeFileSync(songFile(ctx, a.id, "project.json"), JSON.stringify({ ...b, name: "A の中身" }));
+    expect((await ctx.app.request(`${SONGS}/${a.id}`)).status).toBe(500);
+    expect((await ctx.upload(a.id)).status).toBe(500);
+    expect((await ctx.json("PUT", `${SONGS}/${a.id}`, { ...a, name: "保存" })).status).toBe(500);
+    expect(JSON.parse(readFileSync(songFile(ctx, b.id, "project.json"), "utf-8")).name).toBe("B");
+  });
+
   test("live.json の項目が欠けたライブは、一覧から消さずに読めないライブとして返す", async () => {
     const ctx = setup();
     const other = (await (await ctx.json("POST", "/api/lives", { name: "別のライブ" })).json()) as any;

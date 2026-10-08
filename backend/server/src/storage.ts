@@ -102,14 +102,15 @@ export function createStorage(workspace: string) {
   }
 
   async function readProject(liveId: string, songId: string): Promise<ProjectData> {
-    const project = await readProjectFile(path.join(songDir(liveId, songId), "project.json"));
+    const project = await readProjectFile(path.join(songDir(liveId, songId), "project.json"), songId);
     if (!project) throw new HttpError(404);
     return project;
   }
 
   // 書き込み途中の失敗でプロジェクトファイルが壊れないよう、一時ファイル経由で置き換える
-  async function writeProject(liveId: string, data: ProjectData): Promise<void> {
-    await writeJson(path.join(songDir(liveId, data.id), "project.json"), data);
+  // 保存先は中身の id ではなく引数で決める
+  async function writeProject(liveId: string, songId: string, data: ProjectData): Promise<void> {
+    await writeJson(path.join(songDir(liveId, songId), "project.json"), data);
   }
 
   async function createProject(liveId: string, name: string): Promise<ProjectData> {
@@ -122,7 +123,7 @@ export function createStorage(workspace: string) {
       audio: null,
       alignment: { offsetMs: 0, scale: 1 },
     };
-    await guarded(liveId, `project:${id}`, () => writeProject(liveId, data));
+    await guarded(liveId, `project:${id}`, () => writeProject(liveId, id, data));
     return data;
   }
 
@@ -249,7 +250,7 @@ export function createStorage(workspace: string) {
   function updateProject(liveId: string, songId: string, update: (project: ProjectData) => ProjectData): Promise<ProjectData> {
     return guarded(liveId, `project:${songId}`, async () => {
       const next = update(await readProject(liveId, songId));
-      await writeProject(liveId, next);
+      await writeProject(liveId, songId, next);
       return next;
     });
   }

@@ -134,9 +134,11 @@ function migrateProject(data: Record<string, any>): ProjectData {
   return data as ProjectData;
 }
 
-function parseProject(raw: unknown): ProjectData {
+// id がフォルダ名と違う project.json（フォルダの複製などで起きる）は、保存先を取り違えないよう読めない扱いにする
+function parseProject(raw: unknown, songId: string): ProjectData {
   if (!isObject(raw)) throw new Error("オブジェクトではありません");
   const data = migrateProject(raw);
+  if (data.id !== songId) throw new Error("id がフォルダ名と違います");
   if (typeof data.name !== "string") throw new Error("name がありません");
   data.audio ??= null;
   const { audio } = data;
@@ -201,6 +203,6 @@ async function readRecord<T>(file: string, parse: (raw: unknown) => T): Promise<
   }
 }
 
-export const readProjectFile = (file: string) => readRecord(file, parseProject);
+export const readProjectFile = (file: string, songId: string) => readRecord(file, (raw) => parseProject(raw, songId));
 export const readLedgerFile = (file: string) => readRecord(file, parseLedger);
 export const readLiveFile = (file: string, liveId: string) => readRecord(file, (raw) => parseLive(raw, liveId));
