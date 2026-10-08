@@ -150,7 +150,7 @@ export function createStorage(workspace: string) {
       audio: null,
       alignment: { offsetMs: 0, scale: 1 },
     };
-    await writeProject(liveId, data);
+    await guarded(liveId, `project:${id}`, () => writeProject(liveId, data));
     return data;
   }
 
@@ -235,9 +235,46 @@ export function createStorage(workspace: string) {
     return run;
   }
 
+  // ライブ単位の排他。ふだんの書き込み（曲の保存・音源や画像の登録など）は同時に進めてよいが、
+  // エクスポートと取り込みはライブのフォルダ全体を読む・入れ替えるので、その間はそのライブへの書き込みを止める。
+  // 書き込みの中から別の書き込みを呼ぶと、排他が待っている間に止まったままになるので、入れ子にしない
+  const writing = new Map<string, Set<Promise<unknown>>>();
+  const locked = new Map<string, Promise<unknown>>();
+
+  async function liveWrite<T>(liveId: string, task: () => Promise<T>): Promise<T> {
+    while (locked.has(liveId)) await locked.get(liveId)!.catch(() => {});
+    const run = task();
+    const running = writing.get(liveId) ?? new Set();
+    writing.set(liveId, running);
+    running.add(run);
+    try {
+      return await run;
+    } finally {
+      running.delete(run);
+      if (running.size === 0) writing.delete(liveId);
+    }
+  }
+
+  async function liveExclusive<T>(liveId: string, task: () => Promise<T>): Promise<T> {
+    while (locked.has(liveId)) await locked.get(liveId)!.catch(() => {});
+    const run = (async () => {
+      await Promise.allSettled(writing.get(liveId) ?? []);
+      return task();
+    })();
+    locked.set(liveId, run);
+    try {
+      return await run;
+    } finally {
+      locked.delete(liveId);
+    }
+  }
+
+  // 同じ対象への読み書きを順番に行い、ライブのエクスポート・取り込みとは重ねない
+  const guarded = <T>(liveId: string, key: string, task: () => Promise<T>) => liveWrite(liveId, () => serialized(key, task));
+
   // 読んでから書くまでの間に別の保存（自動保存と音源の登録など）が入って、更新が消えないようにする
   function updateProject(liveId: string, songId: string, update: (project: ProjectData) => ProjectData): Promise<ProjectData> {
-    return serialized(`project:${songId}`, async () => {
+    return guarded(liveId, `project:${songId}`, async () => {
       const next = update(await readProject(liveId, songId));
       await writeProject(liveId, next);
       return next;
@@ -279,7 +316,7 @@ export function createStorage(workspace: string) {
     songId: string,
     make: (existing: AssetVersion[]) => Promise<{ version: AssetVersion; created: boolean }>,
   ): Promise<{ version: AssetVersion; created: boolean }> {
-    return serialized(`versions:${songId}`, async () => {
+    return guarded(liveId, `versions:${songId}`, async () => {
       const file = path.join(songDir(liveId, songId), "versions.json");
       const existing = await readLedger(file);
       const result = await make(existing);
@@ -313,12 +350,12 @@ export function createStorage(workspace: string) {
   }
 
   function writeLive(live: Live): Promise<void> {
-    return serialized(`live:${live.id}`, () => writeJson(liveFile(live.id), live));
+    return guarded(live.id, `live:${live.id}`, () => writeJson(liveFile(live.id), live));
   }
 
   // 読んでから書くまでの間に別の更新が入らないようにする（セットリストの保存と画像の登録が重なりうる）
   function updateLive(liveId: string, update: (live: Live) => Live | Promise<Live>): Promise<Live> {
-    return serialized(`live:${liveId}`, async () => {
+    return guarded(liveId, `live:${liveId}`, async () => {
       const live = await update(await readLive(liveId));
       await writeJson(liveFile(liveId), live);
       return live;
@@ -356,5 +393,7 @@ export function createStorage(workspace: string) {
     writeLive,
     updateLive,
     listLives,
+    liveWrite,
+    liveExclusive,
   };
 }

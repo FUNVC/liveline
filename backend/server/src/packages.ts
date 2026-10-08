@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { text } from "node:stream/consumers";
 import { Hono } from "hono";
@@ -55,11 +56,13 @@ const songIdOf = (rel: string) => /^songs\/([^/]+)\//.exec(rel)?.[1];
 async function writeZip(liveDir: string, zipFile: string) {
   const files = await listFiles(liveDir);
   const zip = new yazl.ZipFile();
+  // ファイルの読み込みに失敗すると yazl は ZipFile 自身に error を出す。受けないとプロセスが落ちるので、出力を止めて pipeline を失敗させる
+  zip.on("error", (e) => (zip.outputStream as Readable).destroy(e));
   // 動画・音源は圧縮済みで、圧縮しても小さくならない。数 GB を圧縮する時間をかけない
   for (const { rel } of files) zip.addFile(path.join(liveDir, rel), rel, { compress: false });
   zip.end();
-  // 書き途中の zip を残さないよう、書き終えてから名前を付ける
-  const tmp = `${zipFile}.tmp`;
+  // 書き途中の zip を残さないよう、書き終えてから名前を付ける。同じ保存先へのエクスポートが重なっても混ざらないよう、毎回名前を変える
+  const tmp = `${zipFile}.${randomUUID()}.tmp`;
   try {
     await pipeline(zip.outputStream, createWriteStream(tmp));
     await rename(tmp, zipFile);
@@ -146,7 +149,7 @@ export function packagesRoutes(storage: Storage) {
     const live = await storage.readLive(c.req.param("id"));
     const body = await c.req.json().catch(() => null);
     assertZipPath(body?.file);
-    const result = await writeZip(storage.liveDir(live.id), body.file);
+    const result = await storage.liveExclusive(live.id, () => writeZip(storage.liveDir(live.id), body.file));
     return c.json({ file: body.file, ...result });
   });
 

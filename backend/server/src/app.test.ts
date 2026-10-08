@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -625,7 +625,27 @@ describe("素材バージョンとライブ", () => {
       // 書き込み先のフォルダがない
       const missing = path.join(dir, "missing-dir", "live.zip");
       expect((await packageTo(ctx, live, missing)).status).toBe(500);
-      expect(existsSync(`${missing}.tmp`)).toBe(false);
+    });
+
+    test("ライブのファイルを読めないとき、server は落ちずに 500 を返し、途中のファイルを残さない", async () => {
+      const ctx = setup();
+      const live = await ctx.live();
+      const unreadable = path.join(ctx.workspace, "lives", LIVE, "images", "unreadable.png");
+      mkdirSync(path.dirname(unreadable), { recursive: true });
+      writeFileSync(unreadable, "img");
+      chmodSync(unreadable, 0);
+      const zip = newZip();
+      expect((await packageTo(ctx, live, zip)).status).toBe(500);
+      expect(readdirSync(path.dirname(zip))).toEqual([]);
+    });
+
+    test("エクスポート中のライブへの書き込みは、エクスポートが終わるまで待つ", async () => {
+      const { ctx, live } = await populated();
+      const order: string[] = [];
+      const exporting = Promise.resolve(packageTo(ctx, live, newZip())).then(() => order.push("export"));
+      const saving = Promise.resolve(ctx.json("PUT", `/api/lives/${live.id}`, { name: "保存", setlist: [], settings: live.settings })).then(() => order.push("save"));
+      await Promise.all([exporting, saving]);
+      expect(order).toEqual(["export", "save"]);
     });
 
     test("同じライブがあれば置き換えを指定するまで取り込まず、置き換えるとフォルダごと入れ替わる", async () => {

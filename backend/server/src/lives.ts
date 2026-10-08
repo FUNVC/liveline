@@ -191,11 +191,12 @@ export function livesRoutes(storage: Storage) {
     const bytes = Buffer.from(await c.req.arrayBuffer());
     if (bytes.length === 0) throw new HttpError(422, "画像が必要です");
     const dir = storage.liveImagesDir(id);
-    await mkdir(dir, { recursive: true });
     // 置き換えるたびに名前が変わるので、画面側は URL が違えば新しい画像だと分かる
     const file = `${slot}-${randomUUID()}${ext}`;
-    await writeFile(path.join(dir, file), bytes);
     return c.json(await storage.updateLive(id, async (live) => {
+      // ライブのエクスポート・取り込みと重ならないよう、ファイルもライブの更新の中で置く
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, file), bytes);
       await removeSlotFiles(dir, slot, file);
       return { ...live, settings: { ...live.settings, images: { ...live.settings.images, [slot]: file } } };
     }));

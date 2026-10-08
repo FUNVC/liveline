@@ -5,6 +5,7 @@
 // 途中で失敗しても、送信済みのセグメントは残るので、同じ内容でもう一度始めれば続きから再開できる。
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -48,6 +49,7 @@ export function exportsRoutes(storage: Storage) {
   });
 
   app.put("/api/lives/:liveId/songs/:songId/exports/:signature/segments/:index", async (c) => {
+    const { liveId } = c.req.param();
     const dir = await exportDir(c);
     const index = Number(c.req.param("index"));
     if (!Number.isInteger(index) || index < 0 || index >= MAX_SEGMENTS) {
@@ -57,11 +59,14 @@ export function exportsRoutes(storage: Storage) {
     // FFmpeg は中身を見て形式を判断し、形式によっては別のファイルや URL を読みに行く。
     // MP4（先頭近くに ftyp ボックスがある）以外は受け付けない
     if (data.subarray(4, 8).toString("latin1") !== "ftyp") throw new HttpError(400, "MP4 ではありません");
-    await mkdir(dir, { recursive: true });
-    // 受信の途中で止まっても、途中までのファイルをセグメントとして扱わないよう、一時ファイル経由で置く
-    const tmp = path.join(dir, `segment_${String(index).padStart(5, "0")}.tmp`);
-    await writeFile(tmp, data);
-    await rename(tmp, path.join(dir, segmentName(index)));
+    await storage.liveWrite(liveId, async () => {
+      await mkdir(dir, { recursive: true });
+      // 受信の途中で止まっても、途中までのファイルをセグメントとして扱わないよう、一時ファイル経由で置く
+      // 同じ番号の送信が重なっても混ざらないよう、毎回名前を変える
+      const tmp = path.join(dir, `segment_${String(index).padStart(5, "0")}.${randomUUID()}.tmp`);
+      await writeFile(tmp, data);
+      await rename(tmp, path.join(dir, segmentName(index)));
+    });
     return c.json({});
   });
 
@@ -118,7 +123,7 @@ export function exportsRoutes(storage: Storage) {
 
   app.delete("/api/lives/:liveId/songs/:songId/exports/:signature", async (c) => {
     const dir = await exportDir(c);
-    await rm(dir, { recursive: true, force: true });
+    await storage.liveWrite(c.req.param("liveId"), () => rm(dir, { recursive: true, force: true }));
     return c.json({});
   });
 
