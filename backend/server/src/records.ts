@@ -82,6 +82,12 @@ export function parseSetlistItem(raw: unknown): SetlistItem {
   };
 }
 
+// 曲ページは 1 曲につき 1 項目を前提にしているので、同じ曲を 2 回入れさせない
+export function assertUniqueItems(setlist: SetlistItem[]) {
+  if (new Set(setlist.map((item) => item.id)).size !== setlist.length) throw new HttpError(422, "セットリストの項目 id が重複しています");
+  if (new Set(setlist.map((item) => item.songId)).size !== setlist.length) throw new HttpError(422, "同じ曲はセットリストに 1 回だけ入れられます");
+}
+
 export function parseTransition(value: unknown): Pick<LiveSettings, "transition" | "endFadeSec"> {
   const { transition, endFadeSec } = (value ?? {}) as Partial<LiveSettings>;
   if (!transition || !TRANSITION_MODES.includes(transition.mode)) throw new HttpError(422, "settings.transition.mode が必要です");

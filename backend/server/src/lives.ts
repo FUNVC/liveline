@@ -7,7 +7,7 @@ import { DEFAULT_LIVE_SETTINGS, LIVE_IMAGE_SLOTS, LATEST_VERSION, type AssetVers
 import { Hono } from "hono";
 import { BrokenFileError, HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
-import { IMAGE_EXTENSIONS, isId, parseOutputs, parseSetlistItem, parseTransition } from "./records.ts";
+import { assertUniqueItems, IMAGE_EXTENSIONS, isId, parseOutputs, parseSetlistItem, parseTransition } from "./records.ts";
 import type { Storage } from "./storage.ts";
 
 // 曲の台帳。曲がこのライブになければ 422。
@@ -60,7 +60,7 @@ async function checkVersions(storage: Storage, liveId: string, items: SetlistIte
 async function parseSetlist(storage: Storage, liveId: string, value: unknown, current: SetlistItem[]): Promise<SetlistItem[]> {
   if (!Array.isArray(value)) throw new HttpError(422, "setlist が必要です");
   const items = value.map(parseSetlistItem);
-  if (new Set(items.map((item) => item.id)).size !== items.length) throw new HttpError(422, "セットリストの項目 id が重複しています");
+  assertUniqueItems(items);
   await checkVersions(storage, liveId, items, current);
   return items;
 }

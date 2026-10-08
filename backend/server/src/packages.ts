@@ -12,7 +12,7 @@ import { Hono } from "hono";
 import yauzl from "yauzl";
 import yazl from "yazl";
 import { BrokenFileError, HttpError } from "./errors.ts";
-import { readLedgerFile, readLiveFile, readProjectFile, UUID } from "./records.ts";
+import { assertUniqueItems, readLedgerFile, readLiveFile, readProjectFile, UUID } from "./records.ts";
 import type { Storage } from "./storage.ts";
 
 const BROKEN_ZIP = "エクスポートしたライブの zip ではありません";
@@ -122,7 +122,9 @@ async function extractZip(file: string, dest: string) {
 async function assertReadable(staging: string, liveId: string, songIds: Iterable<string>) {
   try {
     // 大文字小文字を区別しない環境では、別名のエントリが live.json を上書きしうる。実際に展開された live.json で確かめる
-    if (!(await readLiveFile(path.join(staging, "live.json"), liveId))) throw new HttpError(422, BROKEN_ZIP);
+    const live = await readLiveFile(path.join(staging, "live.json"), liveId);
+    if (!live) throw new HttpError(422, BROKEN_ZIP);
+    assertUniqueItems(live.setlist);
     for (const songId of songIds) {
       if (!UUID.test(songId)) throw new HttpError(422, BROKEN_ZIP);
       const songDir = path.join(staging, "songs", songId);

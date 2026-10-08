@@ -560,7 +560,7 @@ describe("素材バージョンとライブ", () => {
     expect((await ctx.live()).setlist).toEqual([{ ...item, motionVersionId: motion.id, lyricOffsetMs: 120 }]);
   });
 
-  test("同じ曲を複数回配置できるが、存在しない曲・バージョン、種類違いのバージョンは保存できない", async () => {
+  test("同じ曲の 2 回目の配置・存在しない曲・バージョン、種類違いのバージョンは保存できない", async () => {
     const ctx = setup();
     const song = await ctx.createProject("曲");
     const live = await ctx.live();
@@ -570,7 +570,7 @@ describe("素材バージョンとライブ", () => {
     const lighting = (await (await registerLighting(ctx, song.id)).json()) as any;
     const missing = "00000000-0000-4000-8000-000000000000";
 
-    expect((await put([item("a"), item("b")])).status).toBe(200);
+    expect((await put([item("a"), item("b")])).status).toBe(422);
     expect((await put([item("a"), item("a")])).status).toBe(422);
     expect((await put([item("a", { songId: missing })])).status).toBe(422);
     expect((await put([item("a", { motionVersionId: missing })])).status).toBe(422);
@@ -841,6 +841,8 @@ describe("素材バージョンとライブ", () => {
         [liveJson, project({ audio: { ...audio, path: "../../../../etc/passwd" } })],
         // id がフォルダ名と違う曲・中身が null の曲
         [liveJson, project({ id: VERSION })],
+        // 同じ曲が 2 回入ったセットリスト
+        [["live.json", JSON.stringify({ ...live, setlist: ["a", "b"].map((id) => ({ id, songId: SONG, lyricVersionId: null, motionVersionId: null, lightingVersionId: null })) })], project()],
         [liveJson, [`songs/${SONG}/project.json`, "null"]],
         // 画像がライブのフォルダの外を指す・出力の設定がない
         [["live.json", JSON.stringify({ ...live, settings: { ...live.settings, images: { ...live.settings.images, endLyric: "../../../../etc/hosts" } } })]],
