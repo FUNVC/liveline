@@ -1,6 +1,7 @@
 import { Alert, Stack, Text } from "@mantine/core";
-import { useRef, useState } from "react";
+import { useReducer, useRef } from "react";
 import { LightingScreens } from "../editor/LightingScreens";
+import { ErrorBoundary } from "../shared/ErrorBoundary";
 import { formatTime } from "../shared/format";
 import { useAnimationFrame } from "../shared/useAnimationFrame";
 import { AudioMeter } from "./AudioMeter";
@@ -15,12 +16,14 @@ import { useConfirm } from "./useConfirm";
 function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
   const { plan } = useEngine();
   const clock = useRef({ currentTime: 0, paused: true, playbackRate: 1 });
-  const [index, setIndex] = useState(() => songIndexAt(plan.songs, engine.position()));
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // 曲の番号は state に持たず、描画のたびにいまの計画と位置から求める。計画が変わった直後に、古い番号で曲を引かないため
+  const index = songIndexAt(plan.songs, engine.position());
 
   useAnimationFrame(() => {
     const pos = engine.position();
     const i = songIndexAt(plan.songs, pos);
-    setIndex(i);
+    if (i !== index) rerender();
     clock.current.currentTime = pos - plan.songs[i].startSec;
     clock.current.paused = engine.getSnapshot().session.status !== "playing";
   });
@@ -88,7 +91,21 @@ export function LivePlayback() {
   return (
     <Stack gap="sm">
       {element}
-      <LiveTimeline plan={plan} data={data} leading={<LiveTransport />} preview={<LivePreview data={data} />} audioOutput={<AudioMeter />} onSeek={seek} />
+      {/* タイムラインやプレビューの描画が落ちても、再生の操作（一時停止・停止）は残す */}
+      <ErrorBoundary label="タイムライン" keep={<LiveTransport />}>
+        <LiveTimeline
+          plan={plan}
+          data={data}
+          leading={<LiveTransport />}
+          preview={
+            <ErrorBoundary label="プレビュー">
+              <LivePreview data={data} />
+            </ErrorBoundary>
+          }
+          audioOutput={<AudioMeter />}
+          onSeek={seek}
+        />
+      </ErrorBoundary>
       <PlaybackAlerts />
     </Stack>
   );
