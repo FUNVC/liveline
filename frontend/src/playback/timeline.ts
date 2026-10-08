@@ -9,6 +9,8 @@ export type PlanSong = Span & {
   audioUrl: string;
   lyricUrl: string;
   motionUrl: string;
+  // モーション映像がムービングLEDの焼き込み済みか。操作画面のプレビューで、光を重ねるかを決める
+  motionLit: boolean;
   // 動画の位置 = 曲の位置 + オフセット
   lyricOffsetSec: number;
   motionOffsetSec: number;

@@ -9,7 +9,7 @@ import { upgradeLighting, type LightingDataV2 } from "../lighting/editing";
 import type { LyricScreen } from "../lighting/rig";
 import { stageAt } from "../lighting/stage";
 import { compileLanes, type Tracks } from "../lighting/track";
-import { drawLyricScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
+import { drawLyricScreen, drawMotionScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
 import { isFlashing } from "../playback/syncTest";
 import { videoFrame, videoPosition } from "../playback/videoRange";
 import { visualAt } from "../playback/transition";
@@ -39,7 +39,8 @@ class Slot {
     this.url = url;
     this.errorReported = false;
     this.lastMediaTime = null;
-    this.video.src = url;
+    if (url) this.video.src = url;
+    else this.video.removeAttribute("src");
   }
 
   reload() {
@@ -289,6 +290,8 @@ export class OutputPlayer {
     const s = this.state!;
     const token = this.token;
     const { video } = slot;
+    // 映像がない曲は、動かすものがない（NO VIDEO を出す）
+    if (!slot.url) return;
     video.playbackRate = 1;
     if (s.phase === "paused") {
       video.pause();
@@ -332,9 +335,10 @@ export class OutputPlayer {
     } else slot.video.playbackRate = c.rate;
   }
 
-  private show(opacity: { video: number; hold: number; cover: number; still: number; flash: number }) {
-    for (const slot of this.slots) slot.video.style.opacity = !this.composited && slot === this.active ? String(opacity.video) : "0";
-    this.screen.style.opacity = this.composited ? String(opacity.video) : "0";
+  // onScreen のとき、<video> ではなく canvas を見せる（リリックの出力、または映像がない曲の NO VIDEO）
+  private show(opacity: { video: number; hold: number; cover: number; still: number; flash: number }, onScreen = this.composited) {
+    for (const slot of this.slots) slot.video.style.opacity = !onScreen && slot === this.active ? String(opacity.video) : "0";
+    this.screen.style.opacity = onScreen ? String(opacity.video) : "0";
     this.hold.style.opacity = String(opacity.hold);
     this.cover.style.opacity = String(opacity.cover);
     this.still.style.opacity = String(opacity.still);
@@ -380,14 +384,17 @@ export class OutputPlayer {
     // 範囲外の間は、動画を止めて黒を出す。曲の長さは動画によらないので、次の曲へは音源の尺で切り替わる
     const outside = !!this.active && this.outside(s, now, this.active);
     // 合成する出力は、範囲外でも照明を描くので、canvas は出したままにする
+    const noVideo = this.urlOf(s, v.index) === "";
+    const onScreen = this.composited || noVideo;
     if (this.composited) this.drawLyric(s, v.index, now);
-    this.show({ video: outside && !this.composited ? 0 : 1, hold: this.holdVisible ? v.crossfade : 0, cover: 1 - v.opacity, still: 0, flash: 0 });
+    else if (noVideo) drawMotionScreen(this.screenCtx, { kind: "none" });
+    this.show({ video: outside && !onScreen ? 0 : 1, hold: this.holdVisible ? v.crossfade : 0, cover: 1 - v.opacity, still: 0, flash: 0 }, onScreen);
   };
 
   private drawLyric(s: OutputState, index: number, now: number) {
     const video = this.active?.video;
     const song = s.songs[index];
-    const frame = video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
+    const frame = !song.lyricUrl ? { kind: "none" as const } : video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
     const tracks = this.tracks.get(song.lightingUrl);
     const stage = tracks && stageAt(tracks, this.posAt(s, now) - song.startSec);
     drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });

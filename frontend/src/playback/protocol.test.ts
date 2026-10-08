@@ -4,7 +4,7 @@ import { buildOutputState } from "./protocol";
 import type { SessionState } from "./session";
 import { buildPlan } from "./timeline";
 
-const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", lyricOffsetSec: 0.5, motionOffsetSec: -1, lightingUrl: "li", durationSec: 10 }]);
+const plan = buildPlan([{ itemId: "i", songId: "s", name: "n", audioUrl: "a", lyricUrl: "l", motionUrl: "m", motionLit: false, lyricOffsetSec: 0.5, motionOffsetSec: -1, lightingUrl: "li", durationSec: 10 }]);
 const session = (patch: Partial<SessionState>): SessionState => ({
   status: "standby",
   mode: null,

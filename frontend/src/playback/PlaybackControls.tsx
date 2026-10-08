@@ -91,14 +91,14 @@ export function PlaybackControls() {
             事前チェック
           </Button>
           <Text size="xs" c="dimmed">
-            全曲の音源・リリック映像・モーション映像が選ばれていて、読み込めるかを確かめます。再生の開始前にも自動で行い、不足があれば開始を止めます。
+            全曲の音源と、選んだ映像・照明が読み込めるかを確かめます。映像を選んでいない曲は NO VIDEO で再生します。再生の開始前にも自動で行い、不足があれば開始を止めます。
           </Text>
         </Group>
         {preflight &&
           (preflight.problems.length === 0 ? (
-            <Alert color="green">必須の素材はすべてそろっていて、読み込めます。</Alert>
+            <Alert color="green">音源と、選んだ素材はすべて読み込めます。</Alert>
           ) : (
-            <Alert color="red" title="必須の素材に不足があります">
+            <Alert color="red" title="素材に問題があります">
               {preflight.problems.map((p) => (
                 <Text key={`${p.itemId}-${p.asset}`} size="sm">
                   {p.songName} の{p.asset}: {p.reason}

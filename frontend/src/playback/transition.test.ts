@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildPlan, rangeFor } from "./timeline";
 import { visualAt, type Visual } from "./transition";
 
-const song = (durationSec: number) => ({ itemId: "i", songId: "s", name: "n", audioUrl: "", lyricUrl: "", motionUrl: "", lyricOffsetSec: 0, motionOffsetSec: 0, lightingUrl: "", durationSec });
+const song = (durationSec: number) => ({ itemId: "i", songId: "s", name: "n", audioUrl: "", lyricUrl: "", motionUrl: "", motionLit: false, lyricOffsetSec: 0, motionOffsetSec: 0, lightingUrl: "", durationSec });
 const plan = buildPlan([song(100), song(100), song(100)]);
 const live = rangeFor(plan, "live", 0);
 const transition = (patch: Partial<LiveSettings["transition"]>): LiveSettings["transition"] => ({

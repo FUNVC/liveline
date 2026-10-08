@@ -25,14 +25,13 @@ describe("planFromLive", () => {
     expect(plan.songs[0].lyricUrl).toBe("/api/lives/l/songs/a/versions/la/video");
   });
 
-  it("音源・リリック映像・モーション映像の不足を曲と素材ごとに挙げる", () => {
-    const { problems } = planFromLive(live([item("1", "b", null, null), item("2", "noaudio", "ln", "mn"), item("3", "gone", null, null)]), sources);
+  it("音源の不足だけを問題にする。映像が選ばれていなければ URL は空で、問題にしない", () => {
+    const { plan, problems } = planFromLive(live([item("1", "b", null, null), item("2", "noaudio", "ln", "mn"), item("3", "gone", null, null)]), sources);
     expect(problems).toEqual([
-      { itemId: "1", songName: "曲B", asset: "リリック映像", reason: "バージョンが選ばれていません" },
-      { itemId: "1", songName: "曲B", asset: "モーション映像", reason: "バージョンが選ばれていません" },
       { itemId: "2", songName: "無音源", asset: "音源", reason: "音源がありません" },
       { itemId: "3", songName: "（読み込めない曲）", asset: "音源", reason: "曲を読み込めません" },
     ]);
+    expect(plan.songs[0]).toMatchObject({ lyricUrl: "", motionUrl: "" });
   });
 
   it("照明の演出データは必須ではない。選んだ場合だけ URL になり、見つからなければ問題にする", () => {
@@ -47,13 +46,13 @@ describe("planFromLive", () => {
     expect(lit("la").problems).toHaveLength(1);
   });
 
-  it("最新を選ぶと、その時点で一番新しいバージョンを使う。バージョンがなければ、映像は問題・照明は消灯", () => {
+  it("最新を選ぶと、その時点で一番新しいバージョンを使う。バージョンがなければ、映像も照明も空", () => {
     const src = new Map<string, SongSource>([["a", { name: "曲A", audio: audio(100_000), versions: [version("l1", "lyric"), version("l2", "lyric"), version("ma", "motion")] }]]);
     const latest = planFromLive(live([{ ...item("1", "a", "latest", "latest"), lightingVersionId: "latest" }]), src);
     expect(latest).toMatchObject({ problems: [], plan: { songs: [{ lyricUrl: "/api/lives/l/songs/a/versions/l2/video", lightingUrl: "" }] } });
 
     const none = planFromLive(live([{ ...item("1", "b", "latest", "latest"), lightingVersionId: "latest" }]), sources);
-    expect(none.problems.map((p) => p.asset)).toEqual(["モーション映像"]);
+    expect(none).toMatchObject({ problems: [], plan: { songs: [{ motionUrl: "", lightingUrl: "" }] } });
   });
 
   it("種類の違うバージョンや存在しないバージョンは見つからない扱い", () => {

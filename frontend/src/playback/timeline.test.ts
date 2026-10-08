@@ -8,6 +8,7 @@ const song = (durationSec: number) => ({
   audioUrl: "",
   lyricUrl: "",
   motionUrl: "",
+  motionLit: false,
   lyricOffsetSec: 0,
   motionOffsetSec: 0,
   lightingUrl: "",
