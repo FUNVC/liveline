@@ -131,11 +131,13 @@ export class Session {
     this.set({ ...this.state, status: "fatal", anchor: null, posSec, fatalReason: reason });
   }
 
-  /** 曲順・素材が変わったら、再生位置の対応が取れないので待機に戻る */
-  setPlan(next: Plan): void {
+  /** 曲順・素材が変わったら、再生位置の対応が取れないので待機に戻る。待機に戻したら true */
+  setPlan(next: Plan): boolean {
     const same = samePlan(next, this.plan);
     this.plan = next;
-    if (!same && this.state.status !== "standby") this.stop();
+    if (same || this.state.status === "standby") return false;
+    this.stop();
+    return true;
   }
 
   private async begin(fromSec: number, playing: (anchor: Anchor) => SessionState, mode: Mode, range: Range): Promise<void> {

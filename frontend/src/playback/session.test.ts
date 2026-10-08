@@ -202,10 +202,12 @@ describe("曲順・素材の変更", () => {
     const { session } = setup();
     await session.start("live", 0);
     session.pause();
-    session.setPlan(makePlan());
+    expect(session.setPlan(makePlan())).toBe(false);
     expect(session.state.status).toBe("paused");
-    session.setPlan(buildPlan([song(50), song(100)]));
+    expect(session.setPlan(buildPlan([song(50), song(100)]))).toBe(true);
     expect(session.state.status).toBe("standby");
+    // 待機中は変わっても止めたことにならない
+    expect(session.setPlan(makePlan())).toBe(false);
   });
 
   it("照明のバージョンやモーションの照明入りが変わっても待機に戻る", async () => {

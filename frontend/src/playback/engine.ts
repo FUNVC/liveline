@@ -201,6 +201,7 @@ class PlaybackEngine {
     const seq = ++this.loadSeq;
     const { live } = this.snapshot;
     const sources = new Map<string, SongSource>();
+    let failed = false;
     if (live) {
       await Promise.all(
         [...new Set(live.setlist.map((item) => item.songId))].map(async (songId) => {
@@ -209,14 +210,17 @@ class PlaybackEngine {
             sources.set(songId, { name: project.name, audio: project.audio, versions });
           } catch {
             // 読み込めない曲は、事前チェックで不足として出る
+            failed = true;
           }
         }),
       );
     }
     if (seq !== this.loadSeq) return;
+    // 待機以外では、取得に失敗したら前回の計画のまま続ける。作り直すと読み込めない曲が尺 0 になり、計画が変わったとみなされて待機に戻ってしまう
+    if (failed && this.session.state.status !== "standby") return;
     const { plan, problems } = live ? planFromLive(live, sources) : { plan: buildPlan([]), problems: [] };
     this.selectionProblems = problems;
-    this.session.setPlan(plan);
+    if (this.session.setPlan(plan)) warn("再生を止めました", "セットリストの曲順か素材が変わったので、待機に戻しました");
     this.update({ plan });
     this.publish();
   }
