@@ -4,8 +4,7 @@ import { IconChevronDown, IconChevronRight, IconCircle, IconGripVertical, IconTr
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Live, ProjectSummary, SetlistItem } from "@liveline/shared";
-import { usePosition } from "../playback/PlaybackControls";
-import { usePlaybackActions } from "../playback/usePlaybackActions";
+import { usePlaybackActions, usePosition } from "../playback/usePlaybackActions";
 import { songPath } from "../routes";
 import { formatTime } from "../shared/format";
 import { api } from "../shared/api";

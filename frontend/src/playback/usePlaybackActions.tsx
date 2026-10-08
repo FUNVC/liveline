@@ -1,6 +1,17 @@
+import { useEffect, useState } from "react";
 import { engine, useEngine } from "./engine";
 import { songIndexAt } from "./timeline";
 import { useConfirm } from "./useConfirm";
+
+// 再生位置の表示を更新する。再生中は基準時計から決まる位置が刻々と進む
+export function usePosition(): number {
+  const [pos, setPos] = useState(() => engine.position());
+  useEffect(() => {
+    const timer = setInterval(() => setPos(engine.position()), 100);
+    return () => clearInterval(timer);
+  }, []);
+  return pos;
+}
 
 // 再生の操作。再生位置の表示と、曲ごとの開始ボタンで共通に使う
 export function usePlaybackActions(pos: number) {
