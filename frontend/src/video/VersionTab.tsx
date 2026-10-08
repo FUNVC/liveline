@@ -1,6 +1,6 @@
 // リリックビデオ・モデルビデオのタブ。本番で使うバージョンの選択、動画の取り込み、開始オフセット、音源に合わせたプレビュー
 
-import { Button, Checkbox, FileButton, Group, Stack, Text, Title } from "@mantine/core";
+import { Button, Switch, FileButton, Group, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useState, type RefObject } from "react";
 import type { LyricVersion, MotionVersion } from "@liveline/shared";
 import { LYRIC_SIZE } from "../lighting/rig";
@@ -99,7 +99,7 @@ export function VersionTab({
             )}
           </FileButton>
           {!isLyric && (
-            <Checkbox size="xs" checked={lit} onChange={(e) => setLit(e.currentTarget.checked)} label="照明入り（Blender でムービングLEDを焼き込んだもの）" />
+            <Switch size="xs" checked={lit} onChange={(e) => setLit(e.currentTarget.checked)} label="照明入り（Blender でムービングLEDを焼き込んだもの）" />
           )}
         </Group>
         {isLyric && (

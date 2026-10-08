@@ -1,4 +1,4 @@
-import { Anchor, Button, Checkbox, Progress, Stack, Text } from "@mantine/core";
+import { Anchor, Button, Switch, Progress, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import type { Project } from "../shared/api";
 import type { VideoSettings } from "../shared/presets";
@@ -17,7 +17,7 @@ export function VideoExport({ project, scene, settings }: { project: Project; sc
 
   return (
     <Stack gap="xs">
-      <Checkbox
+      <Switch
         size="xs"
         label="音源・歌詞・素材の利用権を確認済み"
         checked={confirmed}

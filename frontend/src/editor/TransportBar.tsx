@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, Kbd, SegmentedControl, Text } from "@mantine/core";
+import { Button, Switch, Group, Kbd, SegmentedControl, Text } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight, IconPlayerPause, IconPlayerPlay } from "@tabler/icons-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { formatTime } from "../shared/format";
@@ -77,7 +77,7 @@ export function TransportBar({
           </Button>
         ))}
       </Group>
-      <Checkbox size="xs" label="一時停止で再生開始位置に戻る" checked={returnOnPause} onChange={(e) => onReturnOnPause(e.currentTarget.checked)} />
+      <Switch size="xs" label="一時停止で再生開始位置に戻る" checked={returnOnPause} onChange={(e) => onReturnOnPause(e.currentTarget.checked)} />
       <SegmentedControl
         size="xs"
         data={RATES.map((r, i) => ({

@@ -1,4 +1,4 @@
-import { Checkbox, Group } from "@mantine/core";
+import { Switch, Group } from "@mantine/core";
 import { formatTime } from "../shared/format";
 import type { CharRange } from "../timing/edit";
 import { LOW_COLOR, type LaneGroup } from "../timing/laneData";
@@ -133,7 +133,7 @@ export function LaneToggles({
   return (
     <Group gap="sm">
       {groups.map((g) => (
-        <Checkbox key={g.id} size="xs" label={g.label} checked={!hidden.has(g.id)} onChange={() => onToggle(g.id)} />
+        <Switch key={g.id} size="xs" label={g.label} checked={!hidden.has(g.id)} onChange={() => onToggle(g.id)} />
       ))}
     </Group>
   );

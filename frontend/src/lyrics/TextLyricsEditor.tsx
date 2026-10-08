@@ -1,4 +1,4 @@
-import { Checkbox, Group, Stack, Text, TextInput } from "@mantine/core";
+import { Switch, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { api, type Project } from "../shared/api";
 import { marked, mergePhrase, SEPARATOR, splitPhrase } from "./lyricsText";
@@ -53,13 +53,13 @@ export function TextLyricsEditor({
       {lyrics.phrases.map((phrase, pi) => (
         <Stack key={pi} gap={4}>
           <Group gap="xs" wrap="nowrap">
-            <Checkbox
+            <Switch
               size="xs"
               checked={phrase.sung}
-              title="歌でない行はチェックを外す"
+              title="歌でない行はオフにする"
               onChange={(e) => update(withPhrase(pi, { sung: e.currentTarget.checked }))}
             />
-            <Checkbox
+            <Switch
               size="xs"
               label="頭"
               checked={phrase.blockStart ?? false}

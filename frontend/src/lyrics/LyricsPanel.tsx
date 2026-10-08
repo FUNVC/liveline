@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, Text, TextInput, Textarea } from "@mantine/core";
+import { ActionIcon, Badge, Button, Switch, FileButton, Group, Stack, Table, Text, TextInput, Textarea } from "@mantine/core";
 import { IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api, type Project } from "../shared/api";
@@ -203,10 +203,10 @@ export function LyricsPanel({
                 return (
                   <Table.Tr key={pi} c={sung ? undefined : "dimmed"}>
                     <Table.Td>
-                      <Checkbox
+                      <Switch
                         size="xs"
                         checked={sung}
-                        title="歌でない行（クレジットなど）はチェックを外す"
+                        title="歌でない行（クレジットなど）はオフにする"
                         onChange={(e) => toggleSung(pi, e.currentTarget.checked)}
                       />
                     </Table.Td>
