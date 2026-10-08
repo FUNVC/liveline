@@ -6,7 +6,8 @@ import type { Project } from "../shared/api";
 import { FORCED_DIFF_MS, MOVED_MS, tapsChanged, type Check, type Correction, type ReviewItem, type ReviewReason } from "../timing/correct";
 import { replaceRange, sameRange, units, type CharRange } from "../timing/edit";
 import { formatTime } from "../shared/format";
-import { timingsFromTaps } from "../timing/timingsFromTaps";
+import { tapTargets, wordKey } from "../shared/model";
+import type { timingsFromTaps } from "../timing/timingsFromTaps";
 import type { useCheckJob } from "./useCheckJob";
 
 const REASON_LABELS: Record<ReviewReason, string> = {
@@ -18,15 +19,13 @@ const REASON_LABELS: Record<ReviewReason, string> = {
 // 全体の遅れを引いたあとに、さらに立ち上がりへ動かした量
 const signedMs = (ms: number) => `${ms > 0 ? "+" : ""}${ms}ms`;
 
-// キー（"フレーズ番号-単語番号" か、文字ごとのキー）から単語のキーを取り出す
-const wordKeyOf = (key: string) => key.split("-").slice(0, 2).join("-");
-
 export function CheckPanel({
   project,
   update,
   job,
   check,
   correction,
+  created,
   selection,
   onSelect,
   playFrom,
@@ -37,6 +36,8 @@ export function CheckPanel({
   job: ReturnType<typeof useCheckJob>;
   check: Check | null;
   correction: Correction | null;
+  // 補正後のタップから作った確定値（Editor で計算する）
+  created: ReturnType<typeof timingsFromTaps> | null;
   selection: CharRange | null;
   onSelect: (range: CharRange) => void;
   playFrom: (sec: number) => void;
@@ -51,22 +52,15 @@ export function CheckPanel({
   const [skipped, setSkipped] = useState<Record<string, number>>({});
   const [showSkipped, setShowSkipped] = useState(false);
   const [showNoOnset, setShowNoOnset] = useState(false);
-  const created = useMemo(() => (lyrics && correction ? timingsFromTaps(lyrics, correction.taps) : null), [lyrics, correction]);
+  const wordUnits = useMemo(() => (lyrics ? units(lyrics) : []), [lyrics]);
   // 要確認の行を選ぶと、その単語全体が選択範囲になる
-  const wordRange = (key: string): CharRange => {
-    const [pi, wi] = key.split("-").map(Number);
-    return units(lyrics!).at(pi)!.words[wi];
-  };
+  const wordRange = (r: ReviewItem): CharRange => wordUnits[r.phrase].words[r.wordIndex];
   if (!lyrics) return <Text c="dimmed">歌詞を取り込むと使えます。</Text>;
   const confirmed = timings?.confirmed;
   // 要確認の行の単語が、確定値にすでに補正後の値で入っているか（元に戻すと、また要確認に出る）
-  const reflected = (key: string) => {
-    if (!confirmed || !created) return false;
-    const { from, to } = wordRange(key);
-    return sameRange(confirmed, created.timings, { from, to });
-  };
+  const reflected = (r: ReviewItem) => !!confirmed && !!created && sameRange(confirmed, created.timings, wordRange(r));
   // 立ち上がりがないだけの行は、機械で確かめられなかったという参考なので、反映しない行とは別の閉じた一覧にまとめる
-  const pending = (correction?.review ?? []).filter((r) => !reflected(r.key));
+  const pending = (correction?.review ?? []).filter((r) => !reflected(r));
   const isNoOnsetOnly = (r: ReviewItem) => r.reasons.every((reason) => reason === "noOnset");
   const isSet = (r: ReviewItem) => skipped[r.key] === taps[r.key] || isNoOnsetOnly(r);
   const mainReview = pending.filter((r) => !isSet(r));
@@ -75,25 +69,29 @@ export function CheckPanel({
   // 追加の補正が小さいもの（「補正で動いた」が付かないもの）
   const small = mainReview.filter((r) => !r.reasons.includes("moved"));
   // 補正後のタップがある単語のうち、確定値と値が違うもの。要確認に出るものと、出ないものに分ける
-  const tappedWords = new Set(Object.keys(correction?.taps ?? {}).map(wordKeyOf));
-  const reviewWords = new Set((correction?.review ?? []).map((r) => wordKeyOf(r.key)));
+  const correctedTaps = correction?.taps ?? {};
+  const tappedWords = new Set(tapTargets(lyrics, { chars: true }).filter((t) => correctedTaps[t.key] !== undefined).map((t) => wordKey(t.phrase, t.wordIndex)));
+  const reviewWords = new Set((correction?.review ?? []).map((r) => wordKey(r.phrase, r.wordIndex)));
   const differing =
     confirmed && created
-      ? units(lyrics).flatMap((u, pi) =>
+      ? wordUnits.flatMap((u, pi) =>
           u.words.flatMap((range, wi) =>
-            tappedWords.has(`${pi}-${wi}`) && !sameRange(confirmed, created.timings, range) ? [{ key: `${pi}-${wi}`, range }] : [],
+            tappedWords.has(wordKey(pi, wi)) && !sameRange(confirmed, created.timings, range) ? [{ key: wordKey(pi, wi), range }] : [],
           ),
         )
       : [];
   const quiet = differing.filter((w) => !reviewWords.has(w.key));
   // まとめて反映する単語。補正が小さい要確認の単語と、要確認に出ない単語
   const bulk = [
-    ...new Map([...small.map((r) => wordKeyOf(r.key)), ...quiet.map((w) => w.key)].map((key) => [key, wordRange(key)])).values(),
+    ...new Map([
+      ...small.map((r): [string, CharRange] => [wordKey(r.phrase, r.wordIndex), wordRange(r)]),
+      ...quiet.map((w): [string, CharRange] => [w.key, w.range]),
+    ]).values(),
   ];
-  const isSelected = (key: string) => {
+  const isSelected = (r: ReviewItem) => {
     if (!selection) return false;
-    const r = wordRange(key);
-    return r.from === selection.from && r.to === selection.to;
+    const range = wordRange(r);
+    return range.from === selection.from && range.to === selection.to;
   };
 
   // 単語を、補正後の値で確定値に入れる
@@ -122,8 +120,8 @@ export function CheckPanel({
           <Table.Tr
             key={r.key}
             style={{ cursor: "pointer" }}
-            bg={isSelected(r.key) ? "var(--mantine-color-blue-light)" : undefined}
-            onClick={() => onSelect(wordRange(r.key))}
+            bg={isSelected(r) ? "var(--mantine-color-blue-light)" : undefined}
+            onClick={() => onSelect(wordRange(r))}
           >
             <Table.Td ff="monospace">{formatTime(taps[r.key])}</Table.Td>
             <Table.Td ff="monospace">{formatTime(r.ms)}</Table.Td>
@@ -152,7 +150,7 @@ export function CheckPanel({
                     leftSection={<IconCheck size={12} />}
                     onClick={(e) => {
                       e.stopPropagation();
-                      reflect([wordRange(r.key)]);
+                      reflect([wordRange(r)]);
                     }}
                   >
                     反映

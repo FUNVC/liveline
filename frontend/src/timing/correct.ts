@@ -16,6 +16,7 @@ export type ReviewReason = "forced" | "moved" | "noOnset";
 export type ReviewItem = {
   key: string;
   phrase: number;
+  wordIndex: number;
   text: string;
   // 補正後の時刻
   ms: number;
@@ -64,7 +65,7 @@ export function correctTaps(lyrics: Lyrics, taps: Record<string, number>, vocal:
 
   const gaps: number[] = [];
   for (const t of targets) {
-    if (t.end || taps[t.key] === undefined) continue;
+    if (t.kind === "end" || taps[t.key] === undefined) continue;
     const onset = nearest(onsets, taps[t.key], LATENCY_WINDOW);
     if (onset !== undefined) gaps.push(taps[t.key] - onset);
   }
@@ -79,23 +80,23 @@ export function correctTaps(lyrics: Lyrics, taps: Record<string, number>, vocal:
       .map((t) => ({ t, base: Math.max(taps[t.key] - latencyMs, 0) }));
     let previous = -Infinity;
     tapped.forEach(({ t, base }, i) => {
-      const snapped = t.end
+      const snapped = t.kind === "end"
         ? nearest(segmentEnds, base, { before: END_WINDOW_MS, after: END_WINDOW_MS })
         : nearest(onsets, base, SNAP_WINDOW);
       const following = tapped[i + 1]?.base ?? Infinity;
       const ms = snapped !== undefined && snapped > previous && snapped < following ? snapped : base;
       previous = ms;
       corrected[t.key] = ms;
-      if (t.end) return;
+      if (t.kind === "end") return;
 
       const reasons: ReviewReason[] = [];
-      // 強制アラインメントは単語の開始だけを求める（キーが "フレーズ番号-単語番号" の対象）
-      const forced = t.key.split("-").length === 2 ? vocal.forced[t.key] : undefined;
+      // 強制アラインメントは単語の開始だけを求める
+      const forced = t.kind === "word" ? vocal.forced[t.key] : undefined;
       if (forced !== undefined && Math.abs(ms - forced) >= FORCED_DIFF_MS) reasons.push("forced");
       if (Math.abs(ms - base) >= MOVED_MS) reasons.push("moved");
       if (snapped === undefined) reasons.push("noOnset");
       if (reasons.length) {
-        review.push({ key: t.key, phrase, text: t.key.split("-").length === 2 ? (t.word ?? t.text) : t.text, ms, reasons });
+        review.push({ key: t.key, phrase, wordIndex: t.wordIndex, text: t.kind === "word" ? t.word : t.text, ms, reasons });
       }
     });
   }

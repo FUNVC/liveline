@@ -11,7 +11,7 @@ import { BeatSettings } from "../lighting/BeatSettings";
 import { LightingEditor } from "../lighting/LightingEditor";
 import { useLightingDraft } from "../lighting/useLightingDraft";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
-import { tapsFromTimings } from "../timing/timingsFromTaps";
+import { tapsFromTimings, timingsFromTaps } from "../timing/timingsFromTaps";
 import type { VoiceView } from "../timing/laneData";
 import { Timeline } from "./Timeline";
 import { useSongVideos } from "../video/useSongVideos";
@@ -120,9 +120,14 @@ export function Editor({
     () => (check && project.lyrics ? correctTaps(project.lyrics, project.taps ?? {}, check.vocal) : null),
     [check, project.lyrics, project.taps],
   );
+  // 補正後のタップから作った確定値。タイムラインと「補正・確定」の両方が、反映済みかの判定に使う
+  const created = useMemo(
+    () => (correction && project.lyrics ? timingsFromTaps(project.lyrics, correction.taps) : null),
+    [correction, project.lyrics],
+  );
   const voice = useMemo<VoiceView | null>(
-    () => (check && correction ? { vocal: check.vocal, correction } : null),
-    [check, correction],
+    () => (check && correction && created ? { vocal: check.vocal, correction, created: created.timings } : null),
+    [check, correction, created],
   );
 
   const step = (move: typeof undo) => {
@@ -328,6 +333,7 @@ export function Editor({
             job={job}
             check={check}
             correction={correction}
+            created={created}
             selection={selection}
             onSelect={setSelection}
             playFrom={playFrom}

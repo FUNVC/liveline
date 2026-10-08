@@ -90,7 +90,7 @@ export function Annotator({
         const ms = taps[t.key];
         if (ms !== undefined && ms <= now && (!current || ms >= taps[current.key])) current = t;
       }
-      setPlayingKey(current && !current.end ? current.key : null);
+      setPlayingKey(current && current.kind !== "end" ? current.key : null);
       id = requestAnimationFrame(tick);
     };
     id = requestAnimationFrame(tick);
@@ -128,10 +128,9 @@ export function Annotator({
     if (!range[0]) return 0;
     const expected = expectedMs(range[0].key);
     if (expected !== undefined) return expected / 1000;
-    if (timings) {
-      const [pi, wi] = range[0].key.split("-").map(Number);
-      return rangeSpan(timings.confirmed, wordUnits[pi].words[wi])[0] / 1000;
-    }
+    // 範囲の先頭はフレーズの最初の単語なので、フレーズの終わりにはならない
+    const first = range[0];
+    if (timings && first.kind !== "end") return rangeSpan(timings.confirmed, wordUnits[first.phrase].words[first.wordIndex])[0] / 1000;
     const before = targets.filter((t) => t.phrase < range[0].phrase && taps[t.key] !== undefined);
     return before.length ? taps[before[before.length - 1].key] / 1000 : 0;
   };
@@ -209,15 +208,15 @@ export function Annotator({
                       : undefined
                 }
               >
-                <Table.Td c={reversed.has(t.key) ? "red" : t.end ? "dimmed" : undefined}>
+                <Table.Td c={reversed.has(t.key) ? "red" : t.kind === "end" ? "dimmed" : undefined}>
                   {t.text}
                   {reversed.has(t.key) && (
                     <Text span size="xs" ml={6}>
                       次に打った位置より遅い
                     </Text>
                   )}
-                  {/* 単語の最初の文字の行（キーが 2 つの番号）に、単語全体を添える */}
-                  {t.word && t.word !== t.text && t.key.split("-").length === 2 && (
+                  {/* 単語の最初の文字の行に、単語全体を添える */}
+                  {t.kind === "word" && t.word !== t.text && (
                     <Text span size="xs" c="dimmed" ml={6}>
                       {t.word}
                     </Text>

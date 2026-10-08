@@ -91,7 +91,7 @@ export function spans(lyrics: Lyrics, timings: Timing[]): PhraseSpan[] {
       const last = timings[index + w.chars.length - 1];
       index += w.chars.length;
       return {
-        key: `${pi}-${wi}`,
+        key: wordKey(pi, wi),
         phrase: pi,
         text: w.chars.join(""),
         startMs: first[0],
@@ -107,15 +107,26 @@ export function spans(lyrics: Lyrics, timings: Timing[]): PhraseSpan[] {
   });
 }
 
-export type TapTarget = {
+// 見本タップで打つ対象。key は taps に保存するときの名前で、対象の種類と位置は kind と番号で持つ（key の文字列は解析しない）
+// word: 単語の開始（単語の最初の音節の頭の文字）/ char: 単語の 2 つ目以降の音節の頭の文字
+export type StartTarget = {
+  kind: "word" | "char";
   key: string;
   phrase: number;
+  wordIndex: number;
+  // 単語の中の文字番号。単語ごとに打つときは 0
+  charIndex: number;
   text: string;
-  // 文字ごとに打つとき、その文字がある単語と、単語の中の文字番号
-  word?: string;
-  charIndex?: number;
-  end?: boolean;
+  // その文字がある単語
+  word: string;
 };
+
+export type EndTarget = { kind: "end"; key: string; phrase: number; text: string };
+
+export type TapTarget = StartTarget | EndTarget;
+
+// 単語の開始を打った値のキー
+export const wordKey = (phrase: number, wordIndex: number) => `${phrase}-${wordIndex}`;
 
 const NOT_SYLLABLE = "ゃゅょぁぃぅぇぉゎャュョァィゥェォヮっッー";
 export const HAS_LETTER = /[\p{L}\p{N}]/u;
@@ -128,26 +139,29 @@ export const startsSyllable = (c: string) => HAS_LETTER.test(c) && !NOT_SYLLABLE
 // chars: 単語を、音節の頭になる文字ごとの対象にする。最初の文字のキーは単語と同じ、2 つ目からは "単語のキー-単語内の文字番号"。
 //   英数字の単語は、文字ごとには打たない
 // ends: 各フレーズの最後に「フレーズの終わり」（キーは "フレーズ番号-end"）を入れる
+export function tapTargets(lyrics: Lyrics, options?: { chars?: boolean }): StartTarget[];
+export function tapTargets(lyrics: Lyrics, options: { chars?: boolean; ends: boolean }): TapTarget[];
 export function tapTargets(lyrics: Lyrics, { chars = false, ends = false } = {}): TapTarget[] {
   return lyrics.phrases.flatMap((p, pi) => {
     if (!p.sung) return [];
-    const words = p.words.flatMap((w, wi): TapTarget[] => {
+    const words = p.words.flatMap((w, wi): StartTarget[] => {
       const word = w.chars.join("");
       if (!HAS_LETTER.test(word)) return [];
-      const key = `${pi}-${wi}`;
-      if (!chars) return [{ key, phrase: pi, text: word }];
+      const key = wordKey(pi, wi);
+      const start = { kind: "word", key, phrase: pi, wordIndex: wi, text: word, word, charIndex: 0 } as const;
+      if (!chars) return [start];
       // 単語は末尾に空白を含むので、全角スペースで判定に落ちないよう trim する
-      if (/^[\x20-\x7e]+$/.test(word.trim())) return [{ key, phrase: pi, text: word, word, charIndex: 0 }];
+      if (/^[\x20-\x7e]+$/.test(word.trim())) return [start];
       const first = w.chars.findIndex(startsSyllable);
-      return w.chars.flatMap((c, ci): TapTarget[] =>
+      return w.chars.flatMap((c, ci): StartTarget[] =>
         ci === first
-          ? [{ key, phrase: pi, text: c, word, charIndex: ci }]
+          ? [{ ...start, text: c, charIndex: ci }]
           : ci > first && startsSyllable(c)
-            ? [{ key: `${key}-${ci}`, phrase: pi, text: c, word, charIndex: ci }]
+            ? [{ ...start, kind: "char", key: `${key}-${ci}`, text: c, charIndex: ci }]
             : [],
       );
     });
-    return ends && words.length ? [...words, { key: `${pi}-end`, phrase: pi, text: "（フレーズの終わり）", end: true }] : words;
+    return ends && words.length ? [...words, { kind: "end", key: `${pi}-end`, phrase: pi, text: "（フレーズの終わり）" } as const] : words;
   });
 }
 

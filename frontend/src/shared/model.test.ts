@@ -171,7 +171,10 @@ describe("tapTargets のフレーズの終わり", () => {
         { sung: false, words: [{ chars: ["作", "詞"] }] },
       ],
     };
-    expect(tapTargets(lyrics, { ends: true }).map((t) => t.key)).toEqual(["0-0", "0-end"]);
+    expect(tapTargets(lyrics, { ends: true }).map((t) => [t.key, t.kind])).toEqual([
+      ["0-0", "word"],
+      ["0-end", "end"],
+    ]);
     expect(tapTargets(lyrics).map((t) => t.key)).toEqual(["0-0"]);
   });
 });
@@ -204,5 +207,19 @@ describe("tapTargets を文字ごとにする", () => {
       ["0-4", "愛"],
     ]);
     expect(targets.filter((t) => t.word === "きょうと").map((t) => t.charIndex)).toEqual([0, 2, 3]);
+  });
+
+  it("単語の開始と、単語の中の文字を種類で見分け、単語の番号と単語の中の文字番号を持つ", () => {
+    const targets = tapTargets(lyrics, { chars: true });
+    expect(targets.map((t) => [t.kind, t.wordIndex, t.charIndex])).toEqual([
+      ["word", 0, 0],
+      ["char", 0, 2],
+      ["char", 0, 3],
+      ["word", 1, 0],
+      ["word", 2, 0],
+      ["word", 3, 0],
+      // 頭の記号を飛ばした、最初の音節の文字
+      ["word", 4, 1],
+    ]);
   });
 });

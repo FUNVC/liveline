@@ -1,8 +1,7 @@
 import type { Project } from "../shared/api";
 import { rangeSpan, sameRange, units, type CharRange } from "./edit";
-import { timingsFromTaps } from "./timingsFromTaps";
 import type { Correction } from "./correct";
-import { applyAlignment, tapTargets, type Lyrics, type TapTarget, type Timing } from "../shared/model";
+import { applyAlignment, tapTargets, type Lyrics, type StartTarget, type Timing } from "../shared/model";
 import type { CheckResult } from "@liveline/shared";
 
 // タイムラインに、出どころごとに並べる段。確定値（編集・出力に使う値）とは別に、読み取り専用で出す
@@ -84,26 +83,23 @@ export function tapLanes(
   const phrases = [...new Set(targets.map((t) => t.phrase))];
   for (const pi of phrases) {
     const endTap = taps[`${pi}-end`];
-    // 単語のキー（"フレーズ番号-単語番号"）ごとの、文字の対象
-    const byWord = new Map<string, TapTarget[]>();
-    for (const t of targets.filter((x) => x.phrase === pi)) {
-      const wordKey = t.key.split("-").slice(0, 2).join("-");
-      byWord.set(wordKey, [...(byWord.get(wordKey) ?? []), t]);
-    }
-    const wordKeys = [...byWord.keys()];
+    // 単語ごとの、文字の対象。先頭は単語の開始の対象（キーは単語のキー）
+    const byWord = new Map<number, StartTarget[]>();
+    for (const t of targets.filter((x) => x.phrase === pi)) byWord.set(t.wordIndex, [...(byWord.get(t.wordIndex) ?? []), t]);
+    const words = [...byWord.entries()];
     const starts: number[] = [];
-    wordKeys.forEach((wordKey, i) => {
+    words.forEach(([wi, own], i) => {
+      const wordKey = own[0].key;
       const start = taps[wordKey];
       if (start === undefined) return;
       starts.push(start);
-      const nextStart = i + 1 < wordKeys.length ? taps[wordKeys[i + 1]] : endTap;
+      const nextStart = i + 1 < words.length ? taps[words[i + 1][1][0].key] : endTap;
       const endMs = Math.max(nextStart ?? start, start);
-      const wordRange = us[pi].words[Number(wordKey.split("-")[1])];
-      const own = byWord.get(wordKey)!;
+      const wordRange = us[pi].words[wi];
       lanes[1].blocks.push({
         key: wordKey,
         range: wordRange,
-        text: own[0].word ?? own[0].text,
+        text: own[0].word,
         startMs: start,
         endMs,
         sung: true,
@@ -115,7 +111,7 @@ export function tapLanes(
         if (charStart === undefined) return;
         const next = own[j + 1];
         const charEnd = next ? taps[next.key] : endMs;
-        const from = wordRange.from + (t.charIndex ?? 0);
+        const from = wordRange.from + t.charIndex;
         lanes[2].blocks.push({
           key: t.key,
           range: { from, to: from + 1 },
@@ -147,6 +143,8 @@ export function tapLanes(
 // 歌声の段: 発声区間、立ち上がり、強制アラインメントで求めた単語の位置
 function vocalLanes(lyrics: Lyrics, vocal: CheckResult): Lane[] {
   const base = { sung: true };
+  // 強制アラインメントの結果は、単語のキーごとに返る
+  const words = new Map(tapTargets(lyrics).map((t) => [t.key, t.word]));
   return [
     {
       id: "segments",
@@ -164,15 +162,13 @@ function vocalLanes(lyrics: Lyrics, vocal: CheckResult): Lane[] {
       id: "forced",
       label: "強制アラインメント",
       color: "#cc5de8",
-      blocks: Object.entries(vocal.forced).map(([key, ms]) => {
-        const [pi, wi] = key.split("-").map(Number);
-        return { ...base, key, text: lyrics.phrases[pi]?.words[wi]?.chars.join("") ?? "", startMs: ms, endMs: ms, mark: true };
-      }),
+      blocks: Object.entries(vocal.forced).map(([key, ms]) => ({ ...base, key, text: words.get(key) ?? "", startMs: ms, endMs: ms, mark: true })),
     },
   ];
 }
 
-export type VoiceView = { vocal: CheckResult; correction: Correction };
+// created は、補正後のタップから作った確定値
+export type VoiceView = { vocal: CheckResult; correction: Correction; created: Timing[] };
 
 export function sourceGroups(project: Project, voice: VoiceView | null): LaneGroup[] {
   const { lyrics, timings, alignment, taps } = project;
@@ -186,8 +182,7 @@ export function sourceGroups(project: Project, voice: VoiceView | null): LaneGro
   if (voice) {
     const low = new Set(voice.correction.review.map((r) => r.key));
     // 補正後のタップから作る確定値と同じ値がすでに確定値にある範囲は、反映済みとして薄く出す
-    const created = timings ? timingsFromTaps(lyrics, voice.correction.taps).timings : null;
-    const done = (range: CharRange) => !!timings && !!created && sameRange(timings.confirmed, created, range);
+    const done = (range: CharRange) => !!timings && sameRange(timings.confirmed, voice.created, range);
     groups.push({
       id: "corrected",
       label: `見本タップ（補正後。赤は要確認 ${low.size}、薄いのは確定値に反映済み）`,
