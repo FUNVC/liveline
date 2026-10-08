@@ -6,12 +6,15 @@ import type { VideoFrame } from "../stage/draw";
 const PLAYING_SEEK_SEC = 0.15;
 const PAUSED_SEEK_SEC = 0.03;
 
+// 動画が合わせる時計。曲ページでは音源の <audio>、ライブの再生画面では再生位置から作った値
+export type PlayClock = Pick<HTMLAudioElement, "currentTime" | "paused" | "playbackRate">;
+
 /**
- * url の動画を、曲の音源（audioRef）の再生・一時停止・位置に合わせて動かす。
+ * url の動画を、曲の時計（audioRef）の再生・一時停止・位置に合わせて動かす。
  * 動画の位置 = 曲の位置 + offsetSec。範囲外は outside、url がない・読み込めないときは none。
  * 描画する側が毎フレーム frame() を呼んで、いまの映像を取る
  */
-export function useSyncedVideo(url: string | null, audioRef: RefObject<HTMLAudioElement | null>, offsetSec: number) {
+export function useSyncedVideo(url: string | null, audioRef: RefObject<PlayClock | null>, offsetSec: number) {
   const [video] = useState(() => {
     const el = document.createElement("video");
     el.muted = true;

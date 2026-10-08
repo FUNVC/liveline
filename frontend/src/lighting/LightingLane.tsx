@@ -16,7 +16,7 @@ const EDGE_PX = 6;
 
 export const LIGHTING_LANE_H = LABEL_H + ROW_H;
 
-function background(effect: Effect): string {
+export function background(effect: Effect): string {
   if (effect.palette === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
   return rgbCss(scaleRgb(effect.color, effect.brightness));
 }

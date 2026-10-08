@@ -16,7 +16,7 @@ import { sourceGroups, type VoiceView } from "../timing/laneData";
 import { CANVAS_H, drawWaveform } from "../timing/waveform";
 import { useSongLiveId } from "../shared/songLive";
 import type { SongVideos } from "../video/useSongVideos";
-import { LightingScreens } from "./LightingScreens";
+import { SongLightingScreens } from "./LightingScreens";
 
 const CHORUS_H = 14;
 // 確定値の 3 段（見出しの下）
@@ -339,7 +339,7 @@ export function Timeline({
         </Text>
       </Group>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-      {showPreview && lighting.tracks && <LightingScreens songId={project.id} videos={videos} tracks={lighting.tracks} audioRef={audioRef} />}
+      {showPreview && lighting.tracks && <SongLightingScreens songId={project.id} videos={videos} tracks={lighting.tracks} audioRef={audioRef} />}
       <div
         ref={scrollRef}
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}

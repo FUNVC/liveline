@@ -10,6 +10,7 @@ import { useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 import { LYRIC_BAND, RIG, type LyricScreen } from "./rig";
 import { stageAt } from "./stage";
+import type { PlayClock } from "../video/useSyncedVideo";
 import { paintSwatch, rgbCss, scaleRgb, Swatch } from "./Swatch";
 import type { Tracks } from "./track";
 
@@ -38,7 +39,7 @@ const SCREEN_LABELS: Record<LyricScreen, string> = { lyricA: "左", lyricB: "右
 const SCREENS: LyricScreen[] = ["lyricA", "lyricB"];
 const isTopRow = (y: number) => y < LYRIC_BAND.y;
 
-export function LightingPreview({ tracks, audioRef }: { tracks: Tracks; audioRef: RefObject<HTMLAudioElement | null> }) {
+export function LightingPreview({ tracks, audioRef }: { tracks: Tracks; audioRef: RefObject<PlayClock | null> }) {
   const movingRefs = useRef<(HTMLCanvasElement | null)[]>([]);
   const parRefs = useRef<(HTMLDivElement | null)[]>([]);
   const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
