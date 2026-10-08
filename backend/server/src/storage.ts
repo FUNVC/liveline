@@ -358,5 +358,6 @@ export function createStorage(workspace: string) {
     listLives,
     liveWrite,
     liveExclusive,
+    guarded,
   };
 }

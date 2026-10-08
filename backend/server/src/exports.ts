@@ -71,7 +71,7 @@ export function exportsRoutes(storage: Storage) {
   });
 
   app.post("/api/lives/:liveId/songs/:songId/exports/:signature/finish", async (c) => {
-    const { liveId, songId } = c.req.param();
+    const { liveId, songId, signature } = c.req.param();
     const dir = await exportDir(c);
     const project = await storage.readProject(liveId, songId);
     if (!project.audio) throw new HttpError(409, "音源がありません");
@@ -82,34 +82,44 @@ export function exportsRoutes(storage: Storage) {
     }
     if (count <= 0 || count > MAX_SEGMENTS) throw new HttpError(400, "セグメント数が範囲外です");
 
-    const segments = Array.from({ length: count }, (_, i) => path.join(dir, segmentName(i)));
-    const missing: number[] = [];
-    for (const [i, p] of segments.entries()) if (!(await exists(p))) missing.push(i);
-    if (missing.length > 0) throw new HttpError(409, `セグメントが足りません: ${missing.slice(0, 5)}`);
+    const video = path.join(dir, "video.mp4");
+    const { audio } = project;
+    // 同じ書き出しの finish が重なると（リロードしてやり直す、2 つ目のタブで書き出すなど）、2 つの FFmpeg の出力が混ざる。
+    // 順番に行い、先に済んでいれば連結し直さない
+    const result = await storage.guarded(liveId, `export:${songId}:${signature}`, async () => {
+      if (await exists(video)) return { durationMs: await probeDurationMs(video) };
+      const segments = Array.from({ length: count }, (_, i) => path.join(dir, segmentName(i)));
+      const missing: number[] = [];
+      for (const [i, p] of segments.entries()) if (!(await exists(p))) missing.push(i);
+      if (missing.length > 0) throw new HttpError(409, `セグメントが足りません: ${missing.slice(0, 5)}`);
 
-    const listing = path.join(dir, "segments.txt");
-    await writeFile(listing, segments.map((p) => `file '${path.resolve(p)}'\n`).join(""), "utf-8");
-    const tmp = path.join(dir, "video.mp4.tmp");
-    try {
-      await execFileAsync("ffmpeg", [
-        "-y", "-v", "error",
-        // 連結する各ファイルの中身から別のファイルや URL を読まないよう、プロトコルを file に限る
-        "-protocol_whitelist", "file",
-        "-f", "concat", "-safe", "0", "-i", listing,
-        "-i", path.join(storage.songDir(liveId, songId), project.audio.path),
-        "-map", "0:v:0", "-map", "1:a:0",
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-        // 動画の尺は音源の長さに合わせる
-        "-t", (durationMs / 1000).toFixed(3),
-        "-movflags", "+faststart", "-f", "mp4", tmp,
-      ]);
-    } catch (e) {
-      const stderr = String((e as { stderr?: string }).stderr ?? e);
-      throw new HttpError(500, `FFmpeg が失敗しました: ${stderr.slice(-500)}`);
-    }
-    await rename(tmp, path.join(dir, "video.mp4"));
-    await Promise.all([...segments, listing].map((p) => unlink(p).catch(() => {})));
-    return c.json({ durationMs: await probeDurationMs(path.join(dir, "video.mp4")) });
+      const work = randomUUID();
+      const listing = path.join(dir, `segments.${work}.txt`);
+      const tmp = path.join(dir, `video.${work}.tmp`);
+      await writeFile(listing, segments.map((p) => `file '${path.resolve(p)}'\n`).join(""), "utf-8");
+      try {
+        await execFileAsync("ffmpeg", [
+          "-y", "-v", "error",
+          // 連結する各ファイルの中身から別のファイルや URL を読まないよう、プロトコルを file に限る
+          "-protocol_whitelist", "file",
+          "-f", "concat", "-safe", "0", "-i", listing,
+          "-i", path.join(storage.songDir(liveId, songId), audio.path),
+          "-map", "0:v:0", "-map", "1:a:0",
+          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+          // 動画の尺は音源の長さに合わせる
+          "-t", (durationMs / 1000).toFixed(3),
+          "-movflags", "+faststart", "-f", "mp4", tmp,
+        ]);
+      } catch (e) {
+        await Promise.all([tmp, listing].map((p) => rm(p, { force: true })));
+        const stderr = String((e as { stderr?: string }).stderr ?? e);
+        throw new HttpError(500, `FFmpeg が失敗しました: ${stderr.slice(-500)}`);
+      }
+      await rename(tmp, video);
+      await Promise.all([...segments, listing].map((p) => unlink(p).catch(() => {})));
+      return { durationMs: await probeDurationMs(video) };
+    });
+    return c.json(result);
   });
 
   app.get("/api/lives/:liveId/songs/:songId/exports/:signature/video", async (c) => {

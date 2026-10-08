@@ -251,6 +251,21 @@ describe("書き出し", () => {
     expect((await (await app.request(base)).json() as any).segments).toEqual([]);
   });
 
+  test("同じ書き出しの連結が重なっても順番に行い、済んでいれば連結し直さない", async () => {
+    const { app, workspace, json, createProject, upload } = setup();
+    const project = await createProject("曲");
+    await upload(project.id);
+    const base = `${SONGS}/${project.id}/exports/${SIGNATURE}`;
+    const segment = path.join(dir, `concurrent-${project.id}.mp4`);
+    makeSegment(segment, "red");
+    await app.request(`${base}/segments/0`, { method: "PUT", body: readFileSync(segment) });
+
+    const finish = () => Promise.resolve(json("POST", `${base}/finish`, { count: 1, durationMs: 1000 }));
+    const results = await Promise.all([finish(), finish()]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "exports", SIGNATURE))).toEqual(["video.mp4"]);
+  });
+
   test("MP4 でないセグメントと範囲外の番号は受け付けない", async () => {
     const { app, createProject } = setup();
     const project = await createProject("曲");
