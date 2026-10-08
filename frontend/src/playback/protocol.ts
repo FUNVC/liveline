@@ -13,7 +13,7 @@ export const CHANNEL_NAME = "textalive-output";
 export type PreviewRole = "previewLyric" | "previewMotion";
 export type Role = OutputRole | PreviewRole;
 
-export const ROLE_LABELS: Record<OutputRole, string> = { lyricA: "リリックA", lyricB: "リリックB", motion: "モーション" };
+export const ROLE_LABELS: Record<OutputRole, string> = { lyricA: "リリック（左）", lyricB: "リリック（右）", motion: "モーション" };
 
 export const mediaKindOf = (role: Role): "lyric" | "motion" => (role === "motion" || role === "previewMotion" ? "motion" : "lyric");
 
