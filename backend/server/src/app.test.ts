@@ -928,6 +928,7 @@ describe("AI 環境への中継", () => {
   describe("ai が起動しているとき", () => {
     let stub: Server;
     let received: unknown;
+    let receivedUrl: string | undefined;
     let aiUrl: string;
     beforeAll(async () => {
       stub = createServer((req, res) => {
@@ -935,7 +936,8 @@ describe("AI 環境への中継", () => {
         req.on("data", (c) => chunks.push(c));
         req.on("end", () => {
           received = chunks.length > 0 ? JSON.parse(Buffer.concat(chunks).toString()) : null;
-          res.writeHead(req.url === "/jobs" ? 200 : 409, { "Content-Type": "application/json" });
+          receivedUrl = req.url;
+          res.writeHead(req.url === "/jobs" || req.url === "/jobs/running" ? 200 : 409, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ jobId: "j1" }));
         });
       });
@@ -961,6 +963,12 @@ describe("AI 環境への中継", () => {
         taps: { "0-0": 100 },
       });
       expect((await json("POST", "/api/jobs/x/cancel", {})).status).toBe(409);
+    });
+
+    test("実行中のジョブの問い合わせは、ジョブ id の問い合わせと取り違えずに ai へ中継する", async () => {
+      const { app } = setup(aiUrl);
+      expect((await app.request("/api/jobs/running")).status).toBe(200);
+      expect(receivedUrl).toBe("/jobs/running");
     });
   });
 });

@@ -20,6 +20,10 @@ from .analysis import check
 
 WORKSPACE = Path(os.environ.get("LIVELINE_WORKSPACE", Path(__file__).resolve().parents[4] / "workspace"))
 
+# 外部コマンドが返らないと、ジョブが実行中のまま残り、以後の確認を始められなくなる。
+# CPU だけでボーカル分離をしても十分に終わる長さにする
+PROCESS_TIMEOUT_SEC = 60 * 60
+
 
 class Cancelled(Exception):
     pass
@@ -44,10 +48,17 @@ def get(job_id: str) -> Job | None:
     return _jobs.get(job_id)
 
 
+def running() -> Job | None:
+    return next((j for j in _jobs.values() if j.status == "running"), None)
+
+
 def start(audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, float]) -> Job:
     with _lock:
-        if any(j.status == "running" for j in _jobs.values()):
+        if running() is not None:
             raise RuntimeError("別の確認が実行中です")
+        # 結果を持ったまま増え続けないよう、終わったジョブは次のジョブを始めるときに消す。
+        # 終わってすぐ消すと、画面が結果を取りに来る前に消えてしまう
+        _jobs.clear()
         job = Job(id=str(uuid.uuid4()))
         _jobs[job.id] = job
     threading.Thread(target=run, args=(job, audio, audio_sha256, lyrics, taps), daemon=True).start()
@@ -65,7 +76,12 @@ def _run_process(job: Job, args: list[str], log: Path) -> None:
         raise Cancelled
     with log.open("ab") as f:
         job.proc = subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT)
-        code = job.proc.wait()
+        try:
+            code = job.proc.wait(timeout=PROCESS_TIMEOUT_SEC)
+        except subprocess.TimeoutExpired:
+            job.proc.kill()
+            job.proc.wait()
+            raise RuntimeError(f"{args[0]} が {PROCESS_TIMEOUT_SEC // 60} 分たっても終わりませんでした") from None
     if job.cancel_requested:
         raise Cancelled
     if code != 0:
