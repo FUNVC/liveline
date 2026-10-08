@@ -30,6 +30,10 @@ function useAudioDurations(liveId: string, setlist: SetlistItem[]) {
   return durations;
 }
 
+// 素材の指定状況を表す列。内容に合わせた最小の幅にする
+const STATUS_HEADERS = ["音源", "リリック", "モーション", "照明"];
+const MIN_WIDTH = { w: 1, style: { whiteSpace: "nowrap" } } as const;
+
 // 版が選ばれているかを、背景の色で見分けられるようにする
 function SelectedMark({ selected }: { selected: boolean }) {
   return (
@@ -108,9 +112,11 @@ export function SetlistPanel({
             <Table.Th w={64} />
             <Table.Th w={240}>楽曲</Table.Th>
             <Table.Th w={80}>秒数</Table.Th>
-            <Table.Th w={90}>リリック</Table.Th>
-            <Table.Th w={90}>モーション</Table.Th>
-            <Table.Th w={70}>照明</Table.Th>
+            {STATUS_HEADERS.map((label) => (
+              <Table.Th key={label} {...MIN_WIDTH}>
+                {label}
+              </Table.Th>
+            ))}
             <Table.Th w={120}>再生</Table.Th>
             <Table.Th w={50} />
           </Table.Tr>
@@ -166,9 +172,11 @@ export function SetlistPanel({
                 )}
               </Table.Td>
               <Table.Td w={80}>{durations.has(item.songId) ? formatTime(durations.get(item.songId)!) : ""}</Table.Td>
-              <Table.Td w={90}><SelectedMark selected={item.lyricVersionId !== null} /></Table.Td>
-              <Table.Td w={90}><SelectedMark selected={item.motionVersionId !== null} /></Table.Td>
-              <Table.Td w={70}><SelectedMark selected={item.lightingVersionId !== null} /></Table.Td>
+              {[durations.has(item.songId), item.lyricVersionId !== null, item.motionVersionId !== null, item.lightingVersionId !== null].map((selected, i) => (
+                <Table.Td key={STATUS_HEADERS[i]} {...MIN_WIDTH}>
+                  <SelectedMark selected={selected} />
+                </Table.Td>
+              ))}
               <Table.Td w={120}>
                 <Button size="compact-xs" disabled={checking} onClick={() => startSong(item.id)}>
                   ここから再生
