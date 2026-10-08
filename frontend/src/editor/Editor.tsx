@@ -21,6 +21,11 @@ import { TransportBar } from "./TransportBar";
 import { seekTarget, transportAction } from "../timing/shortcuts";
 import { useCheckJob } from "./useCheckJob";
 import { useSongLiveId } from "../shared/songLive";
+import { notifyError } from "../shared/notify";
+import { serial } from "../shared/serial";
+
+// ドラッグやタップで続けて保存するので、順番に送る（古い内容の保存があとに届いて残らないように）
+const saveProjectInOrder = serial();
 
 // Undo / Redo の対象。音源情報は含めない
 const EDITABLE = ["textalive", "lyrics", "timings", "taps", "alignment", "chorusSections"] as const;
@@ -90,7 +95,7 @@ export function Editor({
   const commit = (patch: Partial<Project>) => {
     const updated = { ...project, ...patch };
     onChange(updated);
-    api.saveProject(liveId, updated);
+    saveProjectInOrder(() => api.saveProject(liveId, updated)).catch(notifyError);
   };
   commitRef.current = commit;
 
