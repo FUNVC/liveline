@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Live, ProjectSummary } from "@liveline/shared";
 import { usePageTitle } from "../pageTitle";
 import { engine, useEngine } from "../playback/engine";
+import { PlaybackControls } from "../playback/PlaybackControls";
 import { PlaybackPanel } from "../playback/PlaybackPanel";
 import { LIVE_TABS, livePath, type LiveTab } from "../routes";
 import { api } from "../shared/api";
@@ -81,21 +82,24 @@ export function LivePage() {
       style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
     >
       <Tabs.List px="md">
-        <Tabs.Tab value="settings" leftSection={<IconSettings size={16} />}>
-          ライブ設定
-        </Tabs.Tab>
         <Tabs.Tab value="setlist" leftSection={<IconMusic size={16} />}>
           セットリスト
         </Tabs.Tab>
+        <Tabs.Tab value="settings" leftSection={<IconSettings size={16} />}>
+          基本設定
+        </Tabs.Tab>
         <Tabs.Tab value="lighting" leftSection={<IconBulb size={16} />}>
-          照明プロファイル
+          照明設定
         </Tabs.Tab>
         <Tabs.Tab value="playback" leftSection={<IconPlayerPlay size={16} />}>
-          本番再生
+          再生設定
         </Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
+        <Stack gap="lg">
+          <PlaybackControls />
+          <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
+        </Stack>
       </Tabs.Panel>
       <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <LightingProfile />

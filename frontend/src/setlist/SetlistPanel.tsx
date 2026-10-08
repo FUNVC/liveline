@@ -1,8 +1,11 @@
-import { ActionIcon, Anchor, Badge, Button, Group, Stack, Table, Text } from "@mantine/core";
-import { IconGripVertical, IconTrash } from "@tabler/icons-react";
+import { ActionIcon, Anchor, Badge, Button, Collapse, Group, Stack, Table } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { IconChevronDown, IconChevronRight, IconCircle, IconGripVertical, IconTrash, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Live, ProjectSummary, SetlistItem } from "@liveline/shared";
+import { usePosition } from "../playback/PlaybackControls";
+import { usePlaybackActions } from "../playback/usePlaybackActions";
 import { songPath } from "../routes";
 import { formatTime } from "../shared/format";
 import { api } from "../shared/api";
@@ -27,6 +30,15 @@ function useAudioDurations(liveId: string, setlist: SetlistItem[]) {
   return durations;
 }
 
+// 版が選ばれているかを、背景の色で見分けられるようにする
+function SelectedMark({ selected }: { selected: boolean }) {
+  return (
+    <Badge variant="filled" color={selected ? "blue" : "#a00"} radius="sm" px={6} pt={5} aria-label={selected ? "選択済み" : "未選択"}>
+      {selected ? <IconCircle size={12} stroke={3} /> : <IconX size={12} stroke={3} />}
+    </Badge>
+  );
+}
+
 export function SetlistPanel({
   live,
   songs,
@@ -40,10 +52,12 @@ export function SetlistPanel({
   onSave: (patch: Partial<Live>) => void;
 }) {
   const navigate = useNavigate();
+  const [unusedOpened, { toggle: toggleUnused }] = useDisclosure(false);
   const { promptName, element } = useNamePrompt();
 
   const { setlist } = live;
   const durations = useAudioDurations(live.id, setlist);
+  const { current, startSong, checking, confirm, element: playbackElement } = usePlaybackActions(usePosition());
   // 掴んでいる行と、ドロップ先として強調する行（どちらも index）
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
@@ -87,11 +101,17 @@ export function SetlistPanel({
   return (
     <Stack gap="md">
       {element}
-      <Table verticalSpacing="sm">
+      {playbackElement}
+      <Table verticalSpacing="sm" w="auto">
         <Table.Thead>
           <Table.Tr>
             <Table.Th w={64} />
-            <Table.Th>曲</Table.Th>
+            <Table.Th w={240}>楽曲</Table.Th>
+            <Table.Th w={80}>秒数</Table.Th>
+            <Table.Th w={90}>リリック</Table.Th>
+            <Table.Th w={90}>モーション</Table.Th>
+            <Table.Th w={70}>照明</Table.Th>
+            <Table.Th w={120}>再生</Table.Th>
             <Table.Th w={50} />
           </Table.Tr>
         </Table.Thead>
@@ -99,6 +119,7 @@ export function SetlistPanel({
           {setlist.map((item, index) => (
             <Table.Tr
               key={item.id}
+              bg={current?.itemId === item.id ? "var(--mantine-color-dark-6)" : undefined}
               onDragOver={(e) => {
                 if (dragIndex === null) return;
                 e.preventDefault();
@@ -135,7 +156,7 @@ export function SetlistPanel({
                   {index + 1}
                 </Group>
               </Table.Td>
-              <Table.Td>
+              <Table.Td w={240}>
                 {songs.some((s) => s.id === item.songId) ? (
                   <Anchor component={Link} to={songPath(live.id, item.songId)}>
                     {songs.find((s) => s.id === item.songId)!.name}
@@ -143,11 +164,15 @@ export function SetlistPanel({
                 ) : (
                   "（読み込めない曲）"
                 )}
-                {durations.has(item.songId) && (
-                  <Text size="xs" c="dimmed">
-                    {formatTime(durations.get(item.songId)!)}
-                  </Text>
-                )}
+              </Table.Td>
+              <Table.Td w={80}>{durations.has(item.songId) ? formatTime(durations.get(item.songId)!) : ""}</Table.Td>
+              <Table.Td w={90}><SelectedMark selected={item.lyricVersionId !== null} /></Table.Td>
+              <Table.Td w={90}><SelectedMark selected={item.motionVersionId !== null} /></Table.Td>
+              <Table.Td w={70}><SelectedMark selected={item.lightingVersionId !== null} /></Table.Td>
+              <Table.Td w={120}>
+                <Button size="compact-xs" disabled={checking} onClick={() => startSong(item.id)}>
+                  ここから再生
+                </Button>
               </Table.Td>
               <Table.Td w={50}>
                 <ActionIcon
@@ -155,30 +180,14 @@ export function SetlistPanel({
                   color="red"
                   disabled={locked}
                   title="セットリストから外す"
-                  onClick={() => onSave({ setlist: setlist.filter((i) => i.id !== item.id) })}
+                  onClick={() =>
+                    confirm(`「${songs.find((s) => s.id === item.songId)?.name ?? "（読み込めない曲）"}」をセットリストから外します。選んでいた版とずれの設定は失われます。`, () =>
+                      onSave({ setlist: setlist.filter((i) => i.id !== item.id) }),
+                    )
+                  }
                 >
                   <IconTrash size={16} />
                 </ActionIcon>
-              </Table.Td>
-            </Table.Tr>
-          ))}
-          {unused.map((song) => (
-            <Table.Tr key={song.id}>
-              <Table.Td w={64} />
-              <Table.Td>
-                <Anchor component={Link} to={songPath(live.id, song.id)}>
-                  {song.name}
-                </Anchor>
-              </Table.Td>
-              <Table.Td>
-                <Group gap="xs" wrap="nowrap">
-                  <Badge variant="light" color="gray">
-                    セットリスト外
-                  </Badge>
-                  <Button size="compact-xs" variant="light" disabled={locked} onClick={() => onSave({ setlist: [...setlist, itemOf(song.id)] })}>
-                    追加
-                  </Button>
-                </Group>
               </Table.Td>
             </Table.Tr>
           ))}
@@ -189,6 +198,34 @@ export function SetlistPanel({
           新規楽曲
         </Button>
       </Group>
+      {unused.length > 0 && (
+        <Stack gap="xs">
+          <Anchor component="button" type="button" size="sm" onClick={toggleUnused} style={{ alignSelf: "flex-start" }}>
+            {unusedOpened ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />} セットリスト外の曲（{unused.length}）
+          </Anchor>
+          <Collapse expanded={unusedOpened}>
+            <Table verticalSpacing="xs" w="auto">
+              <Table.Tbody>
+                {unused.map((song) => (
+                  <Table.Tr key={song.id}>
+                    <Table.Td w={64} />
+                    <Table.Td w={240}>
+                      <Anchor component={Link} to={songPath(live.id, song.id)}>
+                        {song.name}
+                      </Anchor>
+                    </Table.Td>
+                    <Table.Td>
+                      <Button size="compact-xs" variant="light" disabled={locked} onClick={() => onSave({ setlist: [...setlist, itemOf(song.id)] })}>
+                        追加
+                      </Button>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Collapse>
+        </Stack>
+      )}
     </Stack>
   );
 }
