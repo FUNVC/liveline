@@ -5,7 +5,7 @@ import { notifyError } from "../shared/notify";
 import { ASPECTS, DEFAULT_VIDEO, FONTS, PRESETS, RESOLUTIONS, type AspectId, type FontId, type PresetId, type Resolution, type VideoSettings } from "../shared/presets";
 import { VideoExport } from "./VideoExport";
 import { LyricRenderer } from "./renderer";
-import { buildScene } from "./scene";
+import { sceneOf } from "./scene";
 
 export function VideoPanel({
   project,
@@ -20,11 +20,8 @@ export function VideoPanel({
   const hostRef = useRef<HTMLDivElement>(null);
   const [renderer, setRenderer] = useState<LyricRenderer | null>(null);
 
-  const { lyrics, timings } = project;
-  const scene = useMemo(
-    () => buildScene(lyrics!, timings!.confirmed, project.chorusSections ?? [], project.alignment),
-    [lyrics, timings, project.chorusSections, project.alignment],
-  );
+  // このパネルは確定値があるときだけ出る
+  const scene = useMemo(() => sceneOf(project)!, [project.lyrics, project.timings, project.chorusSections, project.alignment]);
 
   const set = (patch: Partial<VideoSettings>) => update({ video: { ...settings, ...patch } });
 

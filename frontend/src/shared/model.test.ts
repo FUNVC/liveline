@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt } from "./model";
+import { chorusOf, inChorus, mergeChorus, normalize, retarget, songUrlFrom, spans, applyAlignment, IDENTITY, tapTargets, addChorus, removeChorusAt } from "./model";
 
 const ch = (char: string, startTime: number, endTime: number) => ({ char, startTime, endTime });
 
@@ -95,6 +95,24 @@ describe("songUrlFrom", () => {
   it("piapro の URL はそのまま通し、URL でない文字列は拒否する", () => {
     expect(songUrlFrom(" https://piapro.jp/t/ngJd/20230128200405 ")).toBe("https://piapro.jp/t/ngJd/20230128200405");
     expect(() => songUrlFrom("hello")).toThrow();
+  });
+});
+
+describe("chorusOf と inChorus", () => {
+  it("サビ区間を整列後のローカル時刻に直して重なりをまとめ、開始は含み終了は含まない", () => {
+    const chorus = chorusOf({
+      chorusSections: [
+        { startMs: 5000, endMs: 9000 },
+        { startMs: 8930, endMs: 12000 },
+      ],
+      alignment: { offsetMs: 100, scale: 1 },
+    });
+    expect(chorus).toEqual([{ startMs: 5100, endMs: 12100 }]);
+    expect([5099, 5100, 12099, 12100].map((ms) => inChorus(chorus, ms))).toEqual([false, true, true, false]);
+  });
+
+  it("サビ区間がない楽曲は、どこもサビでない", () => {
+    expect(inChorus(chorusOf({ alignment: IDENTITY }), 0)).toBe(false);
   });
 });
 

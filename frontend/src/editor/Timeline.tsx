@@ -5,7 +5,7 @@ import { api, type Project } from "../shared/api";
 import { CommitNumber } from "../shared/CommitNumber";
 import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type CharRange } from "../timing/edit";
 import { formatTime } from "../shared/format";
-import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
+import { addChorus, chorusOf, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
 import { notifyError } from "../shared/notify";
 import { loadPeaks } from "../timing/peaks";
 import { LIGHT_GROUPS } from "@liveline/shared";
@@ -129,14 +129,7 @@ export function Timeline({
   const lightingTop = SOURCES_TOP + lanesHeight(shownGroups);
   const totalH = lightingTop + (lighting.data ? LIGHT_GROUPS.length * LIGHTING_LANE_H : 0);
 
-  const chorus = useMemo(
-    () =>
-      mergeChorus(project.chorusSections ?? []).map((c) => ({
-        startMs: applyAlignment(project.alignment, c.startMs),
-        endMs: applyAlignment(project.alignment, c.endMs),
-      })),
-    [project.chorusSections, project.alignment],
-  );
+  const chorus = useMemo(() => chorusOf(project), [project.chorusSections, project.alignment]);
 
   useEffect(() => {
     if (canvasRef.current) drawWaveform(canvasRef.current, peaks, zoom, scrollLeft, viewWidth);

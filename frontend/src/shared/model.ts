@@ -187,6 +187,17 @@ export function songUrlFrom(input: string): string {
   throw new Error("曲の URL を入力してください");
 }
 
+// 楽曲のサビ区間を、ローカル音源の時刻に直して、重なりを 1 つにまとめたもの。表示・歌詞の判定・映像のすべてで使う
+export function chorusOf(project: { chorusSections?: ChorusSection[]; alignment: Alignment }): ChorusSection[] {
+  return mergeChorus(project.chorusSections ?? []).map((c) => ({
+    startMs: applyAlignment(project.alignment, c.startMs),
+    endMs: applyAlignment(project.alignment, c.endMs),
+  }));
+}
+
+// ローカル時刻 ms がサビの中か。chorus は chorusOf の値。フレーズは開始の時刻で判定する
+export const inChorus = (chorus: ChorusSection[], ms: number) => chorus.some((c) => ms >= c.startMs && ms < c.endMs);
+
 // 表示用に、重なったり接したりしているサビ区間を 1 つにまとめる
 export function mergeChorus(sections: ChorusSection[]): ChorusSection[] {
   const sorted = [...sections].sort((a, b) => a.startMs - b.startMs);

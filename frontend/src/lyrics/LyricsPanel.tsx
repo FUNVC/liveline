@@ -10,7 +10,7 @@ import { editPhrase, fromPhrases, marked, mergePhrase, splitPhrase } from "./lyr
 import { MergeButton, SplitButton } from "./PhraseOps";
 import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "../shared/notify";
-import { applyAlignment, IDENTITY, mergeChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "../shared/model";
+import { chorusOf, IDENTITY, inChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "../shared/model";
 
 // 再生を始めるとき、起点より手前から流す秒数
 const LEAD_IN_SEC = 1;
@@ -46,14 +46,7 @@ export function LyricsPanel({
     () => (lyrics && timings ? spans(lyrics, timings.confirmed) : []),
     [lyrics, timings],
   );
-  const chorus = useMemo(
-    () =>
-      mergeChorus(project.chorusSections ?? []).map((c) => ({
-        startMs: applyAlignment(alignment, c.startMs),
-        endMs: applyAlignment(alignment, c.endMs),
-      })),
-    [project.chorusSections, alignment],
-  );
+  const chorus = useMemo(() => chorusOf(project), [project.chorusSections, alignment]);
 
   const run = async (load: () => Promise<TextAliveEntry>) => {
     setBusy(true);
@@ -210,7 +203,7 @@ export function LyricsPanel({
             <Table.Tbody>
               {phrases.map((p, pi) => {
                 const sung = lyrics.phrases[pi].sung;
-                const inChorus = chorus.some((c) => p.startMs >= c.startMs && p.startMs < c.endMs);
+                const chorusPhrase = inChorus(chorus, p.startMs);
                 return (
                   <Table.Tr key={pi} c={sung ? undefined : "dimmed"}>
                     <Table.Td>
@@ -223,7 +216,7 @@ export function LyricsPanel({
                     </Table.Td>
                     <Table.Td ff="monospace">{formatTime(p.startMs)}</Table.Td>
                     <Table.Td>
-                      {inChorus && (
+                      {chorusPhrase && (
                         <Badge size="xs" color="pink" mr={6}>
                           サビ
                         </Badge>
