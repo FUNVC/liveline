@@ -207,4 +207,22 @@ describe("曲順・素材の変更", () => {
     session.setPlan(buildPlan([song(50), song(100)]));
     expect(session.state.status).toBe("standby");
   });
+
+  it("照明のバージョンやモーションの照明入りが変わっても待機に戻る", async () => {
+    for (const patch of [{ lightingUrl: "x" }, { motionLit: true }]) {
+      const { session } = setup();
+      await session.start("live", 0);
+      session.pause();
+      session.setPlan(buildPlan([{ ...song(100), ...patch }, song(200), song(50)]));
+      expect(session.state.status).toBe("standby");
+    }
+  });
+
+  it("曲名だけが変わったときは続ける", async () => {
+    const { session } = setup();
+    await session.start("live", 0);
+    session.pause();
+    session.setPlan(buildPlan([{ ...song(100), name: "改名" }, song(200), song(50)]));
+    expect(session.state.status).toBe("paused");
+  });
 });

@@ -3,7 +3,7 @@
 
 import { errorMessage } from "../shared/format";
 import { expectedPos, type Anchor } from "./clock";
-import { rangeFor, songIndexAt, type Mode, type Plan, type Range } from "./timeline";
+import { rangeFor, samePlan, songIndexAt, type Mode, type Plan, type Range } from "./timeline";
 
 export type Status = "standby" | "playing" | "paused" | "ended" | "fatal";
 
@@ -133,12 +133,7 @@ export class Session {
 
   /** 曲順・素材が変わったら、再生位置の対応が取れないので待機に戻る */
   setPlan(next: Plan): void {
-    const same =
-      next.songs.length === this.plan.songs.length &&
-      next.songs.every((s, i) => {
-        const prev = this.plan.songs[i];
-        return s.itemId === prev.itemId && s.durationSec === prev.durationSec && s.audioUrl === prev.audioUrl && s.lyricUrl === prev.lyricUrl && s.motionUrl === prev.motionUrl && s.lyricOffsetSec === prev.lyricOffsetSec && s.motionOffsetSec === prev.motionOffsetSec;
-      });
+    const same = samePlan(next, this.plan);
     this.plan = next;
     if (!same && this.state.status !== "standby") this.stop();
   }

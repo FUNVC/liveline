@@ -30,6 +30,17 @@ export function buildPlan(songs: Omit<PlanSong, "startSec">[]): Plan {
   return { songs: placed, totalSec: startSec };
 }
 
+/**
+ * 2 つの計画で、曲順・尺・素材が同じか。曲名は位置の対応に関係しないので比べない。
+ * PlanSong に項目を足したときに比較から漏れないよう、曲名以外は全部比べる
+ */
+export function samePlan(a: Plan, b: Plan): boolean {
+  return (
+    a.songs.length === b.songs.length &&
+    a.songs.every((song, i) => (Object.keys(song) as (keyof PlanSong)[]).every((key) => key === "name" || song[key] === b.songs[i][key]))
+  );
+}
+
 /** 再生する範囲。通しは指定曲からセットリストの最後まで、リハーサルは指定曲だけ */
 export type Mode = "live" | "rehearsal";
 export type Range = { startSec: number; endSec: number; firstIndex: number };
