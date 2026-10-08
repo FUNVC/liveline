@@ -48,8 +48,7 @@ export type Preset = {
   sparks?: number;
   // 歌うたびに画面が揺れ、フレーズの頭で衝撃波、サビの頭で白く光る
   impact?: boolean;
-  // 文字の大きさ（短辺に対する割合）と、サビのときの倍率
-  fontScale: number;
+  // サビのときの文字の倍率（普段の大きさは、曲で一番長いフレーズが収まる大きさ）
   chorusScale: number;
   // 歌詞の縦位置（画面の高さに対する割合）
   y: number;
@@ -69,7 +68,6 @@ export const PRESETS = {
     outline: "#000000",
     mode: "wipe",
     motion: "slide",
-    fontScale: 0.075,
     chorusScale: 1.12,
     y: 0.5,
     leadMs: 350,
@@ -86,7 +84,6 @@ export const PRESETS = {
     outline: "#ffffff",
     mode: "pop",
     motion: "zoom",
-    fontScale: 0.085,
     chorusScale: 1.15,
     y: 0.5,
     leadMs: 200,
@@ -103,7 +100,6 @@ export const PRESETS = {
     outline: null,
     mode: "static",
     motion: "fade",
-    fontScale: 0.065,
     chorusScale: 1.08,
     y: 0.5,
     leadMs: 400,
@@ -120,7 +116,6 @@ export const PRESETS = {
     outline: null,
     mode: "flicker",
     motion: "fade",
-    fontScale: 0.08,
     chorusScale: 1.1,
     // 地平線より上に置き、太陽と格子に重ならないようにする
     y: 0.38,
@@ -140,7 +135,6 @@ export const PRESETS = {
     outline: null,
     mode: "wipe",
     motion: "fade",
-    fontScale: 0.08,
     chorusScale: 1.12,
     y: 0.5,
     leadMs: 250,
@@ -158,7 +152,6 @@ export const PRESETS = {
     outline: null,
     mode: "fly",
     motion: "scatter",
-    fontScale: 0.09,
     chorusScale: 1.15,
     y: 0.5,
     // 最初の文字が飛んでくる時間より長くする
@@ -177,7 +170,6 @@ export const PRESETS = {
     outline: "#1a1030",
     mode: "pop",
     motion: "zoom",
-    fontScale: 0.08,
     chorusScale: 1.12,
     y: 0.5,
     leadMs: 250,
@@ -198,7 +190,6 @@ export const PRESETS = {
     outline: "#000000",
     mode: "slam",
     motion: "zoom",
-    fontScale: 0.095,
     chorusScale: 1.15,
     y: 0.5,
     leadMs: 200,
@@ -219,7 +210,6 @@ export const PRESETS = {
     mode: "wipe",
     motion: "fade",
     layout: "vertical",
-    fontScale: 0.075,
     chorusScale: 1.08,
     y: 0.5,
     leadMs: 400,
@@ -236,7 +226,6 @@ export const PRESETS = {
     outline: "#ffffff",
     mode: "drop",
     motion: "fall",
-    fontScale: 0.085,
     chorusScale: 1.12,
     y: 0.5,
     // 最初の文字が落ちてくる時間より長くする
@@ -254,7 +243,6 @@ export const PRESETS = {
     outline: null,
     mode: "write",
     motion: "fade",
-    fontScale: 0.08,
     chorusScale: 1.08,
     y: 0.5,
     // ペン先が歌より先に進む分も含めて、余裕を持たせる
@@ -273,8 +261,6 @@ export const PRESETS = {
     mode: "slam",
     motion: "zoom",
     layout: "scatter",
-    // 単語ごとに 0.75〜1.65 倍するので、基準は小さめにする
-    fontScale: 0.07,
     chorusScale: 1.05,
     y: 0.5,
     leadMs: 200,
@@ -285,17 +271,13 @@ export const PRESETS = {
 export type PresetId = keyof typeof PRESETS;
 
 export const ASPECTS = {
-  // ライブ 2 画面ぶん（1920×1080 の画面 2 枚の帯を横に並べたもの）。3840×540
-  "64:9": { label: "64:9（ライブ 2 画面）", w: 64, h: 9 },
-  "16:9": { label: "16:9（横）", w: 16, h: 9 },
-  // リリック映像を投影するプロジェクター（1920×1200）の比率
-  "16:10": { label: "16:10（横）", w: 16, h: 10 },
-  "9:16": { label: "9:16（縦）", w: 9, h: 16 },
-  "1:1": { label: "1:1（正方形）", w: 1, h: 1 },
+  // ライブ 2 画面ぶん（1920×1080 の画面 2 枚の帯を横に並べたもの）。3840×540。中央が画面の境目になる
+  "64:9": { label: "64:9（ライブ 2 画面）", w: 64, h: 9, screens: 2 },
+  "16:9": { label: "16:9（横）", w: 16, h: 9, screens: 1 },
 } as const;
 
 export type AspectId = keyof typeof ASPECTS;
-export type Resolution = 540 | 720 | 1080 | 1200;
+export type Resolution = 540 | 720 | 1080;
 
 export type VideoSettings = {
   preset: PresetId;

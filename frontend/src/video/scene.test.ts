@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { videoSize } from "../shared/presets";
-import { breakLines, buildScene, chorusIntensity, phraseLife, scatterLayout, verticalForm, wipeX } from "./scene";
+import { assignScreens, breakLines, buildScene, chorusIntensity, fitFontSize, phraseLife, scatterLayout, verticalForm, wipeX } from "./scene";
 import type { Lyrics, Timing } from "../shared/model";
 
 describe("buildScene", () => {
@@ -90,11 +89,61 @@ describe("chorusIntensity", () => {
   });
 });
 
-describe("videoSize", () => {
-  it("短辺を解像度にして、長辺は偶数にそろえる", () => {
-    expect(videoSize("16:9", 1080)).toEqual({ width: 1920, height: 1080 });
-    expect(videoSize("9:16", 720)).toEqual({ width: 720, height: 1280 });
-    expect(videoSize("1:1", 720)).toEqual({ width: 720, height: 720 });
+describe("assignScreens", () => {
+  const widths = [10, 10, 10, 10, 10, 10];
+  const wordEnds = [2, 4, 6];
+  it("画面が 1 つなら全部 0 番", () => {
+    const lines = breakLines(widths, wordEnds, 25);
+    expect(assignScreens(lines, widths, wordEnds, 1).map((l) => l.screen)).toEqual([0, 0, 0]);
+  });
+  it("2 行以上なら、前半を左・後半を右の画面に振り分ける", () => {
+    const lines = breakLines(widths, wordEnds, 25);
+    expect(assignScreens(lines, widths, wordEnds, 2).map((l) => l.screen)).toEqual([0, 0, 1]);
+  });
+  it("1 行だけなら、単語の切れ目で左右の幅が釣り合うように割る", () => {
+    const lines = breakLines(widths, wordEnds, 100);
+    expect(assignScreens(lines, widths, wordEnds, 2)).toEqual([
+      { line: { from: 0, to: 2, width: 20 }, screen: 0 },
+      { line: { from: 2, to: 6, width: 40 }, screen: 1 },
+    ]);
+  });
+  it("単語が 1 つだけなら、文字の途中で割る", () => {
+    const lines = breakLines([10, 10, 10, 10], [4], 100);
+    expect(assignScreens(lines, [10, 10, 10, 10], [4], 2).map((l) => [l.line.from, l.line.to, l.screen])).toEqual([
+      [0, 2, 0],
+      [2, 4, 1],
+    ]);
+  });
+  it("1 文字だけなら割れないので左に置く", () => {
+    const lines = breakLines([10], [1], 100);
+    expect(assignScreens(lines, [10], [1], 2).map((l) => l.screen)).toEqual([0]);
+  });
+});
+
+describe("fitFontSize", () => {
+  // 文字の幅は 1、1 語 2 文字で 5 語
+  const phrase = { widths: Array(10).fill(1), heights: Array(10).fill(1), wordEnds: [2, 4, 6, 8, 10] };
+  it("1 行が高さに収まる大きさが上限になる", () => {
+    const size = fitFontSize("horizontal", { widths: [1], heights: [1], wordEnds: [1] }, { w: 1000, h: 135 }, 1);
+    expect(size).toBeCloseTo(100);
+  });
+  it("幅に収まらないときは、行数が増えても高さに収まる最大の大きさになる", () => {
+    const area = { w: 100, h: 270 };
+    const size = fitFontSize("horizontal", phrase, area, 1);
+    const lines = breakLines(phrase.widths.map((w) => w * size), phrase.wordEnds, area.w);
+    expect(lines.length * 1.35 * size).toBeLessThanOrEqual(area.h + 1e-6);
+    // 少し大きくすると収まらない
+    const bigger = breakLines(phrase.widths.map((w) => w * size * 1.02), phrase.wordEnds, area.w);
+    expect(bigger.length * 1.35 * size * 1.02).toBeGreaterThan(area.h);
+  });
+  it("2 画面なら、行を左右に分けるぶん、1 画面より大きくできる", () => {
+    const area = { w: 100, h: 135 };
+    expect(fitFontSize("horizontal", phrase, area, 2)).toBeGreaterThan(fitFontSize("horizontal", phrase, area, 1));
+  });
+  it("縦書きは、列の長さが高さに、列数 × 列の幅が幅に収まる", () => {
+    const size = fitFontSize("vertical", phrase, { w: 270, h: 100 }, 1);
+    const cols = breakLines(phrase.heights.map((h) => h * size), phrase.wordEnds, 100);
+    expect(cols.length * 1.35 * size).toBeLessThanOrEqual(270 + 1e-6);
   });
 });
 

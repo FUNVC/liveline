@@ -19,23 +19,28 @@ import "@fontsource/noto-sans-jp/700.css";
 import "@fontsource/shippori-mincho/700.css";
 import "@fontsource/zen-maru-gothic/700.css";
 import "@fontsource/klee-one/600.css";
-import { FONTS, PRESETS, videoSize, type Gradient, type Preset, type VideoSettings } from "../shared/presets";
+import { ASPECTS, FONTS, PRESETS, videoSize, type Gradient, type Preset, type VideoSettings } from "../shared/presets";
 import { drawBackdrop } from "./backdrop";
 import { easeOut, enterPose, exitPose, hash01, hitStrength, inkAlpha, latest, sparks, WRITE_LEAD_MS } from "./motion";
 import {
+  LINE_HEIGHT,
+  SCATTER_MAX_SCALE,
+  assignScreens,
   breakLines,
   chorusIntensity,
+  fitFontSize,
   phraseLife,
   scatterLayout,
   verticalForm,
   wipeX,
   type Box,
   type Line,
+  type PhraseMetrics,
   type Scene,
   type ScenePhrase,
 } from "./scene";
 
-// 画面の幅・高さに対する、歌詞を置ける範囲
+// 1 画面の幅・高さに対する、歌詞を置ける範囲。64:9 では左右の文字の間に、画面の幅の 14% の余白ができる
 const MAX_WIDTH_RATIO = 0.86;
 const MAX_HEIGHT_RATIO = 0.8;
 // 登場・退場で動く距離（画面の高さに対する割合）
@@ -71,6 +76,54 @@ function mixColor(a: string, b: string, t: number): Color {
 
 const rainbowAt = (i: number, tMs: number): ColorSource => ({ h: (i * 24 + tMs * 0.06) % 360, s: 90, l: 65 });
 
+const textStyle = (
+  preset: Preset,
+  font: { family: string; weight: string },
+  fontSize: number,
+  fill: FillInput,
+  stroke: { color: ColorSource; width: number } | null = preset.outline ? { color: preset.outline, width: fontSize * 0.14 } : null,
+) =>
+  new TextStyle({
+    fontFamily: font.family,
+    fontSize,
+    fontWeight: font.weight as TextStyleFontWeight,
+    fill,
+    stroke: stroke ? { ...stroke, join: "round" } : undefined,
+  });
+
+// フレーズの文字の幅（横書き）と送り（縦書き）。縦書きで横に寝かせる文字は、横書きの幅がそのまま縦の長さになる
+function measurePhrase(phrase: ScenePhrase, preset: Preset, font: { family: string; weight: string }, fontSize: number): PhraseMetrics {
+  const base = textStyle(preset, font, fontSize, preset.text);
+  const widths = phrase.chars.map((ch) => {
+    const w = CanvasTextMetrics.measureText(ch, base).width;
+    return w > 0 ? w : fontSize * 0.3;
+  });
+  const heights = phrase.chars.map((ch, i) => (verticalForm(ch).rotate ? widths[i] : fontSize * 1.05));
+  return { widths, heights, wordEnds: phrase.wordEnds };
+}
+
+// 曲全体のフォントサイズ。一番長いフレーズが範囲に収まる大きさにする（サビは倍率ぶん広く見込む）。
+// 散らばり配置は単語ごとに倍率が掛かるので、最大の倍率でも範囲に収まる大きさにする
+function fitUnit(
+  scene: Scene,
+  preset: Preset,
+  font: { family: string; weight: string },
+  area: Box,
+  screens: number,
+): number {
+  // 文字幅はフォントサイズに比例するので、測りやすい大きさで測って 1 あたりに直す
+  const probe = 100;
+  const layout = preset.layout === "vertical" ? "vertical" : "horizontal";
+  let size = area.h / LINE_HEIGHT;
+  for (const phrase of scene.phrases) {
+    const m = measurePhrase(phrase, preset, font, probe);
+    const scale = phrase.chorus ? preset.chorusScale : 1;
+    const metrics = { ...m, widths: m.widths.map((w) => w / probe), heights: m.heights.map((h) => h / probe) };
+    size = Math.min(size, fitFontSize(layout, metrics, { w: area.w / scale, h: area.h / scale }, screens));
+  }
+  return preset.layout === "scatter" ? size / SCATTER_MAX_SCALE : size;
+}
+
 // 1 文字分の表示物。wipe・write は 2 枚の Text を重ねるので、動きは texts の全部に同じだけ付ける。
 // x・y・rotation・size は動く前の本来の置き方（size は散らばり配置での単語の倍率）
 type Glyph = { x: number; y: number; rotation: number; size: number; texts: Text[]; accent: Text | null };
@@ -78,6 +131,9 @@ type Glyph = { x: number; y: number; rotation: number; size: number; texts: Text
 // 文字が並ぶひと続き。横書きの行・縦書きの列・散らばり配置の単語のどれか。x・y はその中心で、
 // 文字は vertical なら上から下、そうでなければ左から右へ advances の幅で並ぶ
 type Run = { line: Line; advances: number[]; x: number; y: number; vertical: boolean; size: number };
+
+// 並べる画面。64:9 は 2 画面で、画面の境目をまたがないよう、文字は画面ごとに置く
+type Screens = { count: number; width: number };
 
 const sum = (values: number[], from: number, to: number) => values.slice(from, to).reduce((a, b) => a + b, 0);
 
@@ -98,28 +154,17 @@ class PhraseView {
     private readonly preset: Preset,
     private readonly fontSize: number,
     area: Box,
-    family: string,
-    weight: string,
+    private readonly screens: Screens,
+    font: { family: string; weight: string },
     private readonly seed: number,
   ) {
     this.scale = phrase.chorus ? preset.chorusScale : 1;
-    const style = (fill: FillInput, stroke = preset.outline ? { color: preset.outline, width: fontSize * 0.14 } : null) =>
-      new TextStyle({
-        fontFamily: family,
-        fontSize,
-        fontWeight: weight as TextStyleFontWeight,
-        fill,
-        stroke: stroke ? { ...stroke, join: "round" } : undefined,
-      });
+    const style = (fill: FillInput, stroke?: { color: ColorSource; width: number } | null) =>
+      textStyle(preset, font, fontSize, fill, stroke);
     const base = style(preset.text);
-    const widths = phrase.chars.map((ch) => {
-      const w = CanvasTextMetrics.measureText(ch, base).width;
-      return w > 0 ? w : fontSize * 0.3;
-    });
-    // 縦書きの送り幅。横に寝かせる文字は、横書きの幅がそのまま縦の長さになる
+    const { widths, heights } = measurePhrase(phrase, preset, font, fontSize);
     const forms = phrase.chars.map(verticalForm);
-    const heights = forms.map((f, i) => (f.rotate ? widths[i] : fontSize * 1.05));
-    this.lineHeight = fontSize * 1.35;
+    this.lineHeight = fontSize * LINE_HEIGHT;
     const runs = this.layout(widths, heights, { w: area.w / this.scale, h: area.h / this.scale });
     this.accent = phrase.chorus ? preset.chorusHighlight : preset.highlight;
     // 虹色は tint で付けるので、元の色は白にしておく
@@ -183,47 +228,64 @@ class PhraseView {
     this.fx = preset.sparks || preset.mode === "write" ? this.container.addChild(new Graphics()) : null;
   }
 
-  // 並べ方ごとに、文字のひと続きを作る。area はフレーズを置ける範囲
+  // 画面 screen の中心の x（フレーズの中心から、サビの倍率を掛ける前の値）。倍率を掛けたあとに画面の中心へ来るようにする
+  private screenX(screen: number): number {
+    return ((screen - (this.screens.count - 1) / 2) * this.screens.width) / (this.phrase.chorus ? this.preset.chorusScale : 1);
+  }
+
+  // 並べ方ごとに、文字のひと続きを作る。area は 1 画面ぶんの、フレーズを置ける範囲
   private layout(widths: number[], heights: number[], area: Box): Run[] {
-    const { phrase, preset, lineHeight } = this;
+    const { phrase, preset, lineHeight, screens } = this;
     if (preset.layout === "vertical") {
-      // 右の列から読むので、最初の列を右端に置く
-      const cols = breakLines(heights, phrase.wordEnds, area.h);
-      return cols.map((line, ci) => ({
-        line,
-        advances: heights,
-        x: ((cols.length - 1) / 2 - ci) * lineHeight,
-        y: 0,
-        vertical: true,
-        size: 1,
-      }));
+      // 右の列から読むので、最初の列を右端（画面が複数なら右の画面）に置く
+      const cols = assignScreens(breakLines(heights, phrase.wordEnds, area.h), heights, phrase.wordEnds, screens.count);
+      return cols.map(({ line, screen }) => {
+        const flipped = screens.count - 1 - screen;
+        const inScreen = cols.filter((c) => c.screen === screen);
+        return {
+          line,
+          advances: heights,
+          x: this.screenX(flipped) + ((inScreen.length - 1) / 2 - inScreen.findIndex((c) => c.line === line)) * lineHeight,
+          y: 0,
+          vertical: true,
+          size: 1,
+        };
+      });
     }
     if (preset.layout === "scatter") {
       const words = phrase.wordEnds.map((to, k) => ({ from: k === 0 ? 0 : phrase.wordEnds[k - 1], to }));
-      const spots = scatterLayout(
-        words.map(({ from, to }) => ({
-          horizontal: { w: sum(widths, from, to), h: lineHeight },
-          vertical: { w: lineHeight, h: sum(heights, from, to) },
-          chars: phrase.chars.slice(from, to).filter((ch) => ch.trim() !== "").length,
-        })),
-        area,
-        this.seed,
-      );
-      return words.map(({ from, to }, k) => {
-        const { x, y, scale, vertical } = spots[k];
-        const advances = vertical ? heights : widths;
-        return { line: { from, to, width: sum(advances, from, to) }, advances, x, y, vertical, size: scale };
-      });
+      // 画面が複数なら、前の単語を左、後ろの単語を右の画面に散らす
+      const perScreen = Math.ceil(words.length / screens.count);
+      return Array.from({ length: screens.count }, (_, screen) => {
+        const group = words.slice(screen * perScreen, (screen + 1) * perScreen);
+        const spots = scatterLayout(
+          group.map(({ from, to }) => ({
+            horizontal: { w: sum(widths, from, to), h: lineHeight },
+            vertical: { w: lineHeight, h: sum(heights, from, to) },
+            chars: phrase.chars.slice(from, to).filter((ch) => ch.trim() !== "").length,
+          })),
+          area,
+          this.seed + screen * perScreen,
+        );
+        return group.map(({ from, to }, k) => {
+          const { x, y, scale, vertical } = spots[k];
+          const advances = vertical ? heights : widths;
+          return { line: { from, to, width: sum(advances, from, to) }, advances, x: this.screenX(screen) + x, y, vertical, size: scale };
+        });
+      }).flat();
     }
-    const lines = breakLines(widths, phrase.wordEnds, area.w);
-    return lines.map((line, li) => ({
-      line,
-      advances: widths,
-      x: 0,
-      y: (li - (lines.length - 1) / 2) * lineHeight,
-      vertical: false,
-      size: 1,
-    }));
+    const lines = assignScreens(breakLines(widths, phrase.wordEnds, area.w), widths, phrase.wordEnds, screens.count);
+    return lines.map(({ line, screen }) => {
+      const inScreen = lines.filter((l) => l.screen === screen);
+      return {
+        line,
+        advances: widths,
+        x: this.screenX(screen),
+        y: (inScreen.findIndex((l) => l.line === line) - (inScreen.length - 1) / 2) * lineHeight,
+        vertical: false,
+        size: 1,
+      };
+    });
   }
 
   // exit は退場の進み具合（0〜1）
@@ -279,7 +341,8 @@ export class LyricRenderer {
   private readonly views = new Map<number, PhraseView>();
   private readonly phraseLayer = new Container();
   private readonly chorusBackground: Graphics;
-  private readonly backdrop: Graphics | null;
+  // 模様は画面ごとに描く（64:9 は、模様が画面の境目をまたがないようにするため）
+  private readonly backdrops: Graphics[];
   private readonly flash: Graphics | null;
   private readonly bloom: AdvancedBloomFilter | null;
   private readonly rgbSplit: RGBSplitFilter | null;
@@ -288,6 +351,9 @@ export class LyricRenderer {
   private readonly charStarts: number[];
   private readonly phraseStarts: number[];
   private readonly unit: number;
+  private readonly screens: Screens;
+  // 1 画面に歌詞を置ける範囲
+  private readonly area: Box;
 
   private constructor(
     readonly app: Application,
@@ -296,8 +362,13 @@ export class LyricRenderer {
     private readonly font: { family: string; weight: string },
     private readonly width: number,
     private readonly height: number,
+    screenCount: number,
   ) {
-    this.unit = Math.min(width, height) * preset.fontScale;
+    this.screens = { count: screenCount, width: width / screenCount };
+    // 縦位置が中央から離れているほど、上下に置ける高さは狭くなる
+    const room = Math.min(1, 2 * Math.min(preset.y, 1 - preset.y));
+    this.area = { w: this.screens.width * MAX_WIDTH_RATIO, h: height * MAX_HEIGHT_RATIO * room };
+    this.unit = fitUnit(scene, preset, font, this.area, screenCount);
     this.charStarts = scene.phrases.flatMap((p) => p.times.map(([s]) => s)).sort((a, b) => a - b);
     this.phraseStarts = scene.phrases.map((p) => p.startMs);
     const screen = new Rectangle(0, 0, width, height);
@@ -307,7 +378,19 @@ export class LyricRenderer {
     world.addChild(gradient(preset.background, width, height));
     this.chorusBackground = world.addChild(gradient(preset.chorusBackground, width, height));
     this.chorusBackground.alpha = 0;
-    this.backdrop = preset.backdrop ? world.addChild(new Graphics()) : null;
+    this.backdrops = [];
+    if (preset.backdrop) {
+      for (let i = 0; i < screenCount; i++) {
+        const g = world.addChild(new Graphics());
+        g.position.x = i * this.screens.width;
+        if (screenCount > 1) {
+          // 放射状の線などが隣の画面へはみ出さないよう、画面の範囲で切る
+          const clip = world.addChild(new Graphics().rect(g.position.x, 0, this.screens.width, height).fill(0xffffff));
+          g.mask = clip;
+        }
+        this.backdrops.push(g);
+      }
+    }
     // 揺れ・拡大を画面の中心を基準にかける
     this.phraseLayer.pivot.set(width / 2, height / 2);
     this.phraseLayer.position.set(width / 2, height / 2);
@@ -324,20 +407,22 @@ export class LyricRenderer {
       // 文字の外に広がる光や色ずれが切れないよう、画面全体を対象にする
       this.phraseLayer.filterArea = screen;
     }
+    // 衝撃波は中心から画面全体へ広がり、画面の境目をまたぐので、2 画面では使わない
+    this.shockwave = null;
+    this.flash = null;
     if (preset.impact) {
-      const m = Math.min(width, height);
-      this.shockwave = new ShockwaveFilter({
-        center: { x: width / 2, y: height * preset.y },
-        speed: Math.max(width, height) * 0.8,
-        amplitude: m * 0.03,
-        wavelength: m * 0.15,
-      });
-      world.filters = [this.shockwave];
-      world.filterArea = screen;
+      if (screenCount === 1) {
+        const m = Math.min(width, height);
+        this.shockwave = new ShockwaveFilter({
+          center: { x: width / 2, y: height * preset.y },
+          speed: Math.max(width, height) * 0.8,
+          amplitude: m * 0.03,
+          wavelength: m * 0.15,
+        });
+        world.filters = [this.shockwave];
+        world.filterArea = screen;
+      }
       this.flash = app.stage.addChild(new Graphics().rect(0, 0, width, height).fill(0xffffff));
-    } else {
-      this.shockwave = null;
-      this.flash = null;
     }
     if (preset.glitch) {
       // 走査線。動かないので一度だけ描く
@@ -361,16 +446,15 @@ export class LyricRenderer {
     await document.fonts.load(`${font.weight} 40px "${font.family}"`, text);
     const app = new Application();
     await app.init({ width, height, antialias: true, autoStart: false, resolution: 1, autoDensity: false });
-    return new LyricRenderer(app, scene, preset, font, width, height);
+    return new LyricRenderer(app, scene, preset, font, width, height, ASPECTS[settings.aspect].screens);
   }
 
   render(tMs: number): void {
     const { preset, scene, width, height, unit } = this;
     const chorus = chorusIntensity(tMs, scene.chorus, CHORUS_RAMP_MS);
     this.chorusBackground.alpha = chorus;
-    if (this.backdrop) {
-      drawBackdrop(this.backdrop, preset.backdrop!, tMs, width, height, chorus, mixColor(preset.highlight, preset.chorusHighlight, chorus));
-    }
+    const backdropColor = mixColor(preset.highlight, preset.chorusHighlight, chorus);
+    for (const g of this.backdrops) drawBackdrop(g, preset.backdrop!, tMs, this.screens.width, height, chorus, backdropColor);
     const visible = new Set<number>();
     scene.phrases.forEach((phrase, i) => {
       const life = phraseLife(tMs, phrase.startMs, phrase.endMs, preset.leadMs, preset.holdMs);
@@ -378,8 +462,7 @@ export class LyricRenderer {
       visible.add(i);
       let view = this.views.get(i);
       if (!view) {
-        const area = { w: width * MAX_WIDTH_RATIO, h: height * MAX_HEIGHT_RATIO };
-        view = new PhraseView(phrase, preset, unit, area, this.font.family, this.font.weight, i * SEED_STRIDE);
+        view = new PhraseView(phrase, preset, unit, this.area, this.screens, this.font, i * SEED_STRIDE);
         this.views.set(i, view);
         this.phraseLayer.addChild(view.container);
       }
@@ -425,6 +508,8 @@ export class LyricRenderer {
       // 強く歌い始めた直後は、ときどき文字ごと横に飛ぶ
       if (hit > 0.4 && jitter(7) < 0) shakeX += jitter(8) * unit * 0.5;
     }
+    // 2 画面では、文字が画面の境目へ寄らないよう横には揺らさない
+    if (this.screens.count > 1) shakeX = 0;
     this.phraseLayer.position.set(width / 2 + shakeX, height / 2 + shakeY);
     this.phraseLayer.scale.set(zoom);
     if (this.bloom) this.bloom.bloomScale = 1.2 + 0.8 * hit;
