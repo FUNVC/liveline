@@ -45,9 +45,10 @@ export type EngineSnapshot = {
   // 読み込んだライブの出力の設定。ライブがなければ既定
   settings: OutputSettings;
   syncTesting: boolean;
-  // 出力ウィンドウごとの、映像のずれの直近の集計
-  drift: Partial<Record<OutputRole, DriftReport>>;
 };
+
+// 出力ウィンドウごとの、映像のずれの直近の集計。毎秒届くので、再生の状態とは別に購読する（全画面を描き直さないため）
+export type DriftSnapshot = Partial<Record<OutputRole, DriftReport>>;
 
 const TICK_MS = 100;
 // 同期確認用のテストの長さ（開始の余裕を含む）
@@ -74,6 +75,8 @@ class PlaybackEngine {
   );
   private listeners = new Set<() => void>();
   private snapshot: EngineSnapshot;
+  private driftListeners = new Set<() => void>();
+  private drift: DriftSnapshot = {};
   private syncAnchor: Anchor | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSeq = 0;
@@ -92,7 +95,6 @@ class PlaybackEngine {
       outputs: { lyricA: DISCONNECTED, lyricB: DISCONNECTED, motion: DISCONNECTED },
       settings: DEFAULT_OUTPUT_SETTINGS,
       syncTesting: false,
-      drift: {},
     };
     this.channel.onmessage = (e: MessageEvent<Message>) => this.onMessage(e.data);
     setInterval(() => this.session.tick(), TICK_MS);
@@ -115,6 +117,18 @@ class PlaybackEngine {
   };
 
   getSnapshot = () => this.snapshot;
+
+  subscribeDrift = (listener: () => void) => {
+    this.driftListeners.add(listener);
+    return () => this.driftListeners.delete(listener);
+  };
+
+  getDrift = () => this.drift;
+
+  private setDrift(drift: DriftSnapshot) {
+    this.drift = drift;
+    for (const listener of this.driftListeners) listener();
+  }
 
   /** 再生を始める前に終えておく処理（書き出し・AI 解析）が動いていれば、その理由を返す関数を渡す */
   setBusyReason(read: () => string | null) {
@@ -159,7 +173,7 @@ class PlaybackEngine {
 
   private onMessage(msg: Message) {
     if (msg.type === "drift") {
-      this.update({ drift: { ...this.snapshot.drift, [msg.role]: msg } });
+      this.setDrift({ ...this.drift, [msg.role]: msg });
     } else if (msg.type === "hello") {
       this.publish();
       if (msg.role in this.snapshot.outputs) this.setOutput(msg.role as OutputRole, { connected: true, error: null });
@@ -331,7 +345,7 @@ class PlaybackEngine {
   /** 出力ウィンドウのずれの集計をやり直す。補正を変えたあとに、その効果だけを見るため */
   resetDrift() {
     this.channel.postMessage({ type: "resetDrift" } satisfies Message);
-    this.update({ drift: {} });
+    this.setDrift({});
   }
 
   async startSyncTest() {
@@ -364,6 +378,8 @@ const DISCONNECTED: OutputStatus = { connected: false, error: null };
 export const engine = new PlaybackEngine();
 
 export const useEngine = () => useSyncExternalStore(engine.subscribe, engine.getSnapshot);
+
+export const useDrift = () => useSyncExternalStore(engine.subscribeDrift, engine.getDrift);
 
 // 本番再生中は編集や書き出しを止める。status が変わったときだけ再描画する
 export const usePlaying = () => useSyncExternalStore(engine.subscribe, () => engine.getSnapshot().session.status === "playing");
