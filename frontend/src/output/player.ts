@@ -196,7 +196,7 @@ export class OutputPlayer {
 
   private retry() {
     for (const slot of this.slots) if (slot.url) slot.reload();
-    if (this.state) this.onState(this.state);
+    if (this.state) this.onState(this.state, true);
   }
 
   // 曲の照明を読み込んでおく。読み込めなければ、その曲の照明は消灯する
@@ -212,10 +212,19 @@ export class OutputPlayer {
     }
   }
 
-  private onState(s: OutputState) {
+  // 動画の動かし方を決める項目。ほかの出力の補正や明るさなど、これ以外だけが変わったときは、動画を止めて合わせ直さない
+  private transportKey(s: OutputState): string {
+    const songs = s.songs.map((song, i) => [song.startSec, this.urlOf(s, i), this.offsetOf(s, i)]);
+    return JSON.stringify([s.phase, s.anchor, s.posSec, s.range, s.syncTest, this.offsetSec(s), songs]);
+  }
+
+  // force は、再試行で読み込み直したとき。状態が同じでも合わせ直す
+  private onState(s: OutputState, force = false) {
+    const same = this.state !== null && this.transportKey(this.state) === this.transportKey(s);
     this.state = s;
-    this.token++;
     if (this.composited) this.loadTracks(s);
+    if (same && !force) return;
+    this.token++;
     if (s.syncTest || (s.phase !== "playing" && s.phase !== "paused") || !s.range) {
       for (const slot of this.slots) slot.video.pause();
       return;
