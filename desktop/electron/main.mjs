@@ -159,6 +159,22 @@ function freePort() {
   });
 }
 
+// 起動直後に落ち続けるときに、休みなく起動し直さないよう少し待つ
+const SERVER_RESTART_DELAY_MS = 1000;
+
+// server が落ちると API と音源・映像の配信が全部止まるので、同じポートで起動し直して操作画面へ知らせる
+function forkServer() {
+  const child = utilityProcess.fork(path.join(process.resourcesPath, "server", "main.mjs"));
+  server = child;
+  child.on("exit", () => {
+    // 終了時にこちらから止めたときは起動し直さない
+    if (server !== child) return;
+    server = null;
+    control?.webContents.send("desktop:server-restart");
+    setTimeout(forkServer, SERVER_RESTART_DELAY_MS);
+  });
+}
+
 async function startServer() {
   const port = await freePort();
   APP_URL = `http://127.0.0.1:${port}`;
@@ -174,7 +190,7 @@ async function startServer() {
   process.env.LIVELINE_AI_URL = `http://127.0.0.1:${aiPort}`;
   process.env.LIVELINE_WORKSPACE = path.join(app.getPath("userData"), "workspace");
   process.env.LIVELINE_FRONTEND_DIST = path.join(process.resourcesPath, "frontend");
-  server = utilityProcess.fork(path.join(process.resourcesPath, "server", "main.mjs"));
+  forkServer();
   if (await ai.isReady()) ai.start(aiPort);
 }
 
@@ -283,7 +299,9 @@ app.whenReady().then(async () => {
 
 app.on("window-all-closed", () => app.quit());
 app.on("quit", () => {
-  server?.kill();
+  const child = server;
+  server = null;
+  child?.kill();
   ai.stop();
 });
 

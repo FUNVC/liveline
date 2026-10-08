@@ -40,6 +40,8 @@ export type DesktopApi = {
   // 開いた後の送信失敗（ケーブルが抜けた、など）
   onDmxError(listener: (message: string) => void): () => void;
   onOutputEvent(listener: (event: OutputEvent) => void): () => void;
+  // 同梱の server が異常終了し、起動し直すとき
+  onServerRestart(listener: () => void): () => void;
   // 出力ウィンドウ向け。操作画面が異常終了し、出力を今の表示のまま止めるとき
   onFreeze(listener: () => void): () => void;
 };
