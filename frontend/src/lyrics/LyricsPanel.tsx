@@ -6,8 +6,7 @@ import { withAiSetup } from "../shared/aiSetup";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "../shared/CommitNumber";
 import { formatTime } from "../shared/format";
-import { fromPhrases, marked, mergePhrase, splitPhrase } from "./lyricsText";
-import { useLyricsEdit } from "./useLyricsEdit";
+import { editPhrase, fromPhrases, marked, mergePhrase, splitPhrase } from "./lyricsText";
 import { MergeButton, SplitButton } from "./PhraseOps";
 import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "../shared/notify";
@@ -18,18 +17,30 @@ const LEAD_IN_SEC = 1;
 
 export function LyricsPanel({
   project,
-  update: rawUpdate,
+  update,
   playFrom,
+  undo,
+  canUndo,
 }: {
   project: Project;
-  update: (patch: Partial<Project>) => void;
+  update: (patch: Partial<Project>, group?: string) => void;
   playFrom: (sec: number) => void;
+  // 楽曲の編集の取り消し（Cmd+Z と同じ）
+  undo: () => void;
+  canUndo: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
-  const { edit, undo, canUndo, update } = useLyricsEdit(project, rawUpdate);
   const { alignment, lyrics, timings } = project;
+
+  // テキストボックスでの歌詞の編集。同じ行を続けて直している間は、1 回の編集として取り消しの履歴にまとめる。
+  // 行が消えると同じ番号は別の行を指すので、まとまりの名前に行数を入れて、消えたあとの編集は別のまとまりにする
+  const edit = (pi: number, input: string) => {
+    if (!lyrics) return;
+    const next = editPhrase(lyrics, timings, project.taps ?? {}, pi, input);
+    if (next) update(next, `lyrics-edit-${lyrics.phrases.length}-${pi}`);
+  };
 
   const phrases = useMemo(
     () => (lyrics && timings ? spans(lyrics, timings.confirmed) : []),

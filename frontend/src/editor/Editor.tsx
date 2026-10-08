@@ -99,7 +99,8 @@ export function Editor({
   };
   commitRef.current = commit;
 
-  const update = (patch: Partial<Project>) => {
+  // group は、続けて行う変更を 1 回の取り消しにまとめるときの名前（history.ts の record）
+  const update = (patch: Partial<Project>, group?: string) => {
     // タイムラインのドラッグや補正の反映で確定値だけが変わったときは、打ってあるタップも確定値の位置に揃える。
     // 歌詞が変わるときは、タップのキーの対応が変わるので揃えない
     if (patch.timings && !("taps" in patch) && !("lyrics" in patch) && project.lyrics && project.taps) {
@@ -107,7 +108,7 @@ export function Editor({
       if (tapsChanged(project.taps, taps)) patch = { ...patch, taps };
     }
     if (EDITABLE.some((key) => key in patch)) {
-      setHistory((h) => record(h, snapshotOf(project)));
+      setHistory((h) => record(h, snapshotOf(project), group));
     }
     commit(patch);
   };
@@ -311,7 +312,7 @@ export function Editor({
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <LyricsPanel project={project} update={update} playFrom={playFrom} />
+          <LyricsPanel project={project} update={update} playFrom={playFrom} undo={undoEdit} canUndo={history.past.length > 0} />
         </Tabs.Panel>
         {project.lyrics && (
           <Tabs.Panel value="annotate" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
