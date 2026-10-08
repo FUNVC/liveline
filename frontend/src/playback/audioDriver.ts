@@ -11,6 +11,9 @@ import { songIndexAt, type Plan } from "./timeline";
 // 映像出力がシークして再生を始めるまでの余裕
 const START_LEAD_SEC = 0.5;
 const METER_FFT = 1024;
+// 先の曲の音源を読み込むときの試行回数と間隔
+const LOAD_ATTEMPTS = 3;
+const RETRY_INTERVAL_MS = 2000;
 
 type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 
@@ -120,9 +123,31 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
     const hasAfter = (i: number) => i < songs.length && songs[i].startSec < endSec;
     source.onended = () => {
       if (gen !== generation || !hasAfter(index + 2)) return;
-      schedule(c, index + 2, fromSec, endSec, originWhen, gen, false).catch((e) => gen === generation && onError(e.message));
+      void scheduleAhead(c, index + 2, fromSec, endSec, originWhen, gen);
     };
     if (first && hasAfter(index + 1)) await schedule(c, index + 1, fromSec, endSec, originWhen, gen, false);
+  }
+
+  // 曲が始まる前に、先の曲を読み込んで予約する。事前チェックを通っているので、ここでの失敗はほとんどが一時的なもの。
+  // 間隔をあけて読み込み直し、それでも読み込めなければ、その曲の開始時刻で止める（鳴っている曲は最後まで鳴らす）
+  async function scheduleAhead(c: AudioContext, index: number, fromSec: number, endSec: number, originWhen: number, gen: number) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await schedule(c, index, fromSec, endSec, originWhen, gen, false);
+        return;
+      } catch (e) {
+        buffers.delete(index);
+        if (gen !== generation) return;
+        if (attempt < LOAD_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, RETRY_INTERVAL_MS));
+          if (gen !== generation) return;
+          continue;
+        }
+        const songWhen = originWhen + (getPlan().songs[index].startSec - fromSec);
+        setTimeout(() => gen === generation && onError(errorMessage(e)), Math.max(0, (songWhen - c.currentTime) * 1000));
+        return;
+      }
+    }
   }
 
   return {
