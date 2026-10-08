@@ -119,7 +119,7 @@ describe("シーク", () => {
     const { session, advance, calls } = setup();
     await session.start("live", 1);
     advance(10);
-    await session.seek(150);
+    await session.seek(150, 1);
     expect(calls.at(-1)).toBe("start 150");
     expect(session.state.status).toBe("playing");
     expect(session.state.range?.firstIndex).toBe(1);
@@ -130,18 +130,29 @@ describe("シーク", () => {
     await session.start("live", 0);
     session.pause();
     calls.length = 0;
-    await session.seek(40);
+    await session.seek(40, 0);
     expect(session.state).toMatchObject({ status: "paused", posSec: 40 });
     expect(calls).toEqual([]);
+  });
+
+  it("指定した曲がいまの曲でなければ何もしない", async () => {
+    const { session, advance, calls } = setup();
+    await session.start("live", 0);
+    // 確認を待つ間に、曲 0 から曲 1 へ進んだ
+    advance(100.5 + 1);
+    calls.length = 0;
+    await session.seek(99, 0);
+    expect(calls).toEqual([]);
+    expect(session.position()).toBeCloseTo(101);
   });
 
   it("別の曲へは移れず、いまの曲の中に収める", async () => {
     const { session } = setup();
     await session.start("live", 1);
     session.pause();
-    await session.seek(5);
+    await session.seek(5, 1);
     expect(session.state.posSec).toBe(100);
-    await session.seek(999);
+    await session.seek(999, 1);
     expect(session.state.posSec).toBeLessThan(300);
     expect(session.state.posSec).toBeGreaterThan(299.9);
   });

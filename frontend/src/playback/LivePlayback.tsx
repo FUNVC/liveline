@@ -77,9 +77,10 @@ export function LivePlayback() {
   const seek = (sec: number) => {
     const { plan, session } = engine.getSnapshot();
     if (session.status !== "playing" && session.status !== "paused") return;
-    const song = plan.songs[songIndexAt(plan.songs, engine.position())];
+    const index = songIndexAt(plan.songs, engine.position());
+    const song = plan.songs[index];
     if (sec < song.startSec || sec >= song.startSec + song.durationSec) return;
-    const run = () => void engine.seek(sec);
+    const run = () => void engine.seek(sec, index);
     if (session.status === "playing") confirm(`「${song.name}」の ${formatTime((sec - song.startSec) * 1000)} へ移動します。`, run);
     else run();
   };

@@ -277,8 +277,9 @@ class PlaybackEngine {
     this.session.stop();
   }
 
-  seek(posSec: number) {
-    return this.session.seek(posSec).catch(notifyError);
+  /** index の曲の中で位置を動かす。いまの曲が index でなければ何もしない */
+  seek(posSec: number, index: number) {
+    return this.session.seek(posSec, index).catch(notifyError);
   }
 
   // --- 出力 ---

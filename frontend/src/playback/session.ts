@@ -88,11 +88,15 @@ export class Session {
     this.set({ ...this.state, status: "paused", anchor: null, posSec });
   }
 
-  /** 曲の中で位置を動かす。別の曲へは移れない（曲の先頭からやり直す start を使う） */
-  async seek(posSec: number): Promise<void> {
+  /**
+   * index の曲の中で位置を動かす。別の曲へは移れない（曲の先頭からやり直す start を使う）。
+   * 確認を待つ間に次の曲へ進んでいたら、何もしない（いまの曲の頭に戻ってしまうため）
+   */
+  async seek(posSec: number, index: number): Promise<void> {
     const { status, mode, range } = this.state;
     if ((status !== "playing" && status !== "paused") || !mode || !range) return;
-    const song = this.plan.songs[songIndexAt(this.plan.songs, this.position())];
+    if (songIndexAt(this.plan.songs, this.position()) !== index) return;
+    const song = this.plan.songs[index];
     const clamped = Math.max(song.startSec, Math.min(song.startSec + song.durationSec - SEEK_END_MARGIN_SEC, posSec));
     if (status === "paused") {
       this.set({ ...this.state, posSec: clamped });
