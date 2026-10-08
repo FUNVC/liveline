@@ -1,0 +1,239 @@
+// フロントエンドを開くデスクトップアプリ。画面（ディスプレイ）の一覧と、映像出力ウィンドウの配置・再接続、
+// DMX 送信プロセス（dmx.mjs）の起動と終了を担当する。
+// 出力ウィンドウの中身（再生）は、フロントエンドの output.html が行う。
+
+import { app, BrowserWindow, dialog, ipcMain, screen, utilityProcess } from "electron";
+import { createRequire } from "node:module";
+import net from "node:net";
+import path from "node:path";
+import * as ai from "./ai.mjs";
+
+const require = createRequire(import.meta.url);
+
+// dev では task dev:desktop が Vite の URL を渡す。パッケージ化したアプリでは startServer が決める
+let APP_URL = process.env.APP_URL;
+const ROLES = ["lyricA", "lyricB", "motion"];
+
+// 出力ウィンドウ。role → { win, displayId, intentional }
+// intentional は、こちらから閉じたとき（操作画面へ「閉じられた」と知らせない）
+const outputs = new Map();
+// 出力しているはずの割り当て。ディスプレイが外れて窓を閉じても残し、同じディスプレイが戻ったら開き直す
+const wanted = new Map();
+let control = null;
+
+const notify = (event) => control?.webContents.send("desktop:output-event", event);
+
+// DMX 送信プロセス。開いていないときは null
+let dmx = null;
+
+// 送信プロセスが終わるまで待つ。消灯フレームを送ってから閉じる
+function closeDmx() {
+  const child = dmx;
+  if (!child) return Promise.resolve();
+  dmx = null;
+  return new Promise((resolve) => {
+    child.once("exit", resolve);
+    child.postMessage({ type: "close" });
+  });
+}
+
+function openDmx() {
+  if (dmx) return Promise.resolve();
+  const child = utilityProcess.fork(path.join(import.meta.dirname, "dmx.mjs"));
+  dmx = child;
+  let opened = false;
+  return new Promise((resolve, reject) => {
+    child.on("message", (message) => {
+      if (message.type === "opened") {
+        opened = true;
+        resolve();
+      } else if (message.type === "error") {
+        if (dmx === child) dmx = null;
+        child.kill();
+        // 開く前の失敗は呼び出し元へ、開いた後の失敗（ケーブルが抜けた、など）は操作画面へ知らせる
+        if (opened) control?.webContents.send("desktop:dmx-error", message.message);
+        else reject(new Error(message.message));
+      }
+    });
+    child.postMessage({ type: "open" });
+  });
+}
+
+const findDisplay = (id) => screen.getAllDisplays().find((d) => String(d.id) === id);
+
+function closeOutput(role) {
+  const entry = outputs.get(role);
+  if (!entry) return;
+  entry.intentional = true;
+  entry.win.close();
+  outputs.delete(role);
+}
+
+function openOutput(role, displayId) {
+  if (!ROLES.includes(role)) throw new Error(`出力 ${role} は存在しません`);
+  const display = findDisplay(displayId);
+  if (!display) throw new Error(`ディスプレイ ${displayId} が見つかりません`);
+  closeOutput(role);
+  wanted.set(role, displayId);
+  const win = new BrowserWindow({
+    ...display.bounds,
+    frame: false,
+    backgroundColor: "#000",
+    // 隠れたウィンドウの描画が間引かれると、映像の同期が崩れる
+    webPreferences: { backgroundThrottling: false },
+  });
+  const entry = { win, displayId, intentional: false };
+  outputs.set(role, entry);
+  win.on("closed", () => {
+    if (outputs.get(role) !== entry) return;
+    outputs.delete(role);
+    if (!entry.intentional) {
+      // 利用者が閉じた窓は、ディスプレイが戻っても開き直さない
+      wanted.delete(role);
+      notify({ role, type: "closed" });
+    }
+  });
+  void win.loadURL(`${APP_URL}/output.html?role=${role}`);
+}
+
+ipcMain.handle("desktop:list-displays", () =>
+  screen.getAllDisplays().map((d) => ({
+    id: String(d.id),
+    label: d.label || "ディスプレイ",
+    // 拡大率のある Windows でも、プロジェクターの解像度（物理ピクセル）で見せる
+    width: Math.round(d.size.width * d.scaleFactor),
+    height: Math.round(d.size.height * d.scaleFactor),
+    refreshRate: d.displayFrequency,
+    isPrimary: d.id === screen.getPrimaryDisplay().id,
+  })),
+);
+
+const ZIP_FILTERS = [{ name: "zip", extensions: ["zip"] }];
+
+ipcMain.handle("desktop:choose-save-zip", async (_e, defaultName) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(control, { defaultPath: defaultName, filters: ZIP_FILTERS });
+  return canceled ? null : filePath;
+});
+
+ipcMain.handle("desktop:choose-zip", async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(control, { properties: ["openFile"], filters: ZIP_FILTERS });
+  return canceled ? null : filePaths[0];
+});
+
+ipcMain.handle("desktop:open-output", (_e, role, displayId) => openOutput(role, displayId));
+
+ipcMain.handle("desktop:close-outputs", () => {
+  wanted.clear();
+  for (const role of [...outputs.keys()]) closeOutput(role);
+});
+
+ipcMain.handle("desktop:dmx-open", () => openDmx());
+ipcMain.handle("desktop:dmx-close", () => closeDmx());
+ipcMain.on("desktop:dmx-frame", (_e, frame) => dmx?.postMessage({ type: "frame", data: frame }));
+
+// パッケージ化したアプリは server と FFmpeg を同梱しているので、自分で server を起動する
+// （dev では task dev が別に起動する）。AI 環境は使うときに取得するので、取得するまで、歌詞の分割と歌声の確認は 503 になる
+let server = null;
+let aiPort = null;
+
+ipcMain.handle("desktop:ai-managed", () => app.isPackaged);
+
+// 失敗はメッセージで返す（invoke の例外は、メッセージに内部の経緯が付いて画面に出せない）
+ipcMain.handle("desktop:ai-setup", async () => {
+  try {
+    await ai.setup(aiPort, (progress) => control?.webContents.send("desktop:ai-setup-progress", progress));
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+});
+
+// 他のアプリと衝突しないよう、空いているポートを選ぶ
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function startServer() {
+  const port = await freePort();
+  APP_URL = `http://127.0.0.1:${port}`;
+  process.env.LIVELINE_PORT = String(port);
+  // asar の中からは実行できないので、展開されたほうの場所を指す
+  const unpacked = (file) => file.replace("app.asar", "app.asar.unpacked");
+  const binDirs = [require("ffmpeg-static"), require("@ffprobe-installer/ffprobe").path].map((file) =>
+    path.dirname(unpacked(file)),
+  );
+  // server は ffmpeg / ffprobe を PATH から呼ぶ
+  process.env.PATH = [...binDirs, process.env.PATH].join(path.delimiter);
+  aiPort = await freePort();
+  process.env.LIVELINE_AI_URL = `http://127.0.0.1:${aiPort}`;
+  process.env.LIVELINE_WORKSPACE = path.join(app.getPath("userData"), "workspace");
+  process.env.LIVELINE_FRONTEND_DIST = path.join(process.resourcesPath, "frontend");
+  server = utilityProcess.fork(path.join(process.resourcesPath, "server", "main.mjs"));
+  if (await ai.isReady()) ai.start(aiPort);
+}
+
+// dev では Vite と同時に起動するので、APP_URL が応答するまで待つ
+async function waitForApp() {
+  for (let i = 0; i < 120; i++) {
+    try {
+      await fetch(APP_URL);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  throw new Error(`${APP_URL} に接続できません`);
+}
+
+app.whenReady().then(async () => {
+  if (app.isPackaged) await startServer();
+  await waitForApp();
+  control = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    webPreferences: {
+      preload: path.join(import.meta.dirname, "preload.cjs"),
+      backgroundThrottling: false,
+      // 再生の開始は操作の直後とは限らない（先読み・再開のあとに音声を鳴らす）
+      autoplayPolicy: "no-user-gesture-required",
+    },
+  });
+  void control.loadURL(APP_URL);
+
+  screen.on("display-removed", (_e, display) => {
+    for (const [role, displayId] of wanted) {
+      if (displayId !== String(display.id)) continue;
+      closeOutput(role);
+      notify({ role, type: "disconnected" });
+    }
+  });
+
+  screen.on("display-added", (_e, display) => {
+    for (const [role, displayId] of wanted) {
+      if (displayId !== String(display.id) || outputs.has(role)) continue;
+      openOutput(role, displayId);
+      notify({ role, type: "reconnected" });
+    }
+  });
+});
+
+app.on("window-all-closed", () => app.quit());
+app.on("quit", () => {
+  server?.kill();
+  ai.stop();
+});
+
+// 終了する前に、照明を消灯してから送信プロセスを閉じる
+let quitting = false;
+app.on("before-quit", (e) => {
+  if (quitting || !dmx) return;
+  e.preventDefault();
+  quitting = true;
+  void closeDmx().then(() => app.quit());
+});

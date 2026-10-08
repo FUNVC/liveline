@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import type { CheckResult } from "@textalive/shared";
+import type { CheckResult } from "@liveline/shared";
 import { api } from "../shared/api";
+import { withAiSetup } from "../shared/aiSetup";
 import { notifyError } from "../shared/notify";
+
+// 動いている確認のジョブ。本番再生を始める前に終えておく処理として、画面の外から調べる
+const runningJobs = new Set<string>();
+export const runningCheckCount = () => runningJobs.size;
 
 // 歌声で確認するジョブを開始し、完了まで 1 秒ごとに状態を確認する。
 // 完了の通知は、確認を始めたときのタップと一緒に行う（待っている間に打ち直されたかを、あとで見分けるため）
 export function useCheckJob(
+  liveId: string,
   projectId: string,
   onDone: (result: CheckResult, taps: Record<string, number>) => void,
 ) {
@@ -17,6 +23,7 @@ export function useCheckJob(
 
   useEffect(() => {
     if (!jobId) return;
+    runningJobs.add(jobId);
     const timer = setInterval(async () => {
       try {
         const job = await api.getJob(jobId);
@@ -32,7 +39,10 @@ export function useCheckJob(
         notifyError(e);
       }
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      runningJobs.delete(jobId);
+    };
   }, [jobId]);
 
   return {
@@ -42,7 +52,7 @@ export function useCheckJob(
       try {
         setStage("開始中");
         tapsRef.current = taps;
-        setJobId(await api.startCheck(projectId, taps));
+        setJobId(await withAiSetup(() => api.startCheck(liveId, projectId, taps)));
       } catch (e) {
         notifyError(e);
       }

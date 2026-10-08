@@ -10,6 +10,9 @@ const MEDIA_TYPES: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
@@ -45,7 +48,10 @@ export async function serveFile(
   file: string,
   options: { downloadName?: string } = {},
 ): Promise<Response> {
-  const { size } = await stat(file);
+  const info = await stat(file).catch(() => null);
+  // 台帳や project.json にあるのにファイルがない（手で消したなど）ときに、500 ではなく 404 にする
+  if (!info?.isFile()) return new Response(null, { status: 404 });
+  const { size } = info;
   const headers = new Headers({
     "Content-Type": MEDIA_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream",
     "Accept-Ranges": "bytes",

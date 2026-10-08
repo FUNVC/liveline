@@ -1,11 +1,14 @@
-import { ActionIcon, Badge, Button, Checkbox, FileButton, Group, Stack, Table, Text, TextInput, Textarea } from "@mantine/core";
+import { ActionIcon, Badge, Button, Switch, FileButton, Group, Stack, Table, Text, TextInput, Textarea } from "@mantine/core";
 import { IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api, type Project } from "../shared/api";
+import { withAiSetup } from "../shared/aiSetup";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "../shared/CommitNumber";
 import { formatTime } from "../shared/format";
-import { fromPhrases } from "./lyricsText";
+import { fromPhrases, marked, mergePhrase, splitPhrase } from "./lyricsText";
+import { useLyricsEdit } from "./useLyricsEdit";
+import { MergeButton, SplitButton } from "./PhraseOps";
 import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "../shared/notify";
 import { applyAlignment, IDENTITY, mergeChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "../shared/model";
@@ -15,7 +18,7 @@ const LEAD_IN_SEC = 1;
 
 export function LyricsPanel({
   project,
-  update,
+  update: rawUpdate,
   playFrom,
 }: {
   project: Project;
@@ -25,6 +28,7 @@ export function LyricsPanel({
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
+  const { edit, undo, canUndo, update } = useLyricsEdit(project, rawUpdate);
   const { alignment, lyrics, timings } = project;
 
   const phrases = useMemo(
@@ -65,7 +69,7 @@ export function LyricsPanel({
     if (project.lyrics && !window.confirm("今の歌詞と打ったタイミングを捨てて、歌詞を差し替えます。")) return;
     setBusy(true);
     try {
-      const phrases = await api.splitLyrics(text);
+      const phrases = await withAiSetup(() => api.splitLyrics(text));
       if (!phrases.length) throw new Error("歌詞が空です");
       update({
         textalive: undefined,
@@ -95,6 +99,17 @@ export function LyricsPanel({
   const toggleSung = (pi: number, sung: boolean) => {
     if (!lyrics) return;
     update({ lyrics: { phrases: lyrics.phrases.map((p, i) => (i === pi ? { ...p, sung } : p)) } });
+  };
+
+  // 1 行の中で発音が離れているとき、前半を出しっぱなしにしないよう、単語の手前でフレーズを分ける
+  const split = (pi: number, wi: number) => {
+    if (!lyrics) return;
+    update(splitPhrase(lyrics, project.taps ?? {}, pi, wi));
+  };
+
+  const merge = (pi: number) => {
+    if (!lyrics) return;
+    update(mergePhrase(lyrics, project.taps ?? {}, pi));
   };
 
   return (
@@ -137,7 +152,14 @@ export function LyricsPanel({
           テキストから取り込む
         </Button>
       </Group>
-      {lyrics && project.lyricsSource === "text" && <TextLyricsEditor project={project} update={update} />}
+      {canUndo && (
+        <Group>
+          <Button size="xs" variant="light" color="gray" onClick={undo}>
+            直前の編集を元に戻す
+          </Button>
+        </Group>
+      )}
+      {lyrics && project.lyricsSource === "text" && <TextLyricsEditor project={project} update={update} edit={edit} />}
       {lyrics && timings && (
         <>
           <Group align="flex-end">
@@ -171,7 +193,7 @@ export function LyricsPanel({
                 <Table.Th w={50}>歌</Table.Th>
                 <Table.Th w={90}>開始</Table.Th>
                 <Table.Th>歌詞</Table.Th>
-                <Table.Th w={50} />
+                <Table.Th w={80} />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -181,10 +203,10 @@ export function LyricsPanel({
                 return (
                   <Table.Tr key={pi} c={sung ? undefined : "dimmed"}>
                     <Table.Td>
-                      <Checkbox
+                      <Switch
                         size="xs"
                         checked={sung}
-                        title="歌でない行（クレジットなど）はチェックを外す"
+                        title="歌でない行（クレジットなど）はオフにする"
                         onChange={(e) => toggleSung(pi, e.currentTarget.checked)}
                       />
                     </Table.Td>
@@ -195,12 +217,26 @@ export function LyricsPanel({
                           サビ
                         </Badge>
                       )}
-                      {p.text}
+                      <TextInput
+                        size="xs"
+                        value={marked(lyrics.phrases[pi].words)}
+                        title="文字を消せます。足したり書き換えたりはできません。全部消すと行ごと消えます"
+                        onChange={(e) => edit(pi, e.currentTarget.value)}
+                      />
+                      {p.words.map((w, wi) => (
+                        <span key={wi}>
+                          {wi > 0 && <SplitButton onClick={() => split(pi, wi)} />}
+                          {w.text}
+                        </span>
+                      ))}
                     </Table.Td>
                     <Table.Td>
-                      <ActionIcon size="sm" variant="subtle" onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>
-                        <IconPlayerPlay size={14} />
-                      </ActionIcon>
+                      <Group gap={4} wrap="nowrap">
+                        <ActionIcon size="sm" variant="subtle" onClick={() => playFrom(p.startMs / 1000 - LEAD_IN_SEC)}>
+                          <IconPlayerPlay size={14} />
+                        </ActionIcon>
+                        {pi < phrases.length - 1 && <MergeButton onClick={() => merge(pi)} />}
+                      </Group>
                     </Table.Td>
                   </Table.Tr>
                 );

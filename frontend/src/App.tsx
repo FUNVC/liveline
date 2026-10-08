@@ -1,86 +1,86 @@
-import { Button, FileButton, Group, Select, Text, Title } from "@mantine/core";
-import { useEffect, useState } from "react";
-import type { ProjectSummary } from "@textalive/shared";
-import { api, type Project } from "./shared/api";
-import { Editor } from "./editor/Editor";
-import { notifyError } from "./shared/notify";
-import { useRunningExports } from "./video/exportJobs";
+import { ActionIcon, Anchor, Group, Text, Title } from "@mantine/core";
+import { IconArrowLeft } from "@tabler/icons-react";
+import { useEffect } from "react";
+import { Link, Navigate, Route, Routes, useLocation, useMatch, useParams } from "react-router";
+import { AiSetupDialog } from "./shared/aiSetup";
+import { runningCheckCount } from "./editor/useCheckJob";
+import { engine, useEngine } from "./playback/engine";
+import { HomePage } from "./pages/HomePage";
+import { PageTitleProvider } from "./pageTitle";
+import { LivePage } from "./pages/LivePage";
+import { SongPage } from "./pages/SongPage";
+import { livePath, songPath } from "./routes";
+import { runningExportCount, useRunningExports } from "./video/exportJobs";
+
+const RedirectToLive = () => <Navigate to={livePath(useParams().liveId ?? "")} replace />;
+const RedirectToSong = () => {
+  const { liveId = "", songId = "" } = useParams();
+  return <Navigate to={songPath(liveId, songId)} replace />;
+};
 
 export function App() {
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [project, setProject] = useState<Project | null>(null);
   const exporting = useRunningExports();
+  const { live: playingLive, session } = useEngine();
+  const atHome = useLocation().pathname === "/";
+  // 曲から戻るときは、曲を開く前にいたライブの画面に戻る。それ以外はホーム
+  const songLiveId = useMatch("/lives/:liveId/songs/*")?.params.liveId;
+  const backTo = songLiveId ? livePath(songLiveId) : "/";
+  const backLabel = songLiveId ? "ライブへ戻る" : "ホームへ戻る";
 
   useEffect(() => {
-    api.listProjects().then(setProjects).catch(notifyError);
+    engine.setBusyReason(() => {
+      if (runningExportCount() > 0) return "動画を書き出し中です。完了または取り消してから始めてください";
+      if (runningCheckCount() > 0) return "歌声の確認（AI 解析）が動いています。完了または取り消してから始めてください";
+      return null;
+    });
   }, []);
 
-  const create = async () => {
-    const name = window.prompt("プロジェクト名");
-    if (!name) return;
-    try {
-      setProject(await api.createProject(name));
-      setProjects(await api.listProjects());
-    } catch (e) {
-      notifyError(e);
-    }
-  };
-
-  const pickAudio = async (file: File | null) => {
-    if (!project || !file) return;
-    try {
-      setProject(await api.uploadAudio(project.id, file));
-    } catch (e) {
-      notifyError(e);
-    }
-  };
-
   return (
-    <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
-      <Group px="md" py="xs" gap="md" style={{ borderBottom: "1px solid var(--mantine-color-dark-4)" }}>
-        <Title order={4}>TextAlive Local Editor</Title>
-        <Select
-          size="xs"
-          w={240}
-          placeholder="プロジェクトを開く"
-          data={projects.map((p) => ({ value: p.id, label: p.name }))}
-          value={project?.id ?? null}
-          onChange={async (id) => id && setProject(await api.getProject(id))}
-        />
-        <Button size="xs" variant="light" onClick={create}>
-          新規プロジェクト
-        </Button>
-        {project && (
-          <>
-            <FileButton accept="audio/*" onChange={pickAudio}>
-              {(props) => (
-                <Button size="xs" variant="light" {...props}>
-                  音源を選ぶ
-                </Button>
-              )}
-            </FileButton>
-            <Text size="sm" c="dimmed">
-              {project.name}
-              {project.audio && `（${project.audio.originalName}、${(project.audio.durationMs / 1000).toFixed(1)} 秒）`}
-            </Text>
-          </>
-        )}
-        {exporting.map((job) => (
-          <Text key={job.projectId} size="xs" c="dimmed" ml="auto">
-            書き出し中: {job.projectName}
-            {job.progress && `（${job.progress.segment} / ${job.progress.segments} 区間）`}
-          </Text>
-        ))}
-      </Group>
-      <div style={{ flex: 1, minHeight: 0 }}>
-        {project?.audio ? (
-          <Editor project={project} onChange={setProject} key={project.id + project.audio.sha256} />
-        ) : (
-          <Text p="md" c="dimmed">
-            {project ? "音源を選んでください（音声ファイルのみ）。" : "プロジェクトを開くか、新規に作成してください。"}
-          </Text>
-        )}
-      </div>
-    </div>
+    <PageTitleProvider>
+      {(title) => (
+        <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
+          <Group px="md" py="xs" gap="md" style={{ borderBottom: "1px solid var(--mantine-color-dark-4)" }}>
+            {!atHome && (
+              <ActionIcon component={Link} to={backTo} variant="subtle" title={backLabel} aria-label={backLabel}>
+                <IconArrowLeft size={18} />
+              </ActionIcon>
+            )}
+            <Anchor component={Link} to="/" underline="never" c="inherit">
+              <Title order={4}>Liveline</Title>
+            </Anchor>
+            {title && (
+              <Group gap="xs">
+                <Text c="dimmed">/</Text>
+                <Text size="xs" c="dimmed">
+                  {title.kind}
+                </Text>
+                <Text fw={600}>{title.name}</Text>
+              </Group>
+            )}
+            {/* 再生はページを離れても続くので、どこからでも再生中のライブへ戻れるようにする */}
+            {playingLive && session.status === "playing" && (
+              <Anchor component={Link} to={livePath(playingLive.id, "playback")} size="sm">
+                再生中: {playingLive.name}
+              </Anchor>
+            )}
+            {exporting.map((job) => (
+              <Text key={job.projectId} size="xs" c="dimmed" ml="auto">
+                書き出し中: {job.projectName}
+                {job.progress && `（${job.progress.segment} / ${job.progress.segments} 区間）`}
+              </Text>
+            ))}
+          </Group>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/lives/:liveId" element={<RedirectToLive />} />
+            <Route path="/lives/:liveId/:tab" element={<LivePage />} />
+            <Route path="/lives/:liveId/songs/:songId" element={<RedirectToSong />} />
+            <Route path="/lives/:liveId/songs/:songId/:tab" element={<SongPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+          <AiSetupDialog />
+        </div>
+      )}
+    </PageTitleProvider>
   );
 }

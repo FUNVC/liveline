@@ -2,3 +2,15 @@ packages:
   - frontend
   - backend/server
   - packages/shared
+  - desktop
+allowBuilds:
+  '@serialport/bindings-cpp': true
+  electron-winstaller: false
+  ffmpeg-static: true
+  esbuild: true
+  '@ffprobe-installer/darwin-arm64': true
+  '@ffprobe-installer/darwin-x64': false
+# Mac から Windows 用のアプリを作るため、Windows 向けの ffprobe とネイティブモジュールも入れる
+supportedArchitectures:
+  os: [current, win32]
+  cpu: [current, x64]

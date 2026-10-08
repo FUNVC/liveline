@@ -5,11 +5,12 @@ import type { Project } from "../shared/api";
 import { rangeSpan, units } from "../timing/edit";
 import { formatTime } from "../shared/format";
 import { applyAlignment, spans, tapTargets } from "../shared/model";
+import { timingsAfterTaps } from "../timing/timingsFromTaps";
 
 // 再生を始めるとき、起点より手前から流して聴き取りの準備をする秒数
 const LEAD_IN_SEC = 2;
 
-// 曲を聴きながら、Enter で音節の頭と各フレーズの終わりを打つ。歌声に合わせた補正と確定値の作成は「補正・確定」で行う
+// 曲を聴きながら、Enter で音節の頭と各フレーズの終わりを打つ。歌声に合わせた補正と確定値の作成は「歌詞タイミング補正」で行う
 export function Annotator({
   project,
   update,
@@ -68,10 +69,13 @@ export function Annotator({
     return result;
   }, [targets, taps]);
 
+  // タップを変えるときは、確定値にも同じ変更を入れる（元に戻すも、1 回で両方戻る）
+  const updateTaps = (next: Record<string, number>) => update({ taps: next, timings: timingsAfterTaps(lyrics!, timings, taps, next) });
+
   const clearRange = () => {
     const rest = { ...taps };
     for (const t of range) delete rest[t.key];
-    update({ taps: rest });
+    updateTaps(rest);
   };
 
   // 再生中の文字: 打った時刻が再生位置より前で、一番遅く始まる対象。フレーズの終わりを過ぎていれば、どれでもない
@@ -94,7 +98,7 @@ export function Annotator({
 
   const setTap = (key: string, ms: number | null) => {
     const { [key]: _, ...rest } = taps;
-    update({ taps: ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) } });
+    updateTaps(ms === null ? rest : { ...rest, [key]: Math.max(0, Math.round(ms)) });
   };
 
   // 入力欄にフォーカスがないときだけ、Enter で次の単語に印を付ける

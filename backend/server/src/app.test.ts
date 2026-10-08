@@ -1,13 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import yazl from "yazl";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { DEFAULT_LIVE_SETTINGS } from "@liveline/shared";
 import { createApp } from "./app.ts";
 
 const SIGNATURE = "a".repeat(64);
-const dir = mkdtempSync(path.join(tmpdir(), "textalive-test-"));
+// 曲はライブの中に作る。テストの workspace には、このライブを 1 つ置いておく
+const LIVE = "00000000-0000-4000-8000-000000000001";
+const SONGS = `/api/lives/${LIVE}/songs`;
+const dir = mkdtempSync(path.join(tmpdir(), "liveline-test-"));
 
 function ffmpeg(...args: string[]) {
   execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
@@ -18,16 +24,19 @@ beforeAll(() => ffmpeg("-f", "lavfi", "-i", "sine=duration=1.5", wavPath));
 
 function setup(aiUrl = "http://127.0.0.1:1") {
   const workspace = mkdtempSync(path.join(dir, "ws-"));
+  mkdirSync(path.join(workspace, "lives", LIVE), { recursive: true });
+  writeFileSync(path.join(workspace, "lives", LIVE, "live.json"), JSON.stringify({ id: LIVE, name: "ライブ", setlist: [], settings: DEFAULT_LIVE_SETTINGS }));
   const app = createApp({ workspace, aiUrl, frontendDist: path.join(dir, "no-dist") });
   const json = (method: string, url: string, body: unknown) =>
     app.request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const createProject = async (name = "t") => (await (await json("POST", "/api/projects", { name })).json()) as any;
+  const createProject = async (name = "t") => (await (await json("POST", SONGS, { name })).json()) as any;
   const upload = (id: string) => {
     const form = new FormData();
     form.append("file", new File([readFileSync(wavPath)], "元の曲.wav"));
-    return app.request(`/api/projects/${id}/audio`, { method: "POST", body: form });
+    return app.request(`${SONGS}/${id}/audio`, { method: "POST", body: form });
   };
-  return { app, workspace, json, createProject, upload };
+  const live = async () => (await (await app.request(`/api/lives/${LIVE}`)).json()) as any;
+  return { app, workspace, json, createProject, upload, live };
 }
 
 describe("プロジェクト", () => {
@@ -39,15 +48,15 @@ describe("プロジェクト", () => {
     expect(Math.abs(audio.durationMs - 1500)).toBeLessThan(30);
     expect(audio.path).toBe("assets/audio.wav");
 
-    const whole = Buffer.from(await (await app.request(`/api/projects/${project.id}/audio`)).arrayBuffer());
+    const whole = Buffer.from(await (await app.request(`${SONGS}/${project.id}/audio`)).arrayBuffer());
     expect(whole.equals(readFileSync(wavPath))).toBe(true);
 
-    const part = await app.request(`/api/projects/${project.id}/audio`, { headers: { Range: "bytes=10-19" } });
+    const part = await app.request(`${SONGS}/${project.id}/audio`, { headers: { Range: "bytes=10-19" } });
     expect(part.status).toBe(206);
     expect(part.headers.get("content-range")).toBe(`bytes 10-19/${whole.length}`);
     expect(Buffer.from(await part.arrayBuffer()).equals(whole.subarray(10, 20))).toBe(true);
 
-    const bad = await app.request(`/api/projects/${project.id}/audio`, { headers: { Range: `bytes=${whole.length}-` } });
+    const bad = await app.request(`${SONGS}/${project.id}/audio`, { headers: { Range: `bytes=${whole.length}-` } });
     expect(bad.status).toBe(416);
   });
 
@@ -55,15 +64,52 @@ describe("プロジェクト", () => {
     const { json, createProject, upload } = setup();
     const project = await createProject();
     await upload(project.id);
-    const saved = (await (await json("PUT", `/api/projects/${project.id}`, { ...project, name: "新名", audio: null })).json()) as any;
+    const saved = (await (await json("PUT", `${SONGS}/${project.id}`, { ...project, name: "新名", audio: null })).json()) as any;
     expect(saved.name).toBe("新名");
     expect(saved.audio.originalName).toBe("元の曲.wav");
   });
 
+  test("Apple Lossless の音源は、ブラウザで読める AAC にして保存する", async () => {
+    const { app, workspace, createProject } = setup();
+    const project = await createProject();
+    const alacPath = path.join(dir, "tone-alac.m4a");
+    ffmpeg("-i", wavPath, "-c:a", "alac", alacPath);
+    const form = new FormData();
+    form.append("file", new File([readFileSync(alacPath)], "曲.m4a"));
+    const { audio } = (await (await app.request(`${SONGS}/${project.id}/audio`, { method: "POST", body: form })).json()) as any;
+    expect(audio.originalName).toBe("曲.m4a");
+    expect(audio.path).toBe("assets/audio.m4a");
+    expect(Math.abs(audio.durationMs - 1500)).toBeLessThan(30);
+    expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "assets"))).toEqual(["audio.m4a"]);
+  });
+
+  test("読み込めない音源をアップロードしても、いまの音源は残る", async () => {
+    const { app, workspace, createProject, upload } = setup();
+    const project = await createProject();
+    await upload(project.id);
+    const form = new FormData();
+    form.append("file", new File(["音ではない"], "broken.wav"));
+    expect((await app.request(`${SONGS}/${project.id}/audio`, { method: "POST", body: form })).status).toBe(422);
+    const whole = Buffer.from(await (await app.request(`${SONGS}/${project.id}/audio`)).arrayBuffer());
+    expect(whole.equals(readFileSync(wavPath))).toBe(true);
+    expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "assets"))).toEqual(["audio.wav"]);
+  });
+
+  test("自動保存と音源の登録が重なっても、どちらの更新も消えない", async () => {
+    const { app, json, createProject, upload } = setup();
+    const project = await createProject();
+    const [, saved] = await Promise.all([upload(project.id), json("PUT", `${SONGS}/${project.id}`, { ...project, name: "保存中の名前" })]);
+    expect(saved.status).toBe(200);
+    const after = (await (await app.request(`${SONGS}/${project.id}`)).json()) as any;
+    expect(after.name).toBe("保存中の名前");
+    expect(after.audio.originalName).toBe("元の曲.wav");
+  });
+
   test("UUID 形式でない id はワークスペース外を指せない", async () => {
     const { app } = setup();
-    expect((await app.request("/api/projects/..%2F..%2Fetc")).status).toBe(404);
-    expect((await app.request("/api/projects/not-a-uuid")).status).toBe(404);
+    expect((await app.request(`${SONGS}/..%2F..%2Fetc`)).status).toBe(404);
+    expect((await app.request(`${SONGS}/not-a-uuid`)).status).toBe(404);
+    expect((await app.request("/api/lives/not-a-uuid/songs")).status).toBe(404);
   });
 
   test("トークンは環境変数から返し、未設定なら 404", async () => {
@@ -84,9 +130,9 @@ describe("プロジェクト", () => {
     const { app, workspace, createProject } = setup();
     const project = await createProject();
     const old = { ...project, schemaVersion: 1, lyrics: { phrases: [] }, groundTruth: { "0-0": 1200 } };
-    writeFileSync(path.join(workspace, "projects", project.id, "project.json"), JSON.stringify(old));
+    writeFileSync(path.join(workspace, "lives", LIVE, "songs", project.id, "project.json"), JSON.stringify(old));
 
-    const loaded = (await (await app.request(`/api/projects/${project.id}`)).json()) as any;
+    const loaded = (await (await app.request(`${SONGS}/${project.id}`)).json()) as any;
 
     expect(loaded.taps).toEqual({ "0-0": 1200 });
     expect(loaded.groundTruth).toBeUndefined();
@@ -103,9 +149,9 @@ describe("プロジェクト", () => {
       timings: { confirmed: [[0, 1]], candidate: [[2, 3]] },
       ai: { candidate: [[2, 3]], confidence: {} },
     };
-    writeFileSync(path.join(workspace, "projects", project.id, "project.json"), JSON.stringify(old));
+    writeFileSync(path.join(workspace, "lives", LIVE, "songs", project.id, "project.json"), JSON.stringify(old));
 
-    const loaded = (await (await app.request(`/api/projects/${project.id}`)).json()) as any;
+    const loaded = (await (await app.request(`${SONGS}/${project.id}`)).json()) as any;
 
     expect(loaded.ai).toBeUndefined();
     expect(loaded.timings).toEqual({ confirmed: [[0, 1]] });
@@ -121,7 +167,7 @@ describe("書き出し", () => {
     const { app, json, createProject, upload } = setup();
     const project = await createProject("曲");
     await upload(project.id);
-    const base = `/api/projects/${project.id}/exports/${SIGNATURE}`;
+    const base = `${SONGS}/${project.id}/exports/${SIGNATURE}`;
     const put = (i: number, file: string) =>
       app.request(`${base}/segments/${i}`, { method: "PUT", body: readFileSync(file) });
 
@@ -155,7 +201,7 @@ describe("書き出し", () => {
   test("MP4 でないセグメントと範囲外の番号は受け付けない", async () => {
     const { app, createProject } = setup();
     const project = await createProject("曲");
-    const base = `/api/projects/${project.id}/exports/${SIGNATURE}`;
+    const base = `${SONGS}/${project.id}/exports/${SIGNATURE}`;
     const put = (i: number, body: Uint8Array) => app.request(`${base}/segments/${i}`, { method: "PUT", body });
 
     const playlist = new TextEncoder().encode("#EXTM3U\n#EXTINF:1,\nfile:///etc/hosts\n");
@@ -167,7 +213,523 @@ describe("書き出し", () => {
   test("signature の形式が不正なら 404", async () => {
     const { app, createProject } = setup();
     const project = await createProject("曲");
-    expect((await app.request(`/api/projects/${project.id}/exports/notahash`)).status).toBe(404);
+    expect((await app.request(`${SONGS}/${project.id}/exports/notahash`)).status).toBe(404);
+  });
+});
+
+describe("素材バージョンとライブ", () => {
+  const SCENE_HASH = "b".repeat(64);
+  const makeVideo = (file: string, size: string) =>
+    ffmpeg("-f", "lavfi", "-i", `color=c=red:s=${size}:r=30:d=1`, "-c:v", "libx264", "-pix_fmt", "yuv420p", file);
+  const motionPath = path.join(dir, "motion.mp4");
+  beforeAll(() => makeVideo(motionPath, "1920x1080"));
+
+  // 書き出しを 1 つ完成させる（セグメント 1 つ）
+  async function exportOne(ctx: ReturnType<typeof setup>, songId: string, signature: string) {
+    const segment = path.join(dir, `seg-${songId}.mp4`);
+    makeVideo(segment, "320x180");
+    const base = `${SONGS}/${songId}/exports/${signature}`;
+    await ctx.app.request(`${base}/segments/0`, { method: "PUT", body: readFileSync(segment) });
+    await ctx.json("POST", `${base}/finish`, { count: 1, durationMs: 1500 });
+  }
+
+  const registerLyric = (ctx: ReturnType<typeof setup>, songId: string, signature: string) =>
+    ctx.json("POST", `${SONGS}/${songId}/versions/lyric`, { signature, sceneHash: SCENE_HASH });
+
+  const uploadMotion = (ctx: ReturnType<typeof setup>, songId: string, file: string, name = "motion.mp4") =>
+    ctx.app.request(`${SONGS}/${songId}/versions/motion?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      body: readFileSync(file),
+    });
+
+  const redStep = { pattern: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], brightness: 1 };
+  const movingStep = { ...redStep, motion: "sweep", pan: 0, tilt: 30, range: 20 };
+  const lightingData = (extra: Record<string, unknown> = {}, lanes: Record<string, unknown> = {}) => ({
+    schemaVersion: 3,
+    audioSha256: "c".repeat(64),
+    bpm: 120,
+    beats: [0.5, 1, 1.5],
+    beatsPerBar: 4,
+    firstBarBeat: 0,
+    lanes: {
+      parLight: [null, redStep, null],
+      panelFx: [redStep, null, null],
+      starLed: [null, null, null],
+      movingLed: [null, movingStep, null],
+      ...lanes,
+    },
+    ...extra,
+  });
+  const registerLighting = (ctx: ReturnType<typeof setup>, songId: string, data: unknown = lightingData()) =>
+    ctx.json("POST", `${SONGS}/${songId}/versions/lighting`, { name: "サビ強め", data });
+
+  test("書き出しをリリック映像のバージョンに登録し、同じ書き出しは二重に登録しない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    await exportOne(ctx, song.id, SIGNATURE);
+
+    const first = (await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any;
+    expect(first.created).toBe(true);
+    expect(first.version).toMatchObject({ kind: "lyric", signature: SIGNATURE, sceneHash: SCENE_HASH, width: 320, height: 180, fps: 30 });
+    expect(first.version.audioSha256).toBeTruthy();
+
+    const again = (await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any;
+    expect(again).toEqual({ version: first.version, created: false });
+    expect(await (await ctx.app.request(`${SONGS}/${song.id}/versions`)).json()).toEqual([first.version]);
+
+    // 書き出しの作業場所を消しても、登録したバージョンの動画は残る
+    await ctx.app.request(`${SONGS}/${song.id}/exports/${SIGNATURE}`, { method: "DELETE" });
+    const video = await ctx.app.request(`${SONGS}/${song.id}/versions/${first.version.id}/video`);
+    expect(video.status).toBe(200);
+  });
+
+  test("音源を差し替えても、登録済みのバージョンの動画は残る", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    const version = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    expect(version.file).toMatch(/^assets\/versions\//);
+
+    await ctx.upload(song.id);
+
+    expect((await ctx.app.request(`${SONGS}/${song.id}/versions/${version.id}/video`)).status).toBe(200);
+  });
+
+  test("外で作ったリリックビデオは大きさを問わず取り込め、書き出しとは別のバージョンになる", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const importLyric = (file: string, name = "lyric.mp4") =>
+      ctx.app.request(`${SONGS}/${song.id}/versions/lyric/import?name=${encodeURIComponent(name)}`, { method: "POST", body: readFileSync(file) });
+
+    const res = await importLyric(motionPath);
+    expect(res.status).toBe(200);
+    const version = (await res.json()) as any;
+    expect(version).toMatchObject({ kind: "lyric", source: "import", name: "lyric.mp4", width: 1920, height: 1080 });
+    expect(version.signature).toBeUndefined();
+    expect(version.sceneHash).toBeUndefined();
+    expect((await ctx.app.request(`${SONGS}/${song.id}/versions/${version.id}/video`)).status).toBe(200);
+
+    expect((await importLyric(wavPath)).status).toBe(422);
+    expect((await importLyric(motionPath, "lyric.txt")).status).toBe(422);
+
+    // 同じ書き出しの二重登録の判定は、取り込んだものに影響されない
+    await ctx.upload(song.id);
+    await exportOne(ctx, song.id, SIGNATURE);
+    const exported = (await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any;
+    expect(exported).toMatchObject({ created: true, version: { source: "export" } });
+  });
+
+  test("モーション映像は、照明入りかどうかをバージョンごとに持つ", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const lit = (await (await ctx.app.request(`${SONGS}/${song.id}/versions/motion?name=lit.mp4&lit=1`, { method: "POST", body: readFileSync(motionPath) })).json()) as any;
+    const plain = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    expect(lit.lit).toBe(true);
+    expect(plain.lit).toBe(false);
+  });
+
+  test("書き出しが済んでいない signature は登録できない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    expect((await registerLyric(ctx, song.id, SIGNATURE)).status).toBe(409);
+    expect((await ctx.json("POST", `${SONGS}/${song.id}/versions/lyric`, { signature: "x", sceneHash: SCENE_HASH })).status).toBe(400);
+  });
+
+  test("モーション映像は対応する解像度だけ登録でき、同じ動画でも登録のたびに別のバージョンになる", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+
+    const ok = await uploadMotion(ctx, song.id, motionPath);
+    expect(ok.status).toBe(200);
+    const version = (await ok.json()) as any;
+    expect(version).toMatchObject({ kind: "motion", name: "motion.mp4", width: 1920, height: 1080, fps: 30 });
+    expect(Math.abs(version.durationMs - 1000)).toBeLessThan(100);
+
+    const small = path.join(dir, "small.mp4");
+    makeVideo(small, "1280x720");
+    const tooSmall = await uploadMotion(ctx, song.id, small);
+    expect(tooSmall.status).toBe(422);
+    expect(await tooSmall.json()).toEqual({ detail: expect.stringContaining("1280×720") });
+
+    expect((await uploadMotion(ctx, song.id, wavPath)).status).toBe(422);
+    expect((await uploadMotion(ctx, song.id, motionPath, "motion.txt")).status).toBe(422);
+
+    const second = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    expect(second.id).not.toBe(version.id);
+    const ids = ((await (await ctx.app.request(`${SONGS}/${song.id}/versions`)).json()) as any[]).map((v) => v.id);
+    expect(ids).toEqual([version.id, second.id]);
+  });
+
+  test("照明の演出データは検査して登録され、登録のたびに別のバージョンになる。映像の API からは配信しない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+
+    const res = await registerLighting(ctx, song.id);
+    expect(res.status).toBe(200);
+    const version = (await res.json()) as any;
+    expect(version).toMatchObject({ kind: "lighting", name: "サビ強め", audioSha256: "c".repeat(64) });
+    const served = await ctx.app.request(`${SONGS}/${song.id}/versions/${version.id}/lighting`);
+    expect(await served.json()).toEqual(lightingData());
+    expect((await ctx.app.request(`${SONGS}/${song.id}/versions/${version.id}/video`)).status).toBe(404);
+
+    const second = (await (await registerLighting(ctx, song.id)).json()) as any;
+    expect(second.id).not.toBe(version.id);
+
+    const step = { pattern: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], brightness: 1 };
+    const par = (steps: unknown[]) => lightingData({}, { parLight: steps });
+    for (const bad of [
+      lightingData({ schemaVersion: 2 }),
+      lightingData({ audioSha256: "x" }),
+      lightingData({ bpm: 20 }),
+      lightingData({ bpm: "120" }),
+      lightingData({ beats: [1, 1, 2] }),
+      lightingData({ firstBarBeat: 3 }),
+      lightingData({ beatsPerBar: 0 }),
+      lightingData({ lanes: undefined }),
+      lightingData({}, { parLight: [null] }),
+      lightingData({}, { movingLed: [null] }),
+      lightingData({}, { panelFx: undefined }),
+      par([null, { ...step, pattern: "strobe" }, null]),
+      par([null, { ...step, direction: "up" }, null]),
+      par([null, { ...step, palette: undefined }, null]),
+      par([null, { ...step, color: [256, 0, 0] }, null]),
+      par([null, { ...step, brightness: 1.5 }, null]),
+      lightingData({}, { movingLed: [null, { ...movingStep, motion: "spin" }, null] }),
+      lightingData({}, { movingLed: [null, { ...movingStep, pan: "0" }, null] }),
+      lightingData({}, { movingLed: [null, redStep, null] }),
+    ]) {
+      expect((await registerLighting(ctx, song.id, bad)).status).toBe(422);
+    }
+    const ids = ((await (await ctx.app.request(`${SONGS}/${song.id}/versions`)).json()) as any[]).map((v) => v.id);
+    expect(ids).toEqual([version.id, second.id]);
+  });
+
+  test("ライブの使用バージョンは明示して選び、新しいバージョンを登録しても変わらない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    await ctx.upload(song.id);
+    const live = await ctx.live();
+    const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+
+    const item = { id: "item-1", songId: song.id, lyricVersionId: null, motionVersionId: motion.id, lightingVersionId: null, lyricOffsetMs: 0, motionOffsetMs: -250 };
+    const saved = await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item], settings: live.settings });
+    expect(saved.status).toBe(200);
+
+    await uploadMotion(ctx, song.id, motionPath);
+    await exportOne(ctx, song.id, SIGNATURE);
+    await registerLyric(ctx, song.id, SIGNATURE);
+
+    expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toEqual([item]);
+    expect(await (await ctx.app.request("/api/lives")).json()).toEqual([{ id: live.id, name: "ライブ" }]);
+  });
+
+  test("開始オフセットは数値だけを受け付け、無い項目は 0 で埋める", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const live = await ctx.live();
+    const put = (extra: object) =>
+      ctx.json("PUT", `/api/lives/${live.id}`, {
+        name: "ライブ",
+        setlist: [{ id: "a", songId: song.id, lyricVersionId: null, motionVersionId: null, lightingVersionId: null, ...extra }],
+        settings: live.settings,
+      });
+    expect((await put({ lyricOffsetMs: "100" })).status).toBe(422);
+    expect((await put({ motionOffsetMs: null })).status).toBe(422);
+    expect((await put({})).status).toBe(200);
+    expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist[0]).toMatchObject({ lyricOffsetMs: 0, motionOffsetMs: 0 });
+  });
+
+  test("同じ曲を複数回配置できるが、存在しない曲・バージョン、種類違いのバージョンは保存できない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const live = await ctx.live();
+    const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    const put = (setlist: unknown[]) => ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist, settings: live.settings });
+    const item = (id: string, extra = {}) => ({ id, songId: song.id, lyricVersionId: null, motionVersionId: null, lightingVersionId: null, ...extra });
+    const lighting = (await (await registerLighting(ctx, song.id)).json()) as any;
+    const missing = "00000000-0000-4000-8000-000000000000";
+
+    expect((await put([item("a"), item("b")])).status).toBe(200);
+    expect((await put([item("a"), item("a")])).status).toBe(422);
+    expect((await put([item("a", { songId: missing })])).status).toBe(422);
+    expect((await put([item("a", { motionVersionId: missing })])).status).toBe(422);
+    // モーション映像のバージョンはリリック映像には選べない。照明も種類が合うものだけ
+    expect((await put([item("a", { lyricVersionId: motion.id })])).status).toBe(422);
+    expect((await put([item("a", { lightingVersionId: motion.id })])).status).toBe(422);
+    expect((await put([item("a", { motionVersionId: lighting.id })])).status).toBe(422);
+    expect((await put([item("a", { lightingVersionId: lighting.id })])).status).toBe(200);
+    // 「最新」は、どの種類にも選べる
+    expect((await put([item("a", { lyricVersionId: "latest", motionVersionId: "latest", lightingVersionId: "latest" })])).status).toBe(200);
+    expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(1);
+  });
+
+  test("ほかのライブの曲はセットリストに入れられない", async () => {
+    const ctx = setup();
+    const other = (await (await ctx.json("POST", "/api/lives", { name: "別のライブ" })).json()) as any;
+    const song = (await (await ctx.json("POST", `/api/lives/${other.id}/songs`, { name: "別の曲" })).json()) as any;
+    const live = await ctx.live();
+    const item = { id: "a", songId: song.id, lyricVersionId: null, motionVersionId: null, lightingVersionId: null };
+    expect((await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item], settings: live.settings })).status).toBe(422);
+    expect((await ctx.json("PUT", `/api/lives/${other.id}`, { name: "別のライブ", setlist: [item], settings: other.settings })).status).toBe(200);
+  });
+
+  test("出力の設定は専用の API で、器具のアドレスの範囲を検査して保存する", async () => {
+    const ctx = setup();
+    const live = await ctx.live();
+    const { outputs } = live.settings;
+    const put = (fixture: unknown) => ctx.json("PUT", `/api/lives/${live.id}/outputs`, { ...outputs, fixtures: { ...outputs.fixtures, a: fixture } });
+    expect((await put({ address: 509, delayMs: 30, fadeMs: 200 })).status).toBe(200);
+    expect((await ctx.live()).settings.outputs.fixtures.a).toEqual({ address: 509, delayMs: 30, fadeMs: 200 });
+    // セットリストの保存は、出力の設定を古い値に戻さない
+    await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [], settings: live.settings });
+    expect((await ctx.live()).settings.outputs.fixtures.a).toEqual({ address: 509, delayMs: 30, fadeMs: 200 });
+    expect((await put({ address: 510, delayMs: 0, fadeMs: 0 })).status).toBe(422);
+    expect((await put({ address: 0, delayMs: 0, fadeMs: 0 })).status).toBe(422);
+    expect((await put({ address: null, delayMs: -1, fadeMs: 0 })).status).toBe(422);
+    expect((await put({ address: null, delayMs: 0, fadeMs: -1 })).status).toBe(422);
+    const putBrightness = (lyricBrightness: unknown) => ctx.json("PUT", `/api/lives/${live.id}/outputs`, { ...outputs, lyricBrightness });
+    expect((await putBrightness(0.5)).status).toBe(200);
+    expect((await ctx.live()).settings.outputs.lyricBrightness).toBe(0.5);
+    expect((await putBrightness(1.1)).status).toBe(422);
+    expect((await putBrightness(undefined)).status).toBe(422);
+  });
+
+  test("切り替え設定は範囲を検査して保存し、画像のファイル名はクライアントから変えられない", async () => {
+    const ctx = setup();
+    const live = await ctx.live();
+    expect(live.settings.transition).toEqual({ mode: "fadeOutIn", fadeOutSec: 1, fadeInSec: 1 });
+    const put = (settings: unknown) => ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [], settings });
+
+    const changed = { ...live.settings, transition: { mode: "crossfade", fadeOutSec: 1, fadeInSec: 2.5 }, endFadeSec: 3 };
+    expect((await put(changed)).status).toBe(200);
+    expect((await put({ ...changed, transition: { ...changed.transition, mode: "wipe" } })).status).toBe(422);
+    expect((await put({ ...changed, endFadeSec: -1 })).status).toBe(422);
+    expect((await put({ ...changed, endFadeSec: 11 })).status).toBe(422);
+
+    const forged = await put({ ...changed, images: { ...live.settings.images, endLyric: "../../x" } });
+    expect(((await forged.json()) as any).settings.images.endLyric).toBeNull();
+  });
+
+  test("開始前・終了後の画像はスロットごとに 1 枚で、置き換えると古いファイルが消える", async () => {
+    const ctx = setup();
+    const live = await ctx.live();
+    const put = (slot: string, name: string, body: Uint8Array | string = "img") =>
+      ctx.app.request(`/api/lives/${live.id}/images/${slot}?name=${name}`, { method: "PUT", body });
+
+    const first = (await (await put("endLyric", "a.png", "first")).json()) as any;
+    expect(first.settings.images.endLyric).toMatch(/^endLyric-.+\.png$/);
+    const res = await ctx.app.request(`/api/lives/${live.id}/images/endLyric`);
+    expect(await res.text()).toBe("first");
+    expect(res.headers.get("content-type")).toBe("image/png");
+
+    const second = (await (await put("endLyric", "b.jpg", "second")).json()) as any;
+    const dir = path.join(ctx.workspace, "lives", live.id, "images");
+    expect(readdirSync(dir)).toEqual([second.settings.images.endLyric]);
+    expect(second.settings.images.endLyric).toMatch(/\.jpg$/);
+    // 保存したライブの設定が画像の登録を消さない
+    const saved = (await (await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [], settings: first.settings })).json()) as any;
+    expect(saved.settings.images.endLyric).toBe(second.settings.images.endLyric);
+
+    expect((await put("endLyric", "c.gif")).status).toBe(422);
+    expect((await put("nowhere", "c.png")).status).toBe(404);
+    expect((await put("endMotion", "c.png", "")).status).toBe(422);
+
+    const removed = (await (await ctx.app.request(`/api/lives/${live.id}/images/endLyric`, { method: "DELETE" })).json()) as any;
+    expect(removed.settings.images.endLyric).toBeNull();
+    expect(readdirSync(dir)).toEqual([]);
+    expect((await ctx.app.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(404);
+  });
+
+  describe("ライブのエクスポート", () => {
+    const putLive = (ctx: ReturnType<typeof setup>, live: any, setlist: unknown[]) =>
+      ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist, settings: live.settings });
+    const packageTo = (ctx: ReturnType<typeof setup>, live: any, to: string) => ctx.json("POST", `/api/lives/${live.id}/package`, { file: to });
+    const newZip = () => path.join(mkdtempSync(path.join(dir, "pkg-")), "live.zip");
+    const importTo = (app: ReturnType<typeof createApp>, body: unknown) =>
+      app.request("/api/packages/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const emptyTarget = () => {
+      const workspace = mkdtempSync(path.join(dir, "ws-"));
+      return { workspace, app: createApp({ workspace, aiUrl: "http://127.0.0.1:1", frontendDist: path.join(dir, "no-dist") }) };
+    };
+
+    // セットリストに入れた曲と入れていない曲、選んでいない過去バージョン、制作データ、書き出しの作業ファイルがあるライブ
+    async function populated() {
+      const ctx = setup();
+      const song = await ctx.createProject("曲");
+      await ctx.upload(song.id);
+      await ctx.json("PUT", `${SONGS}/${song.id}`, { ...song, lyrics: { phrases: [] } });
+      await exportOne(ctx, song.id, SIGNATURE);
+      const lyric = ((await (await registerLyric(ctx, song.id, SIGNATURE)).json()) as any).version;
+      const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+      const unused = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+      const unlisted = await ctx.createProject("セットリスト外の曲");
+      await ctx.upload(unlisted.id);
+      let live = await ctx.live();
+      live = await (await ctx.app.request(`/api/lives/${live.id}/images/endLyric?name=end.png`, { method: "PUT", body: "img" })).json();
+      await putLive(ctx, live, [{ id: "a", songId: song.id, lyricVersionId: lyric.id, motionVersionId: motion.id }]);
+      return { ctx, song, unlisted, lyric, unused, live };
+    }
+
+    test("セットリスト外の曲・過去のバージョン・制作データも入り、別の workspace へ取り込める", async () => {
+      const { ctx, song, unlisted, lyric, unused, live } = await populated();
+      const zip = newZip();
+      const res = await packageTo(ctx, live, zip);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ file: zip, songs: 2 });
+
+      const { app: target } = emptyTarget();
+      const imported = await importTo(target, { file: zip });
+      expect(imported.status).toBe(200);
+      expect(await imported.json()).toMatchObject({ liveId: live.id, name: "ライブ", songs: 2 });
+
+      expect(((await (await target.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(1);
+      expect(((await (await target.request(SONGS)).json()) as any[]).map((p) => p.id).sort()).toEqual([song.id, unlisted.id].sort());
+      expect(await (await target.request(`${SONGS}/${song.id}`)).json()).toHaveProperty("lyrics");
+      expect(Buffer.from(await (await target.request(`${SONGS}/${unlisted.id}/audio`)).arrayBuffer()).equals(readFileSync(wavPath))).toBe(true);
+      expect((await target.request(`${SONGS}/${song.id}/versions/${lyric.id}/video`)).status).toBe(200);
+      expect((await target.request(`${SONGS}/${song.id}/versions/${unused.id}/video`)).status).toBe(200);
+      expect((await target.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(200);
+    });
+
+    test("書き出しの作業ファイルは入らない", async () => {
+      const { ctx, song, live } = await populated();
+      expect(readdirSync(path.join(ctx.workspace, "lives", LIVE, "songs", song.id))).toContain("exports");
+      const zip = newZip();
+      expect((await packageTo(ctx, live, zip)).status).toBe(200);
+
+      const target = emptyTarget();
+      expect((await importTo(target.app, { file: zip })).status).toBe(200);
+      expect(readdirSync(path.join(target.workspace, "lives", LIVE, "songs", song.id))).not.toContain("exports");
+    });
+
+    test("file は、絶対パスの .zip だけ。フォーム送信など、プリフライトなしで送れる形式は受け付けない", async () => {
+      const ctx = setup();
+      const live = await ctx.live();
+      expect((await packageTo(ctx, live, "relative/out.zip")).status).toBe(422);
+      expect((await packageTo(ctx, live, path.join(dir, "out.tar"))).status).toBe(422);
+      const simple = await ctx.app.request(`/api/lives/${live.id}/package`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ file: newZip() }) });
+      expect(simple.status).toBe(415);
+      expect((await importTo(emptyTarget().app, { file: "relative/in.zip" })).status).toBe(422);
+    });
+
+    test("既存の zip へ書き出すと上書きし、書き出しに失敗しても途中のファイルを残さない", async () => {
+      const ctx = setup();
+      const live = await ctx.live();
+      const zip = newZip();
+      writeFileSync(zip, "古い内容");
+      expect((await packageTo(ctx, live, zip)).status).toBe(200);
+      expect((await importTo(emptyTarget().app, { file: zip })).status).toBe(200);
+
+      // 書き込み先のフォルダがない
+      const missing = path.join(dir, "missing-dir", "live.zip");
+      expect((await packageTo(ctx, live, missing)).status).toBe(500);
+      expect(existsSync(`${missing}.tmp`)).toBe(false);
+    });
+
+    test("同じライブがあれば置き換えを指定するまで取り込まず、置き換えるとフォルダごと入れ替わる", async () => {
+      const { ctx, song, live } = await populated();
+      const zip = newZip();
+      expect((await packageTo(ctx, live, zip)).status).toBe(200);
+      // エクスポートのあとに、この workspace だけにある曲を足す
+      const later = await ctx.createProject("あとから足した曲");
+
+      const refused = await importTo(ctx.app, { file: zip });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: "live-exists", name: "ライブ" });
+      expect(((await (await ctx.app.request(SONGS)).json()) as any[]).map((p) => p.id)).toContain(later.id);
+
+      expect((await importTo(ctx.app, { file: zip, replaceLive: true })).status).toBe(200);
+      expect(((await (await ctx.app.request(SONGS)).json()) as any[]).map((p) => p.id)).not.toContain(later.id);
+      expect((await ctx.app.request(`${SONGS}/${song.id}/audio`)).status).toBe(200);
+      // 入れ替え前のフォルダが残らない
+      expect(readdirSync(path.join(ctx.workspace, "lives"))).toEqual([LIVE]);
+    });
+
+    test("zip でないファイル・live.json のない zip・ライブ id が不正な zip は取り込まない", async () => {
+      const target = emptyTarget().app;
+      const notZip = path.join(dir, "not.zip");
+      writeFileSync(notZip, "zip ではない");
+      expect((await importTo(target, { file: notZip })).status).toBe(422);
+
+      const zipOf = (entries: Record<string, string>) => {
+        const file = newZip();
+        const zip = new yazl.ZipFile();
+        for (const [name, body] of Object.entries(entries)) zip.addBuffer(Buffer.from(body), name);
+        zip.end();
+        return pipeline(zip.outputStream, createWriteStream(file)).then(() => file);
+      };
+      expect((await importTo(target, { file: await zipOf({ "songs/x/a.txt": "a" }) })).status).toBe(422);
+      expect((await importTo(target, { file: await zipOf({ "live.json": JSON.stringify({ id: "../x", name: "ライブ" }) }) })).status).toBe(422);
+    });
+
+    test("台帳や曲の音源が、決まった場所の外のファイルを指す zip は取り込まない", async () => {
+      const SONG = "00000000-0000-4000-8000-0000000000aa";
+      const VERSION = "00000000-0000-4000-8000-0000000000bb";
+      const zipOf = async (entries: [string, string][]) => {
+        const file = newZip();
+        const zip = new yazl.ZipFile();
+        for (const [name, body] of entries) zip.addBuffer(Buffer.from(body), name);
+        zip.end();
+        await pipeline(zip.outputStream, createWriteStream(file));
+        return file;
+      };
+      const liveJson: [string, string] = ["live.json", JSON.stringify({ id: LIVE, name: "ライブ" })];
+      const ledger = (file: string): [string, string] => [`songs/${SONG}/versions.json`, JSON.stringify([{ id: VERSION, kind: "motion", file }])];
+      const project = (audioPath: string): [string, string] => [`songs/${SONG}/project.json`, JSON.stringify({ id: SONG, name: "曲", audio: { path: audioPath, sha256: "a".repeat(64) } })];
+
+      const target = emptyTarget();
+      const ok = await zipOf([liveJson, ledger(`assets/versions/${VERSION}/video.mp4`), project("assets/audio.wav")]);
+      expect((await importTo(target.app, { file: ok })).status).toBe(200);
+
+      for (const entries of [
+        [liveJson, ledger("../../../../../etc/passwd")],
+        [liveJson, ledger("assets/audio.wav")],
+        [liveJson, project("../../../../etc/passwd")],
+      ] as [string, string][][]) {
+        const other = emptyTarget();
+        expect((await importTo(other.app, { file: await zipOf(entries) })).status).toBe(422);
+        expect(readdirSync(path.join(other.workspace, "lives"))).toEqual([]);
+      }
+      // 検査した live.json と展開される live.json が別物にならないよう、同じ名前が 2 つある zip も取り込まない
+      expect((await importTo(emptyTarget().app, { file: await zipOf([liveJson, liveJson]) })).status).toBe(422);
+    });
+
+    test("ライブのフォルダの外へ書こうとするファイル名の zip は、何も書かずに止める", async () => {
+      const target = createApp({ workspace: path.join(dir, "ws-escape"), aiUrl: "http://127.0.0.1:1", frontendDist: path.join(dir, "no-dist") });
+      const file = newZip();
+      const zip = new yazl.ZipFile();
+      zip.addBuffer(Buffer.from(JSON.stringify({ id: LIVE, name: "ライブ" })), "live.json");
+      // yazl は ".." を含む名前を拒否するので、書き出したあとにファイル名を書き換える
+      zip.addBuffer(Buffer.from("x"), "songs/aa/escape.txt");
+      zip.end();
+      await pipeline(zip.outputStream, createWriteStream(file));
+      const bytes = readFileSync(file);
+      const patched = Buffer.from(bytes.toString("latin1").replaceAll("songs/aa/escape.txt", "../../../escape.txt"), "latin1");
+      writeFileSync(file, patched);
+
+      expect((await importTo(target, { file })).status).toBeGreaterThanOrEqual(400);
+      expect(existsSync(path.join(dir, "escape.txt"))).toBe(false);
+      expect(readdirSync(path.join(dir, "ws-escape", "lives")).filter((n) => n.includes("importing"))).toEqual([]);
+    });
+  });
+
+  test("画面の URL は index.html を返し、存在しないファイルと API は 404", async () => {
+    const dist = path.join(dir, "dist");
+    mkdirSync(path.join(dist, "assets"), { recursive: true });
+    writeFileSync(path.join(dist, "index.html"), "<div id=root></div>");
+    writeFileSync(path.join(dist, "assets", "app.js"), "//");
+    const app = createApp({ workspace: path.join(dir, "ws-dist"), aiUrl: "http://127.0.0.1:1", frontendDist: dist });
+    expect(await (await app.request("/lives/x/playback")).text()).toBe("<div id=root></div>");
+    expect((await app.request("/assets/app.js")).status).toBe(200);
+    expect((await app.request("/assets/missing.js")).status).toBe(404);
+    expect((await app.request("/api/nothing")).status).toBe(404);
+  });
+
+  test("UUID 形式でないライブ id は 404", async () => {
+    const { app } = setup();
+    expect((await app.request("/api/lives/..%2Fx")).status).toBe(404);
   });
 });
 
@@ -181,7 +743,26 @@ describe("AI 環境への中継", () => {
     const { json, createProject, upload } = setup();
     const project = await createProject();
     await upload(project.id);
-    expect((await json("POST", `/api/projects/${project.id}/check`, { taps: {} })).status).toBe(409);
+    expect((await json("POST", `${SONGS}/${project.id}/check`, { taps: {} })).status).toBe(409);
+  });
+
+  test("拍の検出は、音源がなければ 409", async () => {
+    const { json, createProject } = setup();
+    const project = await createProject();
+    expect((await json("POST", `${SONGS}/${project.id}/beats`, {})).status).toBe(409);
+  });
+
+  test("拍の検出は、範囲外の BPM を 422 にする。短すぎる音源は拍なしで返す", async () => {
+    const { json, createProject, upload } = setup();
+    const project = await createProject();
+    await upload(project.id);
+    for (const bpm of [0, 29, 301, "120"]) {
+      expect((await json("POST", `${SONGS}/${project.id}/beats`, { bpm })).status).toBe(422);
+    }
+    // 1.5 秒の音は短すぎて拍を検出しない
+    const res = await json("POST", `${SONGS}/${project.id}/beats`, { bpm: 128.5 });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ beats: [], bpm: null });
   });
 
   describe("ai が起動しているとき", () => {
@@ -208,13 +789,13 @@ describe("AI 環境への中継", () => {
       const project = await createProject();
       const { audio } = (await (await upload(project.id)).json()) as any;
       const lyrics = { phrases: [] };
-      await json("PUT", `/api/projects/${project.id}`, { ...project, lyrics });
+      await json("PUT", `${SONGS}/${project.id}`, { ...project, lyrics });
 
-      const res = await json("POST", `/api/projects/${project.id}/check`, { taps: { "0-0": 100 } });
+      const res = await json("POST", `${SONGS}/${project.id}/check`, { taps: { "0-0": 100 } });
 
       expect(await res.json()).toEqual({ jobId: "j1" });
       expect(received).toEqual({
-        audio_path: path.join(workspace, "projects", project.id, "assets", "audio.wav"),
+        audio_path: path.join(workspace, "lives", LIVE, "songs", project.id, "assets", "audio.wav"),
         sha256: audio.sha256,
         lyrics,
         taps: { "0-0": 100 },

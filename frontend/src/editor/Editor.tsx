@@ -1,47 +1,87 @@
-import { Tabs, Text } from "@mantine/core";
-import { IconAdjustments, IconDownload, IconFileText, IconHandFinger, IconMovie } from "@tabler/icons-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Divider, Stack, Tabs, Text } from "@mantine/core";
+import { IconBulb, IconFileText, IconMovie, IconSettings } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Annotator } from "./Annotator";
 import { api, type Project } from "../shared/api";
 import { CheckPanel } from "./CheckPanel";
-import { correctTaps, type Check } from "../timing/correct";
+import { correctTaps, tapsChanged, type Check } from "../timing/correct";
 import type { CharRange } from "../timing/edit";
-import { ExportPanel } from "./ExportPanel";
 import { emptyHistory, record, redo, undo, type History } from "../timing/history";
+import { BeatSettings } from "../lighting/BeatSettings";
+import { LightingEditor } from "../lighting/LightingEditor";
+import { useLightingDraft } from "../lighting/useLightingDraft";
 import { LyricsPanel } from "../lyrics/LyricsPanel";
+import { tapsFromTimings } from "../timing/timingsFromTaps";
 import type { VoiceView } from "../timing/laneData";
-import { TapTimeline } from "./TapTimeline";
 import { Timeline } from "./Timeline";
+import { useSongVideos } from "../video/useSongVideos";
+import { VersionTab } from "../video/VersionTab";
 import { VideoPanel } from "../video/VideoPanel";
 import { TransportBar } from "./TransportBar";
 import { seekTarget, transportAction } from "../timing/shortcuts";
 import { useCheckJob } from "./useCheckJob";
+import { useSongLiveId } from "../shared/songLive";
 
-// Undo / Redo の対象。打ったタイミング（taps）や音源情報は含めない
-const EDITABLE = ["textalive", "lyrics", "timings", "alignment", "chorusSections"] as const;
+// Undo / Redo の対象。音源情報は含めない
+const EDITABLE = ["textalive", "lyrics", "timings", "taps", "alignment", "chorusSections"] as const;
 type Snapshot = Pick<Project, (typeof EDITABLE)[number]>;
 
 const snapshotOf = (p: Project): Snapshot => ({
   textalive: p.textalive,
   lyrics: p.lyrics,
   timings: p.timings,
+  taps: p.taps,
   alignment: p.alignment,
   chorusSections: p.chorusSections,
 });
 
+export const EDITOR_TABS = ["general", "lyrics", "annotate", "check", "video", "lyricVideo", "motionVideo", "lighting"] as const;
+export type EditorTab = (typeof EDITOR_TABS)[number];
+
+// 上の段のタブと、その下の段に並ぶページ。URL はページ id の 1 段のままにして、ルーティングを変えずに 2 段に見せる
+type TabGroup = { id: string; label: string; icon: typeof IconSettings; pages: EditorTab[] };
+const TAB_GROUPS: TabGroup[] = [
+  { id: "general", label: "一般", icon: IconSettings, pages: ["general"] },
+  { id: "lyrics", label: "歌詞", icon: IconFileText, pages: ["lyrics", "annotate", "check"] },
+  { id: "video", label: "映像", icon: IconMovie, pages: ["video", "lyricVideo", "motionVideo"] },
+  { id: "lighting", label: "照明", icon: IconBulb, pages: ["lighting"] },
+];
+
+// 下の段に出すページの名前。ページが 1 つだけのタブは下の段を出さないので持たない
+const PAGE_LABELS: Partial<Record<EditorTab, string>> = {
+  lyrics: "歌詞取り込み",
+  annotate: "歌詞タップ",
+  check: "歌詞タイミング補正",
+  video: "リリックビデオ書き出し",
+  lyricVideo: "リリックビデオ",
+  motionVideo: "モデルビデオ",
+};
+
 export function Editor({
   project,
+  tab,
+  onTabChange,
   onChange,
+  general,
 }: {
   project: Project;
+  // 開いているタブは URL で持つ
+  tab: EditorTab;
+  onTabChange: (tab: EditorTab, options?: { replace?: boolean }) => void;
   onChange: (project: Project) => void;
+  // 「一般」タブの中身。音源がなくても開けるので、Editor の外（SongPage）で作る
+  general: ReactNode;
 }) {
+  const liveId = useSongLiveId();
+  const videos = useSongVideos(liveId, project.id);
   const audioRef = useRef<HTMLAudioElement>(null);
+  // 照明の自動保存は、待っている間に歌詞などが変わっても、そのときの最新の状態に重ねて保存する
+  const commitRef = useRef<(patch: Partial<Project>) => void>(() => {});
+  const lightingDraft = useLightingDraft(liveId, project, audioRef, (lighting) => commitRef.current({ lighting }));
   const [rate, setRate] = useState(1);
   const [returnOnPause, setReturnOnPause] = useState(false);
   // 再生を始めた位置。Space で一時停止したときの巻き戻し先
   const playStartRef = useRef(0);
-  const [tab, setTab] = useState<string | null>("lyrics");
   const [selection, setSelection] = useState<CharRange | null>(null);
   // 補正・確定の要確認から見本タップに飛ぶときの、打つフレーズ。タブを直接開いたときは使わない
   const [tapPhrase, setTapPhrase] = useState<number | null>(null);
@@ -50,10 +90,17 @@ export function Editor({
   const commit = (patch: Partial<Project>) => {
     const updated = { ...project, ...patch };
     onChange(updated);
-    api.saveProject(updated);
+    api.saveProject(liveId, updated);
   };
+  commitRef.current = commit;
 
   const update = (patch: Partial<Project>) => {
+    // タイムラインのドラッグや補正の反映で確定値だけが変わったときは、打ってあるタップも確定値の位置に揃える。
+    // 歌詞が変わるときは、タップのキーの対応が変わるので揃えない
+    if (patch.timings && !("taps" in patch) && !("lyrics" in patch) && project.lyrics && project.taps) {
+      const taps = tapsFromTimings(project.lyrics, project.taps, patch.timings.confirmed);
+      if (tapsChanged(project.taps, taps)) patch = { ...patch, taps };
+    }
     if (EDITABLE.some((key) => key in patch)) {
       setHistory((h) => record(h, snapshotOf(project)));
     }
@@ -62,7 +109,7 @@ export function Editor({
 
   // 歌声で確認した結果は保存せず、画面で持つ。補正は、打ったタップと結果から毎回計算する
   const [check, setCheck] = useState<Check | null>(null);
-  const job = useCheckJob(project.id, (vocal, taps) => setCheck({ vocal, taps }));
+  const job = useCheckJob(liveId, project.id, (vocal, taps) => setCheck({ vocal, taps }));
   const correction = useMemo(
     () => (check && project.lyrics ? correctTaps(project.lyrics, project.taps ?? {}, check.vocal) : null),
     [check, project.lyrics, project.taps],
@@ -78,6 +125,10 @@ export function Editor({
     setHistory(result.history);
     commit(result.value);
   };
+
+  // 照明タブでは、元に戻す・やり直しは照明の編集に作用する
+  const undoEdit = () => (tab === "lighting" ? lightingDraft.undo() : step(undo));
+  const redoEdit = () => (tab === "lighting" ? lightingDraft.redo() : step(redo));
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -122,7 +173,8 @@ export function Editor({
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        step(e.shiftKey ? redo : undo);
+        if (e.shiftKey) redoEdit();
+        else undoEdit();
         return;
       }
       const action = transportAction(e);
@@ -144,18 +196,38 @@ export function Editor({
   const ready = project.lyrics && project.timings;
   const hasLyrics = !!project.lyrics;
   const hasTaps = Object.keys(project.taps ?? {}).length > 0;
-  const blocked = {
+  const blocked: Partial<Record<EditorTab, string>> = {
     annotate: "歌詞を取り込むと開けます",
-    check: "見本タップを 1 件以上打つと開けます",
-    video: "「補正・確定」で確定値を作ると開けます",
-    export: "「補正・確定」で確定値を作ると開けます",
+    check: "歌詞タップを 1 件以上打つと開けます",
+    video: "歌詞タップを 1 件以上打つと開けます",
   };
-  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある
-  const nextStep = !hasLyrics ? blocked.annotate : !hasTaps && !ready ? blocked.check : !ready ? blocked.video : null;
+  // リリックビデオ・モデルビデオは、音源があれば開ける（Editor は音源があるときだけ出る）
+  const openable: Record<EditorTab, boolean> = {
+    general: true,
+    lyrics: true,
+    annotate: hasLyrics,
+    check: hasTaps,
+    video: !!ready,
+    lyricVideo: true,
+    motionVideo: true,
+    lighting: true,
+  };
+  // URL で、まだ開けないページ（歌詞がない・確定値がないなど）を指していたら、最初のページへ戻す
+  const allowed = openable[tab];
+  useEffect(() => {
+    if (!allowed) onTabChange("lyrics", { replace: true });
+  });
+  const group = TAB_GROUPS.find((g) => g.pages.includes(tab))!;
+  // 次にやること。TextAlive から取り込んだ歌詞は、確定値が最初からある。テキストの歌詞は、歌詞タップを打つと確定値ができる
+  const nextStep = !hasLyrics ? blocked.annotate : !ready ? blocked.video : null;
+  const changeTab = (next: EditorTab) => {
+    onTabChange(next);
+    setTapPhrase(null);
+  };
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <audio ref={audioRef} src={api.audioUrl(project.id)} preload="auto" />
+      <audio ref={audioRef} src={api.audioUrl(liveId, project.id)} preload="auto" />
       <TransportBar
         audioRef={audioRef}
         durationMs={project.audio!.durationMs}
@@ -164,55 +236,75 @@ export function Editor({
         onSeek={seekBy}
         returnOnPause={returnOnPause}
         onReturnOnPause={setReturnOnPause}
-        canUndo={history.past.length > 0}
-        canRedo={history.future.length > 0}
-        onUndo={() => step(undo)}
-        onRedo={() => step(redo)}
+        canUndo={tab === "lighting" ? lightingDraft.canUndo : history.past.length > 0}
+        canRedo={tab === "lighting" ? lightingDraft.canRedo : history.future.length > 0}
+        onUndo={undoEdit}
+        onRedo={redoEdit}
       />
-      {project.lyrics && !project.timings && <TapTimeline project={project} audioRef={audioRef} voice={voice} />}
-      {ready && (
-        <Timeline
-          project={project}
-          update={update}
-          playFrom={playFrom}
-          audioRef={audioRef}
-          selection={selection}
-          onSelect={setSelection}
-          voice={voice}
-        />
-      )}
+      {/* 歌詞や確定値がなくても、波形と照明は見られるので常に出す。なぞって編集できるのは照明タブだけ */}
+      <Timeline
+        project={project}
+        update={update}
+        playFrom={playFrom}
+        audioRef={audioRef}
+        selection={selection}
+        onSelect={setSelection}
+        voice={voice}
+        lighting={lightingDraft}
+        editingLighting={tab === "lighting"}
+        videos={videos}
+      />
+
+      {/* 上の段。作業の順に並べる。開けるページがないタブは、無効にして理由を出す */}
       <Tabs
-        value={tab}
+        value={group.id}
         onChange={(next) => {
-          setTab(next);
-          setTapPhrase(null);
+          // 開いているタブをもう一度押したときは、下の段で選んでいるページのままにする
+          if (next === group.id) return;
+          const pages = TAB_GROUPS.find((g) => g.id === next)!.pages;
+          changeTab(pages.find((page) => openable[page])!);
         }}
-        keepMounted={false}
-        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
       >
-        {/* 作業の順に並べる。前の作業が終わっていないタブは、無効にして理由を出す */}
         <Tabs.List px="md">
-          <Tabs.Tab value="lyrics" leftSection={<IconFileText size={16} />}>
-            歌詞・整列
-          </Tabs.Tab>
-          <Tabs.Tab value="annotate" leftSection={<IconHandFinger size={16} />} disabled={!hasLyrics} title={hasLyrics ? undefined : blocked.annotate}>
-            見本タップ
-          </Tabs.Tab>
-          <Tabs.Tab value="check" leftSection={<IconAdjustments size={16} />} disabled={!hasTaps} title={hasTaps ? undefined : blocked.check}>
-            補正・確定
-          </Tabs.Tab>
-          <Tabs.Tab value="video" leftSection={<IconMovie size={16} />} disabled={!ready} title={ready ? undefined : blocked.video}>
-            映像
-          </Tabs.Tab>
-          <Tabs.Tab value="export" leftSection={<IconDownload size={16} />} disabled={!ready} title={ready ? undefined : blocked.export}>
-            出力
-          </Tabs.Tab>
+          {TAB_GROUPS.map((g) => {
+            const disabled = !g.pages.some((page) => openable[page]);
+            return (
+              <Tabs.Tab key={g.id} value={g.id} leftSection={<g.icon size={16} />} disabled={disabled} title={disabled ? blocked[g.pages[0]] : undefined}>
+                {g.label}
+              </Tabs.Tab>
+            );
+          })}
           {nextStep && (
             <Text size="xs" c="dimmed" ml="auto" style={{ alignSelf: "center" }}>
               {nextStep}
             </Text>
           )}
         </Tabs.List>
+      </Tabs>
+      <Tabs
+        value={tab}
+        onChange={(next) => changeTab(next as EditorTab)}
+        variant="pills"
+        keepMounted={false}
+        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+      >
+        {/* 下の段。上の段と見分けやすいように pills にする。ページが 1 つだけのタブでは出さない */}
+        {group.pages.length > 1 && (
+          <Tabs.List px="md" pt="xs">
+            {group.pages.map((page) => (
+              <Tabs.Tab key={page} value={page} disabled={!openable[page]} title={openable[page] ? undefined : blocked[page]}>
+                {PAGE_LABELS[page]}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        )}
+        <Tabs.Panel value="general" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <Stack gap="lg">
+            {general}
+            <Divider />
+            <BeatSettings draft={lightingDraft} />
+          </Stack>
+        </Tabs.Panel>
         <Tabs.Panel value="lyrics" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <LyricsPanel project={project} update={update} playFrom={playFrom} />
         </Tabs.Panel>
@@ -233,7 +325,7 @@ export function Editor({
             playFrom={playFrom}
             onTap={(phrase) => {
               setTapPhrase(phrase);
-              setTab("annotate");
+              onTabChange("annotate");
             }}
           />
         </Tabs.Panel>
@@ -242,8 +334,14 @@ export function Editor({
             <VideoPanel project={project} update={update} audioRef={audioRef} />
           </Tabs.Panel>
         )}
-        <Tabs.Panel value="export" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <ExportPanel project={project} />
+        <Tabs.Panel value="lyricVideo" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <VersionTab kind="lyric" project={project} videos={videos} audioRef={audioRef} />
+        </Tabs.Panel>
+        <Tabs.Panel value="motionVideo" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <VersionTab kind="motion" project={project} videos={videos} audioRef={audioRef} />
+        </Tabs.Panel>
+        <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <LightingEditor draft={lightingDraft} project={project} audioRef={audioRef} videos={videos} />
         </Tabs.Panel>
       </Tabs>
     </div>

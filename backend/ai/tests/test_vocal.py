@@ -1,6 +1,6 @@
 import numpy as np
 
-from textalive_backend.analysis.vocal import MIN_GAP_MS, MIN_SEGMENT_MS, segments
+from liveline_backend.analysis.vocal import MIN_GAP_MS, MIN_SEGMENT_MS, segments
 
 
 def frames(*runs):

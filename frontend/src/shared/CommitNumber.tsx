@@ -10,6 +10,7 @@ export function CommitNumber({
   label,
   suffix,
   decimalScale,
+  disabled,
 }: {
   value: number;
   onCommit: (value: number) => void;
@@ -18,6 +19,7 @@ export function CommitNumber({
   label?: string;
   suffix?: string;
   decimalScale?: number;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState<number | string>(value);
   useEffect(() => setText(value), [value]);
@@ -33,6 +35,7 @@ export function CommitNumber({
       suffix={suffix}
       step={step}
       decimalScale={decimalScale}
+      disabled={disabled}
       value={text}
       onChange={setText}
       onBlur={finish}

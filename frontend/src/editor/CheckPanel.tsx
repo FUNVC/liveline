@@ -1,6 +1,7 @@
 import { ActionIcon, Button, Collapse, Group, Stack, Table, Text } from "@mantine/core";
 import { IconCheck, IconPlayerPlay } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
+import { usePlaying } from "../playback/engine";
 import type { Project } from "../shared/api";
 import { FORCED_DIFF_MS, MOVED_MS, tapsChanged, type Check, type Correction, type ReviewItem, type ReviewReason } from "../timing/correct";
 import { replaceRange, sameRange, units, type CharRange } from "../timing/edit";
@@ -43,6 +44,8 @@ export function CheckPanel({
 }) {
   const { lyrics, timings } = project;
   const taps = project.taps ?? {};
+  // 本番再生中は AI 解析を始めない
+  const playing = usePlaying();
   const stale = check !== null && tapsChanged(check.taps, taps);
   // 「反映しない」にしたタップの、そのときの打った時刻。打ち直して時刻が変わったら、また要確認に戻る
   const [skipped, setSkipped] = useState<Record<string, number>>({});
@@ -91,10 +94,6 @@ export function CheckPanel({
     if (!selection) return false;
     const r = wordRange(key);
     return r.from === selection.from && r.to === selection.to;
-  };
-
-  const rebuild = () => {
-    if (created) update({ timings: { ...timings, confirmed: created.timings } });
   };
 
   // 単語を、補正後の値で確定値に入れる
@@ -203,7 +202,7 @@ export function CheckPanel({
             </Button>
           </>
         ) : (
-          <Button size="xs" onClick={() => job.start(taps)}>
+          <Button size="xs" disabled={playing} onClick={() => job.start(taps)}>
             歌声で確認
           </Button>
         )}
@@ -212,7 +211,7 @@ export function CheckPanel({
         音源からボーカルを分離し、音の立ち上がりと発声区間を検出して、打った時刻を歌声に合わせて補正します。
         さらに、打った単語の読みを近くの歌声に割り当て、打った時刻と食い違うタップを要確認に出します。 初回は数分かかります（2
         回目以降は数秒です）。結果はタイムラインの「歌声」と「見本タップ（補正後）」の段に出ます。
-        プロジェクトには保存しないので、開き直したら、もう一度押してください。
+        楽曲には保存しないので、開き直したら、もう一度押してください。
       </Text>
       {stale && (
         <Text size="sm" c="yellow">
@@ -255,35 +254,23 @@ export function CheckPanel({
         </>
       )}
       <Group>
-        {confirmed ? (
-          <>
-            <Button
-              size="xs"
-              variant="light"
-              disabled={!created || !selection}
-              onClick={() =>
-                created &&
-                selection &&
-                update({
-                  timings: {
-                    ...timings,
-                    confirmed: replaceRange(confirmed, created.timings, selection),
-                  },
-                })
-              }
-            >
-              選択範囲を反映
-            </Button>
-          </>
-        ) : (
-          <Button size="xs" disabled={!created} onClick={rebuild}>
-            確定値を作る
-          </Button>
-        )}
+        <Button
+          size="xs"
+          variant="light"
+          disabled={!created || !confirmed || !selection}
+          onClick={() =>
+            created &&
+            confirmed &&
+            selection &&
+            update({ timings: { ...timings, confirmed: replaceRange(confirmed, created.timings, selection) } })
+          }
+        >
+          選択範囲を反映
+        </Button>
         <Text size="sm" c="dimmed">
           {created
-            ? `補正したタップから確定値を作ります。${confirmed ? "選択は、要確認の行か、確定値の段・出どころの段のブロックをクリックします。" : ""}`
-            : "先に「歌声で確認」を押してください。"}
+            ? "確定値と見本タップは同じ値で、片方を変えるともう片方も変わります。ここでは、補正した値との違いを見て、反映するものを選びます。選択は、要確認の行か、確定値の段・出どころの段のブロックをクリックします。"
+            : "先に「歌声で確認」を押すと、確定値と補正した値を見比べられます。"}
         </Text>
       </Group>
       {created && created.untappedWords > 0 && (

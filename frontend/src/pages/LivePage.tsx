@@ -1,0 +1,119 @@
+import { Anchor, Stack, Tabs, Text } from "@mantine/core";
+import { IconBulb, IconMusic, IconPlayerPlay, IconSettings } from "@tabler/icons-react";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
+import type { Live, ProjectSummary } from "@liveline/shared";
+import { usePageTitle } from "../pageTitle";
+import { engine, useEngine } from "../playback/engine";
+import { LivePlayback } from "../playback/LivePlayback";
+import { PlaybackPanel } from "../playback/PlaybackPanel";
+import { LIVE_TABS, livePath, type LiveTab } from "../routes";
+import { api } from "../shared/api";
+import { notifyError } from "../shared/notify";
+import { SetlistPanel } from "../setlist/SetlistPanel";
+import { LiveSettingsForm } from "../setlist/LiveSettingsForm";
+import { PackageExport } from "../setlist/PackageExport";
+import { LightingProfile } from "../lighting/LightingProfile";
+
+export function LivePage() {
+  const { liveId = "", tab } = useParams();
+  const navigate = useNavigate();
+  const { live: playingLive, session } = useEngine();
+  const playing = session.status === "playing";
+  const [live, setLive] = useState<Live | null>(null);
+  const [songs, setSongs] = useState<ProjectSummary[]>([]);
+  const [notFound, setNotFound] = useState(false);
+
+  usePageTitle("ライブ", live?.name ?? null);
+
+  // 再生中は、再生しているライブの内容を差し替えない
+  const otherPlaying = playing && playingLive !== null && playingLive.id !== liveId;
+
+  useEffect(() => {
+    if (otherPlaying) return;
+    let cancelled = false;
+    setLive(null);
+    setNotFound(false);
+    api
+      .getLive(liveId)
+      .then((loaded) => !cancelled && setLive(loaded))
+      .catch((e) => {
+        if (cancelled) return;
+        setNotFound(true);
+        notifyError(e);
+      });
+    api.listSongs(liveId).then(setSongs).catch(notifyError);
+    return () => {
+      cancelled = true;
+    };
+  }, [liveId, otherPlaying]);
+
+  // 再生はこのページの表示から独立して動く（engine はモジュールで 1 つ）。ページを離れても、ライブは engine に残す
+  useEffect(() => {
+    if (live) void engine.setLive(live);
+  }, [live]);
+
+  const saveLive = (patch: Partial<Live>) => {
+    if (!live) return;
+    api
+      .saveLive({ ...live, ...patch })
+      .then(setLive)
+      .catch(notifyError);
+  };
+
+  if (!LIVE_TABS.includes(tab as LiveTab)) return <Navigate to={livePath(liveId)} replace />;
+  if (otherPlaying) {
+    return (
+      <Stack p="md" gap="xs">
+        <Text>別のライブ「{playingLive.name}」を再生中です。一時停止または停止してから開いてください。</Text>
+        <Anchor component={Link} to={livePath(playingLive.id, "playback")}>
+          再生中のライブへ戻る
+        </Anchor>
+      </Stack>
+    );
+  }
+  if (notFound) return <Text p="md" c="dimmed">ライブが見つかりません。</Text>;
+  if (!live) return null;
+
+  return (
+    <Tabs
+      value={tab}
+      onChange={(next) => next && navigate(livePath(liveId, next as LiveTab))}
+      style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+    >
+      <Tabs.List px="md">
+        <Tabs.Tab value="setlist" leftSection={<IconMusic size={16} />}>
+          セットリスト
+        </Tabs.Tab>
+        <Tabs.Tab value="settings" leftSection={<IconSettings size={16} />}>
+          基本設定
+        </Tabs.Tab>
+        <Tabs.Tab value="lighting" leftSection={<IconBulb size={16} />}>
+          照明設定
+        </Tabs.Tab>
+        <Tabs.Tab value="playback" leftSection={<IconPlayerPlay size={16} />}>
+          再生設定
+        </Tabs.Tab>
+      </Tabs.List>
+      <Tabs.Panel value="setlist" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <Stack gap="lg">
+          <LivePlayback />
+          <SetlistPanel live={live} songs={songs} locked={playing} onSave={saveLive} />
+        </Stack>
+      </Tabs.Panel>
+      <Tabs.Panel value="lighting" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <LightingProfile />
+      </Tabs.Panel>
+      <Tabs.Panel value="settings" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <Stack gap="lg">
+          <LiveSettingsForm live={live} locked={playing} onSave={saveLive} onChange={setLive} />
+          <PackageExport live={live} locked={playing} />
+        </Stack>
+      </Tabs.Panel>
+      {/* 再生は操作と状態の表示だけ。再生そのものは engine が行う */}
+      <Tabs.Panel value="playback" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <PlaybackPanel />
+      </Tabs.Panel>
+    </Tabs>
+  );
+}

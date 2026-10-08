@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build/
+desktop/uv/
 .venv/
 __pycache__/
 .pytest_cache/
@@ -7,3 +9,5 @@ __pycache__/
 workspace/
 .env
 assets/
+
+.DS_Store

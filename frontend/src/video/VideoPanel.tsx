@@ -2,7 +2,7 @@ import { Group, NativeSelect, SegmentedControl, Stack, Text } from "@mantine/cor
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
-import { ASPECTS, DEFAULT_VIDEO, FONTS, PRESETS, type AspectId, type FontId, type PresetId, type VideoSettings } from "../shared/presets";
+import { ASPECTS, DEFAULT_VIDEO, FONTS, PRESETS, type AspectId, type FontId, type PresetId, type Resolution, type VideoSettings } from "../shared/presets";
 import { VideoExport } from "./VideoExport";
 import { LyricRenderer } from "./renderer";
 import { buildScene } from "./scene";
@@ -102,10 +102,11 @@ export function VideoPanel({
             fullWidth
             value={String(settings.resolution)}
             data={[
+              { value: "540", label: "540p" },
               { value: "720", label: "720p" },
               { value: "1080", label: "1080p" },
             ]}
-            onChange={(v) => set({ resolution: Number(v) as 720 | 1080 })}
+            onChange={(v) => set({ resolution: Number(v) as Resolution })}
           />
         </div>
         <div>

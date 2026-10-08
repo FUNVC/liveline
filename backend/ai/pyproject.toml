@@ -1,5 +1,5 @@
 [project]
-name = "textalive-backend"
+name = "liveline-backend"
 version = "0.1.0"
 description = "ローカル歌詞タイミング編集ツールの AI 環境（歌詞の分割と歌声の確認）"
 authors = [
@@ -14,9 +14,20 @@ dependencies = [
     "soundfile>=0.14.0",
     "sudachidict-core>=20260723.1",
     "sudachipy>=0.7.0",
+    "torch==2.2.2",
     "torchaudio==2.2.2",
     "uvicorn[standard]>=0.54.0",
 ]
+
+# Windows は CUDA 版の torch を使う（Mac は PyPI の標準版）
+[tool.uv.sources]
+torch = { index = "pytorch-cu121", marker = "sys_platform == 'win32'" }
+torchaudio = { index = "pytorch-cu121", marker = "sys_platform == 'win32'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.12.21,<0.13.0"]

@@ -1,10 +1,10 @@
-// 書き出しの状態をプロジェクトごとに画面の外で持つ。Editor やタブが作り直されても書き出しは止まらず、
-// 書き出し先は開始したときのプロジェクトのまま
+// 書き出しの状態を楽曲ごとに画面の外で持つ。Editor やタブが作り直されても書き出しは止まらず、
+// 書き出し先は開始したときの楽曲のまま
 import { useSyncExternalStore } from "react";
 import type { Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import type { VideoSettings } from "../shared/presets";
-import { exportVideo, type ExportProgress } from "./exporter";
+import { exportVideo, type ExportProgress, type ExportResult } from "./exporter";
 import type { Scene } from "./scene";
 
 export type ExportJob = {
@@ -12,7 +12,7 @@ export type ExportJob = {
   projectName: string;
   running: boolean;
   progress: ExportProgress | null;
-  url: string | null;
+  result: ExportResult | null;
   controller: AbortController;
 };
 
@@ -31,18 +31,19 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export function startExport(project: Project, scene: Scene, settings: VideoSettings) {
+export function startExport(liveId: string, project: Project, scene: Scene, settings: VideoSettings) {
   if (jobs.get(project.id)?.running) return;
   const controller = new AbortController();
-  set(project.id, { projectId: project.id, projectName: project.name, running: true, progress: null, url: null, controller });
+  set(project.id, { projectId: project.id, projectName: project.name, running: true, progress: null, result: null, controller });
   exportVideo({
+    liveId,
     project,
     scene,
     settings,
     signal: controller.signal,
     onProgress: (progress) => set(project.id, { progress }),
   })
-    .then((url) => set(project.id, { url }))
+    .then((result) => set(project.id, { result }))
     .catch((e) => {
       if (!(e instanceof DOMException && e.name === "AbortError")) notifyError(e);
     })
@@ -52,6 +53,8 @@ export function startExport(project: Project, scene: Scene, settings: VideoSetti
 export function cancelExport(projectId: string) {
   jobs.get(projectId)?.controller.abort();
 }
+
+export const runningExportCount = () => [...jobs.values()].filter((job) => job.running).length;
 
 export function useExportJob(projectId: string): ExportJob | undefined {
   return useSyncExternalStore(subscribe, () => jobs.get(projectId));

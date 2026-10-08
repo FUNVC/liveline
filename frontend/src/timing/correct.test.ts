@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CheckResult } from "@textalive/shared";
+import type { CheckResult } from "@liveline/shared";
 import { correctTaps, tapsChanged } from "./correct";
 
 // 0: 「あいう」「え」（フレーズ 0）。タップ対象は 0-0、0-1、0-2 と 0-end

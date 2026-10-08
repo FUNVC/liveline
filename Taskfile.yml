@@ -1,4 +1,4 @@
-version: '3'
+version: "3"
 
 tasks:
   setup:
@@ -6,7 +6,7 @@ tasks:
     cmds:
       - task: setup:node
       - task: setup:ai
-      - task: models
+      - task: setup:models
 
   setup:node:
     desc: フロントエンドとサーバーの依存だけをインストールする（Python 環境は不要）
@@ -18,26 +18,24 @@ tasks:
     cmds:
       - uv sync
 
-  models:
+  setup:models:
     desc: Demucs と MMS のモデルを取得する。取得後の歌声の確認はネットワークなしで動く
     dir: backend/ai
     cmds:
-      - uv run python -m textalive_backend.analysis.ml prefetch
-
-  check:
-    desc: テスト、型チェック、lint をまとめて実行する
-    cmds:
-      - cd backend/ai && uv run pytest -q && uv run ruff check src tests
-      - cd backend/server && nr test && nr typecheck
-      - cd frontend && nr test && nr typecheck
+      - uv run python -m liveline_backend.analysis.ml prefetch
 
   dev:
-    desc: server、ai、Vite dev server を同時に起動する（Vite は http://localhost:5173）
-    deps: [dev:server, dev:ai, dev:frontend]
+    desc: server、ai、Vite dev server、デスクトップアプリ（Electron）を mprocs のペインで同時に起動する（Vite は http://localhost:5173。ブラウザでも開ける）。mprocs は brew install mprocs（0.10 以降のコマンド名は dekit）
+    cmds:
+      - task: dev:clean
+      - dekit mprocs
 
-  dev:no-ai:
-    desc: ai（Python）なしで server と Vite dev server を起動する
-    deps: [dev:server, dev:frontend]
+  dev:clean:
+    desc: 前回の task dev が異常終了して残った server / ai / Vite のプロセスを止める
+    cmds:
+      # 異常終了すると子プロセスが孤立してポートを握り続け、次の起動が失敗するため
+      - cmd: lsof -t -iTCP:8000 -iTCP:8001 -iTCP:5173 -sTCP:LISTEN | xargs kill 2>/dev/null || true
+        silent: true
 
   dev:server:
     dir: backend/server
@@ -47,28 +45,40 @@ tasks:
   dev:ai:
     dir: backend/ai
     cmds:
-      - uv run uvicorn textalive_backend.app:app --reload --port 8001
+      - uv run uvicorn liveline_backend.app:app --reload --port 8001
 
   dev:frontend:
     dir: frontend
     cmds:
       - nr dev
 
-  build:
-    desc: フロントエンドをビルドする
-    dir: frontend
-    cmds:
-      - nr build
-
-  start:
-    desc: ビルド済みフロントエンドを server から配信する（http://localhost:8000）。ai は start:ai で別に起動する
-    deps: [build]
-    dir: backend/server
+  dev:desktop:
+    dir: desktop
+    env:
+      APP_URL: http://localhost:5173
     cmds:
       - nr start
 
-  start:ai:
-    desc: ai（歌詞の分割と歌声の確認）を起動する。Python 環境がない場合は不要
-    dir: backend/ai
+  check:
+    desc: テスト、型チェック、lint をまとめて実行する
     cmds:
-      - uv run uvicorn textalive_backend.app:app --port 8001
+      - cd backend/ai && uv run pytest -q && uv run ruff check src tests
+      - cd backend/server && nr test && nr typecheck
+      - cd frontend && nr test && nr typecheck
+
+  package:
+    desc: 配布用のデスクトップアプリ（server・フロントエンド・FFmpeg・uv を同梱。ai の Python 環境とモデルは初回に取得）を build/macos（Mac）か build/windows（Windows）に作る。FFmpeg と uv は実行した OS 向けのものが入るので、Mac 用は Mac で、Windows 用は Windows で実行する（uv が PATH に要る）
+    cmds:
+      - cd frontend && nr build
+      - cd backend/server && nr build
+      - cmd: cd desktop && nr stage-uv && nr build:macos
+        platforms: [darwin]
+      - cmd: cd desktop && nr stage-uv && nr build:windows
+        platforms: [windows]
+
+  package:win:
+    desc: Mac 上で Windows 用のインストーラー（build/windows/Liveline Setup *.exe）を作る。Windows 用の FFmpeg と uv を取得して同梱する。署名とアイコン等の埋め込みは行わない（Wine が要るため）。uv が PATH に要る
+    cmds:
+      - cd frontend && nr build
+      - cd backend/server && nr build
+      - cd desktop && nr stage-win && nr build:windows:cross

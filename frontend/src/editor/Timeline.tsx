@@ -1,17 +1,26 @@
-import { ActionIcon, Button, Group, Text } from "@mantine/core";
-import { IconMinus, IconPlayerPlay, IconPlus } from "@tabler/icons-react";
+import { Button, Text } from "@mantine/core";
+import { IconPlayerPlay } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { CommitNumber } from "../shared/CommitNumber";
 import { moveRange, neighborBounds, rangeSpan, resizeRange, snap, units, type CharRange } from "../timing/edit";
 import { formatTime } from "../shared/format";
-import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Timing } from "../shared/model";
+import { addChorus, applyAlignment, mergeChorus, removeChorusAt, type Lyrics, type Timing } from "../shared/model";
 import { notifyError } from "../shared/notify";
 import { loadPeaks } from "../timing/peaks";
+import { LIGHT_GROUPS } from "@liveline/shared";
+import { BeatLines, LIGHTING_LANE_H, LightingLane } from "../lighting/LightingLane";
+import type { LightingDraft } from "../lighting/useLightingDraft";
 import { LABEL_H, LaneLabel, LaneToggles, lanesHeight, ROW_H, SourceLanes } from "./SourceLanes";
 import { sourceGroups, type VoiceView } from "../timing/laneData";
-import { CANVAS_H, drawWaveform } from "../timing/waveform";
+import { RULER_H } from "../timing/ruler";
+import { drawWaveform, WAVE_H } from "../timing/waveform";
+import { useSongLiveId } from "../shared/songLive";
+import type { SongVideos } from "../video/useSongVideos";
+import { SongLightingScreens } from "./LightingScreens";
+import { TimelineFrame, useTimelineView } from "./TimelineFrame";
 
+const CANVAS_H = RULER_H + WAVE_H;
 const CHORUS_H = 14;
 // 確定値の 3 段（見出しの下）
 const CONFIRMED_TOP = CANVAS_H + CHORUS_H;
@@ -29,10 +38,11 @@ const CLICK_PX = 3;
 const EDGE_PX = 6;
 // この距離(px)以内なら隣の境界・再生位置に吸着する
 const SNAP_PX = 8;
-const MIN_ZOOM = 10;
-const MAX_ZOOM = 800;
 // コマ送りの 1 コマ（30fps）
 const FRAME_MS = 1000 / 30;
+
+const EMPTY_LYRICS: Lyrics = { phrases: [] };
+const EMPTY_TIMINGS: Timing[] = [];
 
 type Block = { level: (typeof ROWS)[number]["level"]; range: CharRange; text: string; sung: boolean };
 
@@ -51,6 +61,9 @@ export function Timeline({
   selection,
   onSelect,
   voice,
+  lighting,
+  editingLighting,
+  videos,
 }: {
   project: Project;
   update: (patch: Partial<Project>) => void;
@@ -59,41 +72,38 @@ export function Timeline({
   selection: CharRange | null;
   onSelect: (range: CharRange) => void;
   voice: VoiceView | null;
+  // 曲の照明。行と拍の線を出す
+  lighting: LightingDraft;
+  // 照明の行をなぞって編集できるか。照明タブのときだけ
+  editingLighting: boolean;
+  // プレビューの映像（本番で使うバージョンと開始オフセット）
+  videos: SongVideos;
 }) {
-  const lyrics = project.lyrics!;
-  const confirmed = project.timings!.confirmed;
+  // 歌詞がなくても、照明は作れる。そのときは、歌詞の段は空にする。
+  // 歌詞があってもタイミングがまだ（見本タップを打つ前）なら、ブロックの位置が決まらないので同様に空にする
+  const lyrics = project.timings ? (project.lyrics ?? EMPTY_LYRICS) : EMPTY_LYRICS;
+  const confirmed = project.timings?.confirmed ?? EMPTY_TIMINGS;
   const durationMs = project.audio!.durationMs;
 
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const liveId = useSongLiveId();
+  const view = useTimelineView(100);
+  const { scrollRef, zoom, scrollLeft, viewWidth, visibleFrom, visibleTo, pxPerMs } = view;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const playheadRef = useRef<HTMLDivElement>(null);
   const [peaks, setPeaks] = useState<Float32Array | null>(null);
-  const [zoom, setZoom] = useState(100); // 1 秒あたりの px
-  const [scrollLeft, setScrollLeft] = useState(0);
-  const [viewWidth, setViewWidth] = useState(800);
   const [draft, setDraft] = useState<Timing[] | null>(null);
   const [chorusDraft, setChorusDraft] = useState<[number, number] | null>(null);
 
   const timings = draft ?? confirmed;
-  const pxPerMs = zoom / 1000;
 
   useEffect(() => {
     let cancelled = false;
-    loadPeaks(api.audioUrl(project.id))
+    loadPeaks(api.audioUrl(liveId, project.id))
       .then((p) => !cancelled && setPeaks(p))
       .catch(notifyError);
     return () => {
       cancelled = true;
     };
-  }, [project.id]);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setViewWidth(el.clientWidth));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  }, [liveId, project.id]);
 
   const phraseUnits = useMemo(() => units(lyrics), [lyrics]);
   const blocks = useMemo<Block[]>(() => {
@@ -118,7 +128,8 @@ export function Timeline({
   // 打った値は、補正前として「補正・確定」の表で見られるので、段は最初は隠す
   const [hidden, setHidden] = useState<Set<string>>(new Set(["taps"]));
   const shownGroups = groups.filter((g) => !hidden.has(g.id));
-  const totalH = SOURCES_TOP + lanesHeight(shownGroups);
+  const lightingTop = SOURCES_TOP + lanesHeight(shownGroups);
+  const totalH = lightingTop + (lighting.data ? LIGHT_GROUPS.length * LIGHTING_LANE_H : 0);
 
   const chorus = useMemo(
     () =>
@@ -143,27 +154,6 @@ export function Timeline({
       scroller.scrollLeft = Math.max(0, x - 120);
     }
   }, [selection]);
-
-  // 再生位置の線、再生中の追従スクロール
-  useEffect(() => {
-    let id = 0;
-    const tick = () => {
-      const audio = audioRef.current;
-      const scroller = scrollRef.current;
-      if (audio && scroller && playheadRef.current) {
-        const x = audio.currentTime * zoom;
-        playheadRef.current.style.transform = `translateX(${x}px)`;
-        if (!audio.paused) {
-          if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 40) {
-            scroller.scrollLeft = Math.max(0, x - 40);
-          }
-        }
-      }
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [audioRef, zoom]);
 
   // ←/→ で 0.1 秒、Shift を押しながらで 1 コマ（1/30 秒）移動する
   useEffect(() => {
@@ -264,19 +254,20 @@ export function Timeline({
     window.addEventListener("mouseup", onUp);
   };
 
-  const visibleFrom = scrollLeft / pxPerMs - 1000;
-  const visibleTo = (scrollLeft + viewWidth) / pxPerMs + 1000;
-
   return (
-    <section style={{ padding: "0 16px" }}>
-      <Group gap="sm" py={6}>
-        <ActionIcon variant="light" onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Math.round(z / 1.5)))}>
-          <IconMinus size={16} />
-        </ActionIcon>
-        <ActionIcon variant="light" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Math.round(z * 1.5)))}>
-          <IconPlus size={16} />
-        </ActionIcon>
-        <LaneToggles
+    <div style={{ padding: "0 16px" }}>
+      <TimelineFrame
+        view={view}
+        totalSec={durationMs / 1000}
+        segments={[{ startSec: 0, durationSec: durationMs / 1000 }]}
+        position={() => audioRef.current?.currentTime ?? 0}
+        playing={() => !!audioRef.current && !audioRef.current.paused}
+        onSeek={(sec) => {
+          if (audioRef.current) audioRef.current.currentTime = sec;
+        }}
+        tools={
+          <>
+            <LaneToggles
           groups={groups}
           hidden={hidden}
           onToggle={(id) =>
@@ -308,21 +299,24 @@ export function Timeline({
             </Button>
           </>
         )}
-        <Text size="xs" c="dimmed" ml="auto">
+          </>
+        }
+        hint={
+          <Text size="xs" c="dimmed" ml="auto">
           ドラッグで移動 / 両端で伸縮 / Shift+クリックで範囲選択 / ←→ で移動（Shift でコマ送り） / ピンクの帯: ドラッグでサビを追加、クリックで削除
-        </Text>
-      </Group>
-      <div
-        ref={scrollRef}
-        onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
-        style={{ overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
+          </Text>
+        }
+        preview={lighting.tracks && <SongLightingScreens songId={project.id} videos={videos} tracks={lighting.tracks} audioRef={audioRef} />}
+        hasBeats={!!lighting.data}
+        bodyHeight={totalH - RULER_H}
       >
-        <div style={{ width: durationMs * pxPerMs, height: totalH, position: "relative" }}>
+        <div style={{ position: "absolute", top: RULER_H, left: 0, right: 0, height: WAVE_H }}>
           <canvas
             ref={canvasRef}
             onClick={seek}
-            style={{ position: "sticky", left: 0, display: "block", width: viewWidth, height: CANVAS_H, cursor: "pointer" }}
+            style={{ position: "sticky", left: 0, display: "block", width: viewWidth, height: WAVE_H, cursor: "pointer" }}
           />
+        </div>
           <div
             onMouseDown={dragChorus}
             title="ドラッグでサビを追加 / サビをクリックで削除"
@@ -413,12 +407,20 @@ export function Timeline({
             visibleTo={visibleTo}
             onSelect={onSelect}
           />
-          <div
-            ref={playheadRef}
-            style={{ position: "absolute", top: 0, left: 0, width: 1, height: totalH, background: "#e22", pointerEvents: "none" }}
-          />
-        </div>
-      </div>
-    </section>
+          {LIGHT_GROUPS.map((group, i) => (
+            <LightingLane
+              key={group}
+              draft={lighting}
+              group={group}
+              top={lightingTop + i * LIGHTING_LANE_H}
+              pxPerMs={pxPerMs}
+              visibleFrom={visibleFrom}
+              visibleTo={visibleTo}
+              editing={editingLighting}
+            />
+          ))}
+          {view.showBeats && <BeatLines data={lighting.data} height={totalH} pxPerMs={pxPerMs} visibleFrom={visibleFrom} visibleTo={visibleTo} />}
+      </TimelineFrame>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-from textalive_backend.analysis.check import LEAD_MS, TRAIL_MS, readable_words, windows
+from liveline_backend.analysis.check import LEAD_MS, TRAIL_MS, readable_words, windows
 
 
 def test_窓は前後の打った単語の間に取り_打っていない単語は読みだけ含める():

@@ -14,7 +14,7 @@ describe("transportAction", () => {
     ]);
   });
 
-  it("1・2・3 が再生速度になる", () => {
+  it("1〜4 が再生速度になる", () => {
     expect(RATE_KEYS).toHaveLength(RATES.length);
     expect(RATE_KEYS.map((k) => press(k))).toEqual(RATES.map((rate) => ({ type: "rate", rate })));
   });

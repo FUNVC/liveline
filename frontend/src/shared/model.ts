@@ -130,7 +130,8 @@ export function tapTargets(lyrics: Lyrics, { chars = false, ends = false } = {})
       if (!HAS_LETTER.test(word)) return [];
       const key = `${pi}-${wi}`;
       if (!chars) return [{ key, phrase: pi, text: word }];
-      if (/^[\x20-\x7e]+$/.test(word)) return [{ key, phrase: pi, text: word, word, charIndex: 0 }];
+      // 単語は末尾に空白を含むので、全角スペースで判定に落ちないよう trim する
+      if (/^[\x20-\x7e]+$/.test(word.trim())) return [{ key, phrase: pi, text: word, word, charIndex: 0 }];
       const first = w.chars.findIndex(startsSyllable);
       return w.chars.flatMap((c, ci): TapTarget[] =>
         ci === first
