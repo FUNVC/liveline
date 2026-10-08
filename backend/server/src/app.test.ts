@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -92,6 +93,25 @@ describe("プロジェクト", () => {
     expect((await app.request(`${SONGS}/${project.id}/audio`, { method: "POST", body: form })).status).toBe(422);
     const whole = Buffer.from(await (await app.request(`${SONGS}/${project.id}/audio`)).arrayBuffer());
     expect(whole.equals(readFileSync(wavPath))).toBe(true);
+    expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "assets"))).toEqual(["audio.wav"]);
+  });
+
+  test("同じ曲への音源の登録が重なっても、記録したハッシュと置いたファイルが食い違わない", async () => {
+    const { app, workspace, createProject } = setup();
+    const project = await createProject();
+    const other = path.join(dir, "tone-880.wav");
+    ffmpeg("-f", "lavfi", "-i", "sine=frequency=880:duration=1.5", other);
+    const send = (file: string) => {
+      const form = new FormData();
+      form.append("file", new File([readFileSync(file)], "曲.wav"));
+      return Promise.resolve(app.request(`${SONGS}/${project.id}/audio`, { method: "POST", body: form }));
+    };
+    const results = await Promise.all([send(wavPath), send(other), send(wavPath)]);
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+
+    const { audio } = (await (await app.request(`${SONGS}/${project.id}`)).json()) as any;
+    const served = Buffer.from(await (await app.request(`${SONGS}/${project.id}/audio`)).arrayBuffer());
+    expect(createHash("sha256").update(served).digest("hex")).toBe(audio.sha256);
     expect(readdirSync(path.join(workspace, "lives", LIVE, "songs", project.id, "assets"))).toEqual(["audio.wav"]);
   });
 

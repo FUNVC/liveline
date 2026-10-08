@@ -15,7 +15,7 @@ import { createReadStream } from "node:fs";
 import { copyFile, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { AssetVersion, AudioInfo, Live, LiveSummary, ProjectSummary, UnreadableSummary } from "@liveline/shared";
+import type { AssetVersion, Live, LiveSummary, ProjectSummary, UnreadableSummary } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
 import { readLedgerFile, readLiveFile, readProjectFile, SCHEMA_VERSION, SHA256, UUID, type ProjectData } from "./records.ts";
 
@@ -151,43 +151,43 @@ export function createStorage(workspace: string) {
   }
 
   // 音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する。
-  // 読み込めない音源で、いま使っている音源を消さないよう、確かめてから置き換える
+  // 同じ曲への登録や保存と重なると、ハッシュと実際のファイルが食い違うので、全体を曲の排他の中で行う。
+  // 読み込めない音源や途中の失敗で、いま使っている音源を消さないよう、新しい音源を置いて project.json を更新してから古い音源を消す
   async function registerAudio(liveId: string, songId: string, source: string, originalName: string): Promise<ProjectData> {
-    await readProject(liveId, songId);
     const ext = path.extname(originalName).toLowerCase();
     // コピー先の名前に使うので、英数字だけの拡張子に限る（ライブの書き出し・取り込みでも同じ形だけ通す）
     if (!/^\.[a-z0-9]{1,8}$/.test(ext)) throw new HttpError(422, "音源の拡張子が不正です");
-    const assets = path.join(songDir(liveId, songId), "assets");
-    await mkdir(assets, { recursive: true });
-
-    const incoming = path.join(assets, `incoming${ext}`);
-    const converted = path.join(assets, "incoming-converted.m4a");
-    await copyFile(source, incoming);
-    let audio: AudioInfo;
-    try {
-      const durationMs = await probeDurationMs(incoming).catch(() => NaN);
-      if (!(durationMs > 0)) throw new HttpError(422, "音源として読み込めません");
-      // ブラウザ（Chromium）は Apple Lossless をデコードできず、波形と再生に使えないので、高いビットレートの AAC にして保存する
-      const isAlac = (await probeAudioCodec(incoming)) === "alac";
-      if (isAlac) {
-        await execFileAsync("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file", "-i", incoming, "-vn", "-c:a", "aac", "-b:a", "256k", converted]);
+    return guarded(liveId, `project:${songId}`, async () => {
+      const project = await readProject(liveId, songId);
+      const assets = path.join(songDir(liveId, songId), "assets");
+      await mkdir(assets, { recursive: true });
+      const work = randomUUID();
+      const incoming = path.join(assets, `incoming-${work}${ext}`);
+      const converted = path.join(assets, `converted-${work}.m4a`);
+      try {
+        await copyFile(source, incoming);
+        const durationMs = await probeDurationMs(incoming).catch(() => NaN);
+        if (!(durationMs > 0)) throw new HttpError(422, "音源として読み込めません");
+        // ブラウザ（Chromium）は Apple Lossless をデコードできず、波形と再生に使えないので、高いビットレートの AAC にして保存する
+        const isAlac = (await probeAudioCodec(incoming)) === "alac";
+        if (isAlac) {
+          await execFileAsync("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file", "-i", incoming, "-vn", "-c:a", "aac", "-b:a", "256k", converted]);
+        }
+        const stored = isAlac ? converted : incoming;
+        // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
+        const name = `audio${isAlac ? ".m4a" : ext}`;
+        const next = { ...project, audio: { path: `assets/${name}`, originalName, durationMs, sha256: await sha256Of(stored) } };
+        await rename(stored, path.join(assets, name));
+        await writeProject(liveId, songId, next);
+        // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
+        for (const old of await readdir(assets)) {
+          if (old.startsWith("audio.") && old !== name) await rm(path.join(assets, old));
+        }
+        return next;
+      } finally {
+        await Promise.all([incoming, converted].map((f) => rm(f, { force: true })));
       }
-      const stored = isAlac ? converted : incoming;
-      // 元のファイル名は表示用にだけ保存し、コピー先は固定の名前にする（不正な名前の影響を避けるため）
-      const name = `audio${isAlac ? ".m4a" : ext}`;
-      audio = { path: `assets/${name}`, originalName, durationMs, sha256: await sha256Of(stored) };
-      // 差し替え時に古い音源が残らないようにする。素材バージョンは消さない
-      for (const old of await readdir(assets)) {
-        if (old.startsWith("audio.")) await rm(path.join(assets, old));
-      }
-      await rename(stored, path.join(assets, name));
-    } catch (e) {
-      await rm(converted, { force: true });
-      throw e;
-    } finally {
-      await rm(incoming, { force: true });
-    }
-    return updateProject(liveId, songId, (project) => ({ ...project, audio }));
+    });
   }
 
   // 書き出しの作業場所。signature は画面側が描画内容から作る SHA-256 で、同じ内容なら同じ場所を使って続きから再開する
