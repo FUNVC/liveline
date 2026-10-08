@@ -12,8 +12,8 @@ export type DisplayInfo = {
 };
 
 // disconnected: 割り当てたディスプレイが外れた。reconnected: 同じディスプレイが戻り、出力ウィンドウを開き直した。
-// closed: 出力ウィンドウだけが閉じられた
-export type OutputEvent = { role: OutputRole; type: "disconnected" | "reconnected" | "closed" };
+// closed: 出力ウィンドウだけが閉じられた。crashed: 出力ウィンドウが落ちた・固まったので、読み込み直した
+export type OutputEvent = { role: OutputRole; type: "disconnected" | "reconnected" | "closed" | "crashed" };
 
 // AI 環境（Python 環境とモデル）の取得の進捗。percent は分からないとき null
 export type AiSetupProgress = { label: string; percent: number | null };
@@ -40,6 +40,10 @@ export type DesktopApi = {
   // 開いた後の送信失敗（ケーブルが抜けた、など）
   onDmxError(listener: (message: string) => void): () => void;
   onOutputEvent(listener: (event: OutputEvent) => void): () => void;
+  // 同梱の server が異常終了し、起動し直すとき
+  onServerRestart(listener: () => void): () => void;
+  // 出力ウィンドウ向け。操作画面が異常終了し、出力を今の表示のまま止めるとき
+  onFreeze(listener: () => void): () => void;
 };
 
 declare global {
