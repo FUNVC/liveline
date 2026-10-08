@@ -40,7 +40,23 @@ describe("normalize", () => {
     expect(lyrics.phrases).toHaveLength(2);
   });
 
-  it("歌詞がない JSON と、整数でない時刻は取り込めない", () => {
+  it("文字のない単語と、単語のないフレーズは除く", () => {
+    const { lyrics, original } = normalize({
+      lyrics: {
+        phrases: [
+          { words: [] },
+          { words: [{ characters: [] }, { characters: [ch("あ", 0, 100)] }, { characters: [] }] },
+          { words: [{ characters: [] }] },
+          { words: [{ characters: [ch("い", 200, 300)] }] },
+        ],
+      },
+    });
+    expect(lyrics.phrases.map((p) => p.words.map((w) => w.chars))).toEqual([[["あ"]], [["い"]]]);
+    expect(original).toEqual([[0, 100], [200, 300]]);
+  });
+
+  it("歌詞がない JSON と、文字が 1 つもない JSON と、整数でない時刻は取り込めない", () => {
+    expect(() => normalize({ lyrics: { phrases: [{ words: [{ characters: [] }] }] } })).toThrow();
     expect(() => normalize({})).toThrow();
     expect(() => normalize({ lyrics: { phrases: [{ words: [{ characters: [ch("あ", 0.5, 1)] }] }] } })).toThrow();
   });

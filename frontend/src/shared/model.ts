@@ -38,24 +38,30 @@ export type Imported = {
   chorusSections: ChorusSection[];
 };
 
-// 文字単位のタイミングは、句読点・空白・括弧も含めて TextAlive の値のまま取り込む
+// 文字単位のタイミングは、句読点・空白・括弧も含めて TextAlive の値のまま取り込む。
+// 文字のない単語と単語のないフレーズは除く（範囲を子から計算できず、画面が描けなくなる）。文字の順とタイミングの対応は変わらない
 export function normalize(entry: TextAliveEntry): Imported {
   if (!entry.lyrics?.phrases?.length) {
     throw new Error("TextAlive の JSON ではありません（lyrics.phrases がありません）");
   }
   const original: Timing[] = [];
-  const phrases = entry.lyrics.phrases.map((p) => ({
-    sung: true,
-    words: p.words.map((w) => ({
-      chars: w.characters.map((c) => {
-        if (!Number.isInteger(c.startTime) || !Number.isInteger(c.endTime)) {
-          throw new Error(`文字「${c.char}」の時刻が整数ではありません`);
-        }
-        original.push([c.startTime, c.endTime]);
-        return c.char;
-      }),
-    })),
-  }));
+  const phrases = entry.lyrics.phrases
+    .map((p) => ({
+      sung: true,
+      words: p.words
+        .filter((w) => w.characters.length > 0)
+        .map((w) => ({
+          chars: w.characters.map((c) => {
+            if (!Number.isInteger(c.startTime) || !Number.isInteger(c.endTime)) {
+              throw new Error(`文字「${c.char}」の時刻が整数ではありません`);
+            }
+            original.push([c.startTime, c.endTime]);
+            return c.char;
+          }),
+        })),
+    }))
+    .filter((p) => p.words.length > 0);
+  if (!phrases.length) throw new Error("歌詞に文字がありません");
   const chorusSections = (entry.analysis?.segments ?? [])
     .filter((s) => s.chorus)
     .map((s) => ({ startMs: s.startTime, endMs: s.endTime }));
