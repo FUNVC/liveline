@@ -86,25 +86,33 @@ export function LightingPreview({ tracks, audioRef }: { tracks: Tracks; audioRef
 
   return (
     <Stack gap="sm">
-      <Stack gap={2}>
-        <Text size="xs" c="dimmed">
-          {RIG.movingLed.label}
-        </Text>
-        <Group gap={6} wrap="nowrap">
-          {RIG.movingLed.fixtures.map((f, i) => (
-            <canvas
-              key={f.id}
-              ref={(el) => {
-                movingRefs.current[i] = el;
-              }}
-              title={f.id}
-              width={MOVING_SIZE}
-              height={MOVING_SIZE}
-              style={{ background: "black", borderRadius: 3 }}
-            />
-          ))}
-        </Group>
-      </Stack>
+      <Group gap="md" align="flex-start" wrap="nowrap">
+        <Stack gap={2}>
+          <Text size="xs" c="dimmed">
+            {RIG.movingLed.label}
+          </Text>
+          <Group gap={6} wrap="nowrap">
+            {RIG.movingLed.fixtures.map((f, i) => (
+              <canvas
+                key={f.id}
+                ref={(el) => {
+                  movingRefs.current[i] = el;
+                }}
+                title={f.id}
+                width={MOVING_SIZE}
+                height={MOVING_SIZE}
+                style={{ background: "black", borderRadius: 3 }}
+              />
+            ))}
+          </Group>
+        </Stack>
+        <Stack gap={2}>
+          <Text size="xs" c="dimmed">
+            {RIG.starLed.label}
+          </Text>
+          <Swatch ref={starRef} style={{ width: MOVING_SIZE, height: MOVING_SIZE }} />
+        </Stack>
+      </Group>
       {status === "open" && <OutputMonitor />}
       <Group gap={6} wrap="nowrap">
         <Text size="xs" c="dimmed">
@@ -139,12 +147,6 @@ export function LightingPreview({ tracks, audioRef }: { tracks: Tracks; audioRef
           ))}
         </div>
       </Stack>
-      <Group gap={6}>
-        <Text size="xs" c="dimmed">
-          {RIG.starLed.label}
-        </Text>
-        <Swatch ref={starRef} />
-      </Group>
     </Stack>
   );
 }

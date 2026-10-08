@@ -75,7 +75,7 @@ export function Timeline({
   lighting: LightingDraft;
   // 照明の行をなぞって編集できるか。照明タブのときだけ
   editingLighting: boolean;
-  // 照明プレビューの映像（本番で使うバージョンと開始オフセット）
+  // プレビューの映像（本番で使うバージョンと開始オフセット）
   videos: SongVideos;
 }) {
   // 歌詞がなくても、照明は作れる。そのときは、歌詞の段は空にする。
@@ -312,7 +312,7 @@ export function Timeline({
           }
         />
         {lighting.data && <Checkbox size="xs" label="拍の線" checked={showBeats} onChange={(e) => setShowBeats(e.currentTarget.checked)} />}
-        {lighting.tracks && <Checkbox size="xs" label="照明プレビュー" checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />}
+        {lighting.tracks && <Checkbox size="xs" label="プレビュー" checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />}
         {selection && selectionSpan && (
           <>
             <CommitNumber
