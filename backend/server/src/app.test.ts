@@ -159,6 +159,59 @@ describe("プロジェクト", () => {
   });
 });
 
+describe("壊れたファイル", () => {
+  const songFile = (ctx: ReturnType<typeof setup>, songId: string, name: string) => path.join(ctx.workspace, "lives", LIVE, "songs", songId, name);
+
+  test("project.json が壊れた曲は、一覧では読めない曲として返し、ほかの曲は出す", async () => {
+    const ctx = setup();
+    const ok = await ctx.createProject("読める曲");
+    const broken = await ctx.createProject("壊れた曲");
+    for (const body of ["", "null"]) {
+      writeFileSync(songFile(ctx, broken.id, "project.json"), body);
+      const list = await ctx.app.request(SONGS);
+      expect(list.status).toBe(200);
+      const songs = (await list.json()) as any[];
+      expect(songs[0]).toEqual({ id: ok.id, name: "読める曲" });
+      expect(songs[1]).toMatchObject({ id: broken.id, error: expect.stringContaining("project.json が壊れています") });
+    }
+    const res = await ctx.app.request(`${SONGS}/${broken.id}`);
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as any).detail).toContain("project.json が壊れています");
+  });
+
+  test("live.json の項目が欠けたライブは、一覧から消さずに読めないライブとして返す", async () => {
+    const ctx = setup();
+    const other = (await (await ctx.json("POST", "/api/lives", { name: "別のライブ" })).json()) as any;
+    writeFileSync(path.join(ctx.workspace, "lives", LIVE, "live.json"), JSON.stringify({ id: LIVE, name: "ライブ", setlist: [] }));
+    expect(await (await ctx.app.request("/api/lives")).json()).toEqual([
+      { id: other.id, name: "別のライブ" },
+      { id: LIVE, error: expect.stringContaining("live.json が壊れています") },
+    ]);
+  });
+
+  test("台帳や project.json が壊れた曲があっても、ライブは保存できる。台帳が読めない曲のバージョンは変えられない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const VERSION = "00000000-0000-4000-8000-0000000000cc";
+    writeFileSync(songFile(ctx, song.id, "versions.json"), JSON.stringify([{ id: VERSION, kind: "motion", file: `assets/versions/${VERSION}/video.mp4` }]));
+    const live = await ctx.live();
+    const item = { id: "a", songId: song.id, lyricVersionId: null, motionVersionId: VERSION, lightingVersionId: null };
+    const put = (name: string, setlist: unknown[]) => ctx.json("PUT", `/api/lives/${live.id}`, { name, setlist, settings: live.settings });
+    expect((await put("ライブ", [item])).status).toBe(200);
+
+    writeFileSync(songFile(ctx, song.id, "versions.json"), "[");
+    expect((await put("名前を変えた", [item])).status).toBe(200);
+    expect((await ctx.live()).name).toBe("名前を変えた");
+    const changed = await put("ライブ", [{ ...item, motionVersionId: "00000000-0000-4000-8000-0000000000dd" }]);
+    expect(changed.status).toBe(422);
+    expect(((await changed.json()) as any).detail).toContain("versions.json が壊れている");
+
+    // project.json が壊れていても、ライブにない曲とは扱わない
+    writeFileSync(songFile(ctx, song.id, "project.json"), "");
+    expect((await put("ライブ", [item])).status).toBe(200);
+  });
+});
+
 describe("書き出し", () => {
   const makeSegment = (file: string, color: string) =>
     ffmpeg("-f", "lavfi", "-i", `color=c=${color}:s=320x180:r=30:d=1`, "-c:v", "libx264", "-pix_fmt", "yuv420p", file);

@@ -13,7 +13,8 @@ import { Hono, type Context } from "hono";
 import { HttpError } from "./errors.ts";
 import { serveFile } from "./files.ts";
 import { parseLightingData } from "./lighting.ts";
-import { probeVideo, SHA256, type Storage, type VideoInfo } from "./storage.ts";
+import { SHA256 } from "./records.ts";
+import { probeVideo, type Storage, type VideoInfo } from "./storage.ts";
 
 // ブラウザ（Chromium）で再生できるコンテナ
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];

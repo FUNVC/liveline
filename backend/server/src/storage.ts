@@ -12,41 +12,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { DEFAULT_LYRIC_BRIGHTNESS, type AssetVersion, type AudioInfo, type Live, type LiveSummary, type ProjectCore, type ProjectSummary } from "@liveline/shared";
+import type { AssetVersion, AudioInfo, Live, LiveSummary, ProjectSummary, UnreadableSummary } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
+import { readLedgerFile, readLiveFile, readProjectFile, SCHEMA_VERSION, SHA256, UUID, type ProjectData } from "./records.ts";
 
 const execFileAsync = promisify(execFile);
 
-export const SCHEMA_VERSION = 4;
-
-// server が中身を解釈しないフィールドは、そのまま通す
-export type ProjectData = ProjectCore & Record<string, unknown>;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const SHA256 = /^[0-9a-f]{64}$/;
-
-const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-
-// v1 の groundTruth（評価用の手打ち）は、v2 では taps になる。v1 の歌詞はすべて TextAlive からの取り込み。
-// AI 補正の結果（v2 の timings.candidate と v3 の ai）は、v4 で廃止した
-function migrate(data: Record<string, any>): ProjectData {
-  if ((data.schemaVersion ?? 1) < 2) {
-    if ("groundTruth" in data) {
-      data.taps = data.groundTruth;
-      delete data.groundTruth;
-    }
-    if ("lyrics" in data) data.lyricsSource = "textalive";
-    data.schemaVersion = 2;
-  }
-  if (data.schemaVersion < 4) {
-    if (data.timings) delete data.timings.candidate;
-    delete data.ai;
-    data.schemaVersion = 4;
-  }
-  return data as ProjectData;
+// 名前の順。読めない 1 件は、名前のある項目のあとに id の順で並べる
+function sortSummaries<S extends { id: string; name: string } | UnreadableSummary>(items: S[]): S[] {
+  const key = (s: S) => ("name" in s ? `0${s.name}` : `1${s.id}`);
+  return items.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 async function sha256Of(file: string): Promise<string> {
@@ -124,15 +102,9 @@ export function createStorage(workspace: string) {
   }
 
   async function readProject(liveId: string, songId: string): Promise<ProjectData> {
-    const file = path.join(songDir(liveId, songId), "project.json");
-    let text: string;
-    try {
-      text = await readFile(file, "utf-8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new HttpError(404);
-      throw e;
-    }
-    return migrate(JSON.parse(text));
+    const project = await readProjectFile(path.join(songDir(liveId, songId), "project.json"));
+    if (!project) throw new HttpError(404);
+    return project;
   }
 
   // 書き込み途中の失敗でプロジェクトファイルが壊れないよう、一時ファイル経由で置き換える
@@ -169,11 +141,12 @@ export function createStorage(workspace: string) {
         const { name } = await readProject(liveId, id);
         summaries.push({ id, name });
       } catch (e) {
-        // project.json のないディレクトリは一覧に出さない
-        if (!(e instanceof HttpError)) throw e;
+        // project.json のないディレクトリは一覧に出さない。読めない曲は、1 曲のために一覧全体を失敗させず、読めないことを返す
+        if (e instanceof HttpError && e.status === 404) continue;
+        summaries.push({ id, error: (e as Error).message });
       }
     }
-    return summaries.sort(byName);
+    return sortSummaries(summaries);
   }
 
   // 音源を assets/ にコピーし、相対パス・元ファイル名・長さ・ハッシュを project.json に記録する。
@@ -281,32 +254,22 @@ export function createStorage(workspace: string) {
     });
   }
 
-  async function readJson<T>(file: string, fallback: T): Promise<T> {
-    try {
-      return JSON.parse(await readFile(file, "utf-8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return fallback;
-      throw e;
-    }
-  }
-
+  // 電源が落ちても空や書きかけのファイルが残らないよう、ディスクに書き終えてから置き換える
   async function writeJson(file: string, data: unknown): Promise<void> {
     await mkdir(path.dirname(file), { recursive: true });
     // 同じファイルへの書き込みが重なっても、一時ファイルが混ざらないよう名前を分ける
     const tmp = `${file}.${randomUUID()}.tmp`;
-    await writeFile(tmp, JSON.stringify(data, null, 2), "utf-8");
+    const handle = await open(tmp, "w");
+    try {
+      await handle.writeFile(JSON.stringify(data, null, 2), "utf-8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(tmp, file);
   }
 
-  // source と lit を足す前に登録したバージョンには、これらがない
-  async function readLedger(file: string): Promise<AssetVersion[]> {
-    const ledger = await readJson<AssetVersion[]>(file, []);
-    for (const v of ledger as any[]) {
-      if (v.kind === "lyric") v.source ??= "export";
-      if (v.kind === "motion") v.lit ??= false;
-    }
-    return ledger;
-  }
+  const readLedger = async (file: string) => (await readLedgerFile(file)) ?? [];
 
   const readVersions = (liveId: string, songId: string) => readLedger(path.join(songDir(liveId, songId), "versions.json"));
 
@@ -335,17 +298,8 @@ export function createStorage(workspace: string) {
   const liveImagesDir = (liveId: string) => path.join(liveDir(liveId), "images");
 
   async function readLive(liveId: string): Promise<Live> {
-    const live = await readJson<Live | null>(liveFile(liveId), null);
+    const live = await readLiveFile(liveFile(liveId), liveId);
     if (!live) throw new HttpError(404);
-    // fadeMs を足す前に保存したライブには、器具の fadeMs がない
-    for (const fixture of Object.values(live.settings.outputs.fixtures)) fixture.fadeMs ??= 0;
-    // 明るさの設定を足す前に保存したライブには、lyricBrightness がない
-    live.settings.outputs.lyricBrightness ??= DEFAULT_LYRIC_BRIGHTNESS;
-    // 開始オフセットを足す前に保存したセットリストには、オフセットがない
-    for (const item of live.setlist) {
-      item.lyricOffsetMs ??= 0;
-      item.motionOffsetMs ??= 0;
-    }
     return live;
   }
 
@@ -370,9 +324,18 @@ export function createStorage(workspace: string) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw e;
     }
-    // live.json のないディレクトリは一覧に出さない
-    const lives = (await Promise.all(ids.filter((id) => UUID.test(id)).map((id) => readLive(id).catch(() => null)))).filter((l) => l !== null);
-    return lives.map(({ id, name }) => ({ id, name })).sort(byName);
+    // live.json のないディレクトリは一覧に出さない。読めないライブは、読めないことを返す
+    const lives = await Promise.all(
+      ids
+        .filter((id) => UUID.test(id))
+        .map((id): Promise<LiveSummary | null> =>
+          readLive(id).then(
+            ({ name }) => ({ id, name }),
+            (e) => (e instanceof HttpError && e.status === 404 ? null : { id, error: (e as Error).message }),
+          ),
+        ),
+    );
+    return sortSummaries(lives.filter((l) => l !== null));
   }
 
   return {

@@ -12,7 +12,8 @@ import { Hono } from "hono";
 import yauzl from "yauzl";
 import yazl from "yazl";
 import { HttpError } from "./errors.ts";
-import { SHA256, type ProjectData, type Storage } from "./storage.ts";
+import { SHA256, type ProjectData } from "./records.ts";
+import type { Storage } from "./storage.ts";
 import type { AssetVersion } from "@liveline/shared";
 
 const BROKEN_ZIP = "エクスポートしたライブの zip ではありません";

@@ -2,7 +2,7 @@
 
 import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, MOVING_MOTIONS, PALETTES, PATTERNS, type Effect, type LightingData, type MovingEffect } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
-import { SHA256 } from "./storage.ts";
+import { SHA256 } from "./records.ts";
 
 const MAX_BEATS_PER_BAR = 16;
 const MIN_BPM = 30;
