@@ -494,6 +494,26 @@ describe("素材バージョンとライブ", () => {
     expect(((await (await ctx.app.request(`/api/lives/${live.id}`)).json()) as any).setlist[0]).toMatchObject({ lyricOffsetMs: 0, motionOffsetMs: 0 });
   });
 
+  test("セットリストの 1 項目だけを変えられ、続けて変えても前の変更が消えない。id と songId は変えない", async () => {
+    const ctx = setup();
+    const song = await ctx.createProject("曲");
+    const live = await ctx.live();
+    const motion = (await (await uploadMotion(ctx, song.id, motionPath)).json()) as any;
+    const item = { id: "a", songId: song.id, lyricVersionId: null, motionVersionId: null, lightingVersionId: null, lyricOffsetMs: 0, motionOffsetMs: 0 };
+    await ctx.json("PUT", `/api/lives/${live.id}`, { name: "ライブ", setlist: [item], settings: live.settings });
+    const patch = (itemId: string, body: unknown) => Promise.resolve(ctx.json("PATCH", `/api/lives/${live.id}/setlist/${itemId}`, body));
+
+    const [first, second] = await Promise.all([patch("a", { motionVersionId: motion.id }), patch("a", { lyricOffsetMs: 120, id: "b", songId: "x" })]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(((await second.json()) as any).setlist).toEqual([{ ...item, motionVersionId: motion.id, lyricOffsetMs: 120 }]);
+
+    expect((await patch("missing", { lyricOffsetMs: 0 })).status).toBe(404);
+    expect((await patch("a", { lyricVersionId: motion.id })).status).toBe(422);
+    expect((await patch("a", { motionOffsetMs: "1" })).status).toBe(422);
+    expect((await ctx.live()).setlist).toEqual([{ ...item, motionVersionId: motion.id, lyricOffsetMs: 120 }]);
+  });
+
   test("同じ曲を複数回配置できるが、存在しない曲・バージョン、種類違いのバージョンは保存できない", async () => {
     const ctx = setup();
     const song = await ctx.createProject("曲");

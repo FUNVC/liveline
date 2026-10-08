@@ -35,6 +35,9 @@ const VERSION_FIELDS = [
   ["lightingVersionId", "lighting"],
 ] as const;
 
+// セットリストの 1 項目の保存で変えられる項目
+const ITEM_FIELDS = ["lyricVersionId", "motionVersionId", "lightingVersionId", "lyricOffsetMs", "motionOffsetMs"] as const;
+
 // 保存する前に、曲がこのライブにあり、バージョンが実在し、バージョンの種類が合っているか確かめる。
 // 台帳は追記だけなので、一度選べたバージョンが消えて参照が切れることはない。
 // 台帳が読めない曲は、保存済みの選択（current）から変えていない選択だけを通す
@@ -110,6 +113,26 @@ export function livesRoutes(storage: Storage) {
         setlist: await parseSetlist(storage, id, body.setlist, live.setlist),
         settings: parseSettings(body.settings, live.settings),
       })),
+    );
+  });
+
+  // セットリストの 1 項目だけを変える。続けて操作しても前の変更が消えないよう、ライブの更新の中で読み直した項目に当てる。
+  // body は id と songId 以外の項目の一部で、応答は更新後のライブ全体
+  app.patch("/api/lives/:id/setlist/:itemId", async (c) => {
+    const id = c.req.param("id");
+    const itemId = c.req.param("itemId");
+    await storage.readLive(id);
+    const body = await c.req.json().catch(() => null);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new HttpError(422, "object が必要です");
+    const changes = Object.fromEntries(ITEM_FIELDS.filter((k) => k in body).map((k) => [k, body[k]]));
+    return c.json(
+      await storage.updateLive(id, async (live) => {
+        const current = live.setlist.find((item) => item.id === itemId);
+        if (!current) throw new HttpError(404);
+        const item = parseSetlistItem({ ...current, ...changes });
+        await checkVersions(storage, id, [item], live.setlist);
+        return { ...live, setlist: live.setlist.map((i) => (i.id === itemId ? item : i)) };
+      }),
     );
   });
 
