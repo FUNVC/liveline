@@ -34,7 +34,11 @@ export type ProjectCore = {
 
 export type SplitPhrase = { words: string[]; blockStart: boolean };
 
-export type ProjectSummary = { id: string; name: string };
+// 一覧のうち、ファイルが壊れていて読めない 1 件。名前も読めないので、id と理由（画面に出す文）だけを持つ。
+// 1 件のために一覧全体を失敗させないよう、一覧はこれを混ぜて返す。"error" in s で見分ける
+export type UnreadableSummary = { id: string; error: string };
+
+export type ProjectSummary = { id: string; name: string } | UnreadableSummary;
 
 // 素材のバージョン。曲ごとの台帳（lives/<ライブ>/songs/<曲>/versions.json）に追記だけして、上書きしない
 type VersionBase = {
@@ -259,4 +263,4 @@ export type Live = {
   settings: LiveSettings;
 };
 
-export type LiveSummary = { id: string; name: string };
+export type LiveSummary = { id: string; name: string } | UnreadableSummary;

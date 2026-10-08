@@ -4,14 +4,11 @@
 // BPM が分かっているときは、テンポを求めず、立ち上がりに最も合う位置から等間隔に拍を並べる。
 // 拍子や小節の頭は求めない。小節の頭は、画面で手で決める。
 
-import { execFile } from "node:child_process";
 import path from "node:path";
-import { promisify } from "node:util";
 import { Hono } from "hono";
 import { HttpError } from "./errors.ts";
+import { ffmpeg, MediaError } from "./media.ts";
 import type { Storage } from "./storage.ts";
-
-const execFileAsync = promisify(execFile);
 
 const RATE = 22050;
 const FRAME = 1024;
@@ -37,14 +34,11 @@ export type BeatResult = { beats: number[]; bpm: number | null };
 export async function load(audio: string): Promise<Float32Array> {
   let stdout: Buffer;
   try {
-    ({ stdout } = await execFileAsync("ffmpeg", ["-v", "error", "-i", audio, "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], {
-      encoding: "buffer",
-      // 1 時間の音源でも約 300MB。既定の 1MB では足りない
-      maxBuffer: 1024 ** 3,
-    }));
+    // 1 時間の音源でも約 300MB。既定の 1MB では足りない
+    stdout = await ffmpeg(["-i", audio, "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], 1024 ** 3);
   } catch (e) {
-    const err = e as { stderr?: Buffer; message: string };
-    throw new HttpError(422, `音源を読み込めません: ${(err.stderr?.toString() || err.message).trim()}`);
+    if (e instanceof MediaError) throw new HttpError(422, `音源を読み込めません（${e.message}）`);
+    throw e;
   }
   // Buffer の先頭が 4 バイトに揃っているとは限らないので、コピーしてから float32 として読む
   const bytes = stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + stdout.length - (stdout.length % 4));
