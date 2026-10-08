@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { resolveVersion, type AssetVersion, type SetlistItem } from "@liveline/shared";
 import { engine } from "../playback/engine";
 import { api } from "../shared/api";
 import { notifyError } from "../shared/notify";
+import { useExportJob } from "./exportJobs";
 
 /**
  * この曲のセットリスト項目（本番で使うバージョンと開始オフセット）と、素材バージョンの台帳。
@@ -41,7 +42,17 @@ export function useSongVideos(liveId: string, songId: string) {
     }
   };
 
-  const addVersion = (version: AssetVersion) => setVersions((all) => [...all, version]);
+  // 同じバージョンがすでにあれば追加しない（書き出しのやり直しで、登録済みのバージョンが返ることがある）
+  const addVersion = useCallback(
+    (version: AssetVersion) => setVersions((all) => (all.some((v) => v.id === version.id) ? all : [...all, version])),
+    [],
+  );
+
+  // 書き出しは画面の外で動き、Editor が作り直されたあとに終わることもあるので、結果はここで台帳に取り込む
+  const exported = useExportJob(songId)?.result?.version;
+  useEffect(() => {
+    if (exported) addVersion(exported);
+  }, [exported, addVersion]);
 
   return {
     item,
