@@ -201,8 +201,11 @@ class PlaybackEngine {
     if (msg.type === "drift") {
       this.lastHeard[msg.role] = performance.now();
       this.setDrift({ ...this.drift, [msg.role]: msg });
-      // 一時的に固まっていた出力が、報告を再開した
-      if (!this.snapshot.outputs[msg.role].connected) this.setOutput(msg.role, { connected: true });
+      // 一時的に固まっていた出力が報告を再開した。操作画面を読み込み直したあとも hello は来ないので、ここで今の状態を送る
+      if (!this.snapshot.outputs[msg.role].connected) {
+        this.setOutput(msg.role, { connected: true });
+        this.publish();
+      }
     } else if (msg.type === "hello") {
       this.publish();
       if (msg.role in this.snapshot.outputs) {
