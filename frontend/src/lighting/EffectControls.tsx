@@ -1,9 +1,8 @@
-// 演出の選び方（よく使う組み合わせ・光り方・向き・色・速さ・明るさ）。曲の照明タブと、ライブの演出テストで共通に使う
+// 演出の選び方（明るさの変わり方・ライトの選ばれ方・向き・色・速さ・明るさ）。曲の照明タブと、ライブの演出テストで共通に使う
 
-import { Button, ColorInput, Group, SegmentedControl, Slider, Stack, Text } from "@mantine/core";
-import { DIRECTIONS, PALETTES, PATTERNS, type Effect, type Pattern, type Rgb } from "@liveline/shared";
-import type { ReactNode } from "react";
-import { applyPreset, DIRECTION_LABELS, PALETTE_LABELS, PATTERN_DEFS, PRESETS, shortestStep, usesDirection } from "./effects";
+import { ColorInput, Group, SegmentedControl, Slider, Stack, Switch, Text } from "@mantine/core";
+import { DIRECTIONS, ENVELOPES, PALETTES, SELECTS, type Effect, type Rgb, type Select } from "@liveline/shared";
+import { DIRECTION_LABELS, ENVELOPE_DEFS, PALETTE_LABELS, SELECT_DEFS, shortestStep, usesDirection, usesSecondColor } from "./effects";
 
 const toHex = (rgb: Rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
@@ -13,19 +12,16 @@ const BLUR_RATIO = 2;
 
 export function EffectControls({
   effect,
-  active,
   disabled,
   onChange,
   onChangeEnd,
   speed,
   timing,
-  leading,
-  patterns = PATTERNS,
+  selects = SELECTS,
   singleColor = false,
+  extraPulse = false,
 }: {
   effect: Effect;
-  // 光り方のボタンを選んだ表示にするか
-  active: boolean;
   disabled?: boolean;
   onChange: (patch: Partial<Effect>) => void;
   // スライダーを離したときと、ボタンで選んだとき。取り消しの区切りにする
@@ -33,12 +29,12 @@ export function EffectControls({
   speed: { unit: string; min: number; max: number; step: number };
   // 切り替わりがフェードでぼやけるかを見積もるための値。unitMs は速さの単位（1 小節や 1 秒）の長さ。分からなければ null
   timing: { unitMs: number | null; fadeMs: number; fixtures: number };
-  // 光り方の行の先頭に置くもの（削除ボタンなど）
-  leading?: ReactNode;
-  // 選べる光り方。スターLEDのように絞るグループで渡す
-  patterns?: readonly Pattern[];
+  // 選べるライトの選ばれ方。スターLEDのように絞るグループで渡す
+  selects?: readonly Select[];
   // 色の付け方を単色に固定するか。固定のときは、色の付け方を選ばせない
   singleColor?: boolean;
+  // 追加パルス（ほかで決まった明るさに、別の速さのパルスを掛ける）を選ばせるか。LEDパーライトで渡す
+  extraPulse?: boolean;
 }) {
   const pick = (patch: Partial<Effect>) => {
     onChange(patch);
@@ -52,30 +48,27 @@ export function EffectControls({
     <Stack gap="xs">
       <Group gap={6}>
         <Text size="xs" w={70}>
-          よく使う
+          明るさ
         </Text>
-        {PRESETS.filter((p) => patterns.includes(p.effect.pattern) && (!singleColor || p.effect.palette === "single")).map((preset) => (
-          <Button key={preset.label} size="compact-xs" variant="default" disabled={disabled} onClick={() => pick(applyPreset(effect, preset))}>
-            {preset.label}
-          </Button>
-        ))}
+        <SegmentedControl
+          size="xs"
+          disabled={disabled}
+          value={effect.envelope}
+          data={ENVELOPES.map((value) => ({ value, label: ENVELOPE_DEFS[value].label }))}
+          onChange={(envelope) => pick({ envelope: envelope as Effect["envelope"] })}
+        />
       </Group>
       <Group gap={6}>
         <Text size="xs" w={70}>
-          光り方
+          選ばれ方
         </Text>
-        {leading}
-        {patterns.map((pattern) => (
-          <Button
-            key={pattern}
-            size="xs"
-            disabled={disabled}
-            variant={active && effect.pattern === pattern ? "filled" : "light"}
-            onClick={() => pick({ pattern })}
-          >
-            {PATTERN_DEFS[pattern].label}
-          </Button>
-        ))}
+        <SegmentedControl
+          size="xs"
+          disabled={disabled}
+          value={effect.select}
+          data={selects.map((value) => ({ value, label: SELECT_DEFS[value].label }))}
+          onChange={(select) => pick({ select: select as Effect["select"] })}
+        />
       </Group>
       <Group gap={6}>
         <Text size="xs" w={70}>
@@ -102,7 +95,7 @@ export function EffectControls({
           onChange={(palette) => pick({ palette: palette as Effect["palette"] })}
         />
         )}
-        {effect.palette === "single" && (
+        {effect.palette !== "rainbow" && (
           <ColorInput
             size="xs"
             w={140}
@@ -113,7 +106,40 @@ export function EffectControls({
             onChangeEnd={onChangeEnd}
           />
         )}
+        {usesSecondColor(effect.palette) && (
+          <ColorInput
+            size="xs"
+            w={140}
+            format="hex"
+            disabled={disabled}
+            value={toHex(effect.color2)}
+            onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && onChange({ color2: fromHex(hex) })}
+            onChangeEnd={onChangeEnd}
+          />
+        )}
       </Group>
+      {extraPulse && (
+        <Group gap={6} align="center">
+          <Text size="xs" w={70}>
+            追加パルス
+          </Text>
+          <Switch size="xs" disabled={disabled} checked={effect.pulseOn} onChange={(e) => pick({ pulseOn: e.currentTarget.checked })} />
+          <Stack gap={2} w={220}>
+            <Text size="xs">
+              速さ（{speed.unit}）: {effect.pulseSpeed}
+            </Text>
+            <Slider
+              disabled={disabled || !effect.pulseOn}
+              min={speed.min}
+              max={speed.max}
+              step={speed.step}
+              value={effect.pulseSpeed}
+              onChange={(v) => onChange({ pulseSpeed: v })}
+              onChangeEnd={onChangeEnd}
+            />
+          </Stack>
+        </Group>
+      )}
       <Group gap="lg" align="flex-end">
         <Stack gap={2} w={220}>
           <Text size="xs">
@@ -145,7 +171,7 @@ export function EffectControls({
       {blurred && (
         <Text size="xs" c="yellow">
           切り替わりの間隔（約 {Math.round(stepMs)} ms）が器具のフェード（{timing.fadeMs} ms）に近く、光り方がぼやけます。速さを下げるか、
-          {PATTERN_DEFS[effect.pattern].directional ? "「中央から両側へ」のように動く順番が少ない向きにする" : "ゆっくりした光り方にする"}
+          {SELECT_DEFS[effect.select].directional ? "「中央から両側へ」のように動く順番が少ない向きにする" : "ゆっくりした光り方にする"}
           と、はっきりします。
         </Text>
       )}

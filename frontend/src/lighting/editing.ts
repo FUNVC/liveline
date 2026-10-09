@@ -1,6 +1,6 @@
 // 演出データの編集で使う、状態を持たない計算。
 
-import { LIGHTING_SCHEMA_VERSION, type Effect, type LightGroup, type LightingData } from "@liveline/shared";
+import { CELLS_PER_BEAT, LIGHTING_SCHEMA_VERSION, type Effect, type LightGroup, type LightingData, type MovingEffect } from "@liveline/shared";
 import { sameEffect } from "./track";
 
 type Lanes = LightingData["lanes"]
@@ -16,7 +16,7 @@ export function emptyLightingData(audioSha256: string, beats: number[], bpm: num
     beats,
     beatsPerBar: BEATS_PER_BAR,
     firstBarBeat: 0,
-    lanes: emptyLanes(beats.length),
+    lanes: emptyLanes(beats.length * CELLS_PER_BEAT),
   };
 }
 
@@ -33,17 +33,91 @@ export const hasEffects = (data: LightingData) => Object.values(data.lanes).some
 /** group のレーンだけを steps に差し替えた、新しい lanes */
 export const withLane = (lanes: Lanes, group: LightGroup, steps: (Effect | null)[]): Lanes => ({ ...lanes, [group]: steps }) as Lanes;
 
-/** 拍ごとの演出を 1 本だけ持っていた、v3 より前の演出データ */
-export type LightingDataV2 = Omit<LightingData, "schemaVersion" | "lanes"> & { schemaVersion: 2; steps: (Effect | null)[] };
+/** 追加パルスを持つ前の演出（v5 以前） */
+type PrePulseEffect = Omit<Effect, "pulseOn" | "pulseSpeed">;
+type PrePulseMovingEffect = PrePulseEffect & Pick<MovingEffect, "motion" | "pan" | "tilt" | "range">;
 
-/** v2 の steps を LEDパーライトのレーンに入れ、ほかのレーンは消灯にする。v3 はそのまま返す */
-export function upgradeLighting(value: LightingData | LightingDataV2): LightingData {
-  if (value.schemaVersion === LIGHTING_SCHEMA_VERSION) return value;
-  const { steps, ...rest } = value;
-  return { ...rest, schemaVersion: LIGHTING_SCHEMA_VERSION, lanes: { ...emptyLanes(steps.length), parLight: steps } };
+type LightingLanes<E, M = E> = { parLight: (E | null)[]; panelFx: (E | null)[]; starLed: (E | null)[]; movingLed: (M | null)[] };
+type LightingHeader = Omit<LightingData, "schemaVersion" | "lanes">;
+
+type LegacyPattern = "solid" | "flash" | "pulse" | "alternate" | "sparkle" | "chase" | "fill" | "wave";
+
+/** 明るさの変わり方とライトの選ばれ方に分ける前の演出（v3 以前） */
+type LegacyEffect = Omit<PrePulseEffect, "envelope" | "select" | "color2" | "palette"> & { pattern: LegacyPattern; palette: "single" | "rainbow" };
+type LegacyMovingEffect = LegacyEffect & Pick<MovingEffect, "motion" | "pan" | "tilt" | "range">;
+
+// 以前の光り方を、新しい 2 つの軸に分ける。ウェーブは、ずらして流れる × ゆっくり（山の位置が半周期ずれる）
+const LEGACY_PATTERNS: Record<LegacyPattern, Pick<Effect, "envelope" | "select">> = {
+  solid: { envelope: "hold", select: "all" },
+  flash: { envelope: "flash", select: "all" },
+  pulse: { envelope: "pulse", select: "all" },
+  alternate: { envelope: "hold", select: "alternate" },
+  sparkle: { envelope: "hold", select: "random" },
+  chase: { envelope: "hold", select: "chase" },
+  fill: { envelope: "hold", select: "fill" },
+  wave: { envelope: "smooth", select: "flow" },
+};
+
+function upgradeEffect<E extends LegacyEffect>({ pattern, ...rest }: E): Omit<E, "pattern"> & Pick<Effect, "envelope" | "select" | "color2"> {
+  return { ...rest, ...LEGACY_PATTERNS[pattern], color2: rest.color };
 }
 
-/** from〜to の拍（どちらが先でもよい）を value にした新しい配列。範囲外の拍は無視する */
+/** 拍ごとの演出を 1 本だけ持っていた、v3 より前の演出データ */
+export type LightingDataV2 = LightingHeader & { schemaVersion: 2; steps: (LegacyEffect | null)[] };
+
+/** 演出が明るさの変わり方とライトの選ばれ方に分かれる前の演出データ */
+export type LightingDataV3 = LightingHeader & { schemaVersion: 3; lanes: LightingLanes<LegacyEffect, LegacyMovingEffect> };
+
+/** レーンが拍ごとに演出を持っていた、v5 より前の演出データ */
+export type LightingDataV4 = LightingHeader & { schemaVersion: 4; lanes: LightingLanes<PrePulseEffect, PrePulseMovingEffect> };
+
+/** 追加パルスを持つ前の演出データ */
+export type LightingDataV5 = LightingHeader & { schemaVersion: 5; lanes: LightingLanes<PrePulseEffect, PrePulseMovingEffect> };
+
+/** 保存されている演出データ。古い形のものもある */
+export type StoredLightingData = LightingData | LightingDataV5 | LightingDataV4 | LightingDataV3 | LightingDataV2;
+
+const upgradeSteps = <E extends LegacyEffect>(steps: (E | null)[]) => steps.map((step) => step && upgradeEffect(step));
+
+const toV4 = (value: LightingDataV3 | LightingDataV2): LightingDataV4 => {
+  // v2 の steps は LEDパーライトのレーンに入れ、ほかのレーンは消灯にする
+  if (value.schemaVersion === 2) {
+    const { steps, ...rest } = value;
+    return { ...rest, schemaVersion: 4, lanes: { ...emptyLanes(steps.length), parLight: upgradeSteps(steps) } };
+  }
+  const { lanes, ...rest } = value;
+  return {
+    ...rest,
+    schemaVersion: 4,
+    lanes: {
+      parLight: upgradeSteps(lanes.parLight),
+      panelFx: upgradeSteps(lanes.panelFx),
+      starLed: upgradeSteps(lanes.starLed),
+      movingLed: upgradeSteps(lanes.movingLed),
+    },
+  };
+};
+
+// 拍ごとの演出を、拍を分けたマスの数だけ並べ直す
+export const splitBeats = <E>(steps: (E | null)[]) => steps.flatMap((step) => Array<E | null>(CELLS_PER_BEAT).fill(step));
+
+// 追加パルスは、切った状態で足す
+const withPulse = <E extends PrePulseEffect>(steps: (E | null)[]) => steps.map((step) => step && { ...step, pulseOn: false, pulseSpeed: 4 });
+
+/** 古い形の演出データを、いまの形にする。いまの形はそのまま返す */
+export function upgradeLighting(value: StoredLightingData): LightingData {
+  if (value.schemaVersion === LIGHTING_SCHEMA_VERSION) return value;
+  const old = value.schemaVersion === 2 || value.schemaVersion === 3 ? toV4(value) : value;
+  const { lanes, schemaVersion, ...header } = old;
+  const cells = schemaVersion === 4 ? { parLight: splitBeats(lanes.parLight), panelFx: splitBeats(lanes.panelFx), starLed: splitBeats(lanes.starLed), movingLed: splitBeats(lanes.movingLed) } : lanes;
+  return {
+    ...header,
+    schemaVersion: LIGHTING_SCHEMA_VERSION,
+    lanes: { parLight: withPulse(cells.parLight), panelFx: withPulse(cells.panelFx), starLed: withPulse(cells.starLed), movingLed: withPulse(cells.movingLed) },
+  };
+}
+
+/** from〜to のマス（どちらが先でもよい）を value にした新しい配列。範囲外のマスは無視する */
 export function paintRange<E>(steps: readonly (E | null)[], from: number, to: number, value: E | null): (E | null)[] {
   const start = Math.min(from, to);
   const end = Math.max(from, to);
@@ -56,8 +130,8 @@ export function averageBpm(beats: number[]): number | null {
 }
 
 /**
- * 拍 start から、length 拍ぶんのブロックを置いた新しい配列。右が埋まっているか配列の端に着いたら、そこまでの長さにする。
- * start の拍がすでに埋まっているときは、置けないので null
+ * マス start から、length マスぶんのブロックを置いた新しい配列。右が埋まっているか配列の端に着いたら、そこまでの長さにする。
+ * start のマスがすでに埋まっているときは、置けないので null
  */
 export function placeBlock<E>(steps: readonly (E | null)[], start: number, length: number, effect: E): (E | null)[] | null {
   if (steps[start] !== null) return null;
@@ -91,9 +165,26 @@ export function beatEndSec(beats: readonly number[], index: number): number {
   return beats[index] + (index > 0 ? beats[index] - beats[index - 1] : 0);
 }
 
+/** 時刻 sec を含むマスの番号。拍を CELLS_PER_BEAT 等分したマスで数える */
+export function cellIndexAt(beats: readonly number[], sec: number): number {
+  const beat = beatIndexAt(beats, sec);
+  if (beats.length === 0) return 0;
+  const length = beatEndSec(beats, beat) - beats[beat];
+  const inBeat = length > 0 ? Math.min(CELLS_PER_BEAT - 1, Math.max(0, Math.floor(((sec - beats[beat]) / length) * CELLS_PER_BEAT))) : 0;
+  return beat * CELLS_PER_BEAT + inBeat;
+}
+
+/** マス cell が始まる時刻（秒）と、終わる時刻（秒） */
+export function cellSpanSec(beats: readonly number[], cell: number): [start: number, end: number] {
+  const beat = Math.floor(cell / CELLS_PER_BEAT);
+  const length = (beatEndSec(beats, beat) - beats[beat]) / CELLS_PER_BEAT;
+  const start = beats[beat] + (cell % CELLS_PER_BEAT) * length;
+  return [start, start + length];
+}
+
 export type LightingBlock<E extends Effect = Effect> = { from: number; to: number; effect: E };
 
-/** 同じ動作が続く拍の範囲（to を含む）。消灯の拍は含めない */
+/** 同じ動作が続くマスの範囲（to を含む）。消灯のマスは含めない */
 export function lightingBlocks<E extends Effect>(steps: readonly (E | null)[], same: (a: E | null, b: E | null) => boolean = sameEffect): LightingBlock<E>[] {
   const blocks: LightingBlock<E>[] = [];
   steps.forEach((effect, i) => {
@@ -106,20 +197,20 @@ export function lightingBlocks<E extends Effect>(steps: readonly (E | null)[], s
 }
 
 /**
- * ブロックの端を拍 beat まで動かした新しい配列。縮めた拍は消灯になり、伸ばした拍はブロックの動作になる。
- * 隣のブロックには食い込まない。反対側の端は越えられず、ブロックは 1 拍より短くならない
+ * ブロックの端をマス cell まで動かした新しい配列。縮めたマスは消灯になり、伸ばしたマスはブロックの動作になる。
+ * 隣のブロックには食い込まない。反対側の端は越えられず、ブロックは 1 マスより短くならない
  */
-export function resizeBlock<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, edge: "start" | "end", beat: number): (E | null)[] {
+export function resizeBlock<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, edge: "start" | "end", cell: number): (E | null)[] {
   let from = block.from;
   let to = block.to;
   if (edge === "start") {
     let limit = block.from;
     while (limit > 0 && steps[limit - 1] === null) limit--;
-    from = Math.min(Math.max(beat, limit), block.to);
+    from = Math.min(Math.max(cell, limit), block.to);
   } else {
     let limit = block.to;
     while (limit < steps.length - 1 && steps[limit + 1] === null) limit++;
-    to = Math.max(Math.min(beat, limit), block.from);
+    to = Math.max(Math.min(cell, limit), block.from);
   }
   return steps.map((step, i) => {
     if (i >= from && i <= to) return block.effect;
@@ -128,7 +219,7 @@ export function resizeBlock<E extends Effect>(steps: readonly (E | null)[], bloc
   });
 }
 
-/** ブロックを delta 拍動かそうとしたときに、実際に動かせる拍数。隣のブロックと配列の端は越えられない */
+/** ブロックを delta マス動かそうとしたときに、実際に動かせるマス数。隣のブロックと配列の端は越えられない */
 export function movableBeats<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, delta: number): number {
   let lo = block.from;
   while (lo > 0 && steps[lo - 1] === null) lo--;
@@ -137,7 +228,7 @@ export function movableBeats<E extends Effect>(steps: readonly (E | null)[], blo
   return Math.min(Math.max(delta, lo - block.from), hi - block.to);
 }
 
-/** ブロックを d 拍動かした新しい配列。d は movableBeats の範囲内 */
+/** ブロックを d マス動かした新しい配列。d は movableBeats の範囲内 */
 export function moveBlock<E extends Effect>(steps: readonly (E | null)[], block: LightingBlock<E>, d: number): (E | null)[] {
   return steps.map((step, i) => {
     if (i >= block.from + d && i <= block.to + d) return block.effect;
@@ -157,10 +248,10 @@ export function shiftBeats(data: LightingData, deltaSec: number): LightingData {
     ...data,
     beats: shifted.slice(dropped),
     lanes: {
-      parLight: data.lanes.parLight.slice(dropped),
-      panelFx: data.lanes.panelFx.slice(dropped),
-      starLed: data.lanes.starLed.slice(dropped),
-      movingLed: data.lanes.movingLed.slice(dropped),
+      parLight: data.lanes.parLight.slice(dropped * CELLS_PER_BEAT),
+      panelFx: data.lanes.panelFx.slice(dropped * CELLS_PER_BEAT),
+      starLed: data.lanes.starLed.slice(dropped * CELLS_PER_BEAT),
+      movingLed: data.lanes.movingLed.slice(dropped * CELLS_PER_BEAT),
     },
     firstBarBeat: Math.max(0, data.firstBarBeat - dropped),
   };

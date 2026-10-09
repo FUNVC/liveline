@@ -1,9 +1,9 @@
-import type { Effect, MovingEffect } from "@liveline/shared";
+import type { Effect, MovingEffect, Rgb } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { sameMovingEffect } from "./track";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, alignBarHead, movableBeats, moveBlock, paintRange, placeBlock, resizeBlock, shiftBeats, upgradeLighting } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, cellIndexAt, cellSpanSec, emptyLightingData, splitBeats, lightingBlocks, alignBarHead, movableBeats, moveBlock, paintRange, placeBlock, resizeBlock, shiftBeats, upgradeLighting } from "./editing";
 
-const red: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
+const red: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
 const moving: MovingEffect = { ...red, motion: "sweep", pan: 0, tilt: 30, range: 20 };
 
 describe("paintRange", () => {
@@ -35,9 +35,9 @@ describe("barPosition", () => {
 });
 
 describe("emptyLightingData", () => {
-  it("拍と同じ長さのすべて消灯の演出データを作る", () => {
+  it("拍を 2 つに分けたマスの数だけ、すべて消灯の演出データを作る", () => {
     expect(emptyLightingData("a".repeat(64), [0.5, 1], 120)).toMatchObject({ bpm: 120, beats: [0.5, 1], firstBarBeat: 0, beatsPerBar: 4 });
-    expect(Object.values(emptyLightingData("a".repeat(64), [0.5, 1], 120).lanes)).toEqual(Array(4).fill([null, null]));
+    expect(Object.values(emptyLightingData("a".repeat(64), [0.5, 1], 120).lanes)).toEqual(Array(4).fill([null, null, null, null]));
   });
 });
 
@@ -80,10 +80,36 @@ describe("lightingBlocks", () => {
   });
 });
 
+describe("cellIndexAt・cellSpanSec", () => {
+  const beats = [1, 2, 4];
+
+  it("時刻を含むマスの番号を返す。拍の後ろ半分は次のマス", () => {
+    expect(cellIndexAt(beats, 1.4)).toBe(0);
+    expect(cellIndexAt(beats, 1.5)).toBe(1);
+    expect(cellIndexAt(beats, 3)).toBe(3);
+    expect(cellIndexAt(beats, 3.99)).toBe(3);
+  });
+
+  it("最初の拍より前は 0、最後の拍の長さを過ぎたら最後のマス。拍がなければ 0", () => {
+    expect(cellIndexAt(beats, 0)).toBe(0);
+    expect(cellIndexAt(beats, 99)).toBe(5);
+    expect(cellIndexAt([], 1)).toBe(0);
+  });
+
+  it("マスの始まりと終わりの時刻は、拍を半分に割った位置になる", () => {
+    expect(cellSpanSec(beats, 0)).toEqual([1, 1.5]);
+    expect(cellSpanSec(beats, 1)).toEqual([1.5, 2]);
+    expect(cellSpanSec(beats, 3)).toEqual([3, 4]);
+    // 最後の拍は、直前の拍と同じ長さとみなす
+    expect(cellSpanSec(beats, 5)).toEqual([5, 6]);
+  });
+});
+
 describe("shiftBeats", () => {
   const data = { ...emptyLightingData("a".repeat(64), [0.5, 1, 1.5, 2], 120), firstBarBeat: 2 };
-  data.lanes.parLight[1] = red;
-  data.lanes.movingLed[2] = moving;
+  // 拍 1 つぶん（2 マス）に動作を入れる
+  data.lanes.parLight.splice(2, 2, red, red);
+  data.lanes.movingLed.splice(4, 2, moving, moving);
 
   it("後ろへずらすと、すべての拍が同じだけ動き、動作は拍に付いたまま", () => {
     const shifted = shiftBeats(data, 0.25);
@@ -96,8 +122,8 @@ describe("shiftBeats", () => {
     const shifted = shiftBeats(data, -0.6);
     expect(shifted.beats).toEqual([0.4, 0.9, 1.4]);
     // どのレーンも同じだけ捨てる
-    expect(shifted.lanes.parLight).toEqual([red, null, null]);
-    expect(shifted.lanes.movingLed).toEqual([null, moving, null]);
+    expect(shifted.lanes.parLight).toEqual(splitBeats([red, null, null]));
+    expect(shifted.lanes.movingLed).toEqual(splitBeats([null, moving, null]));
     expect(shifted.firstBarBeat).toBe(1);
   });
 
@@ -112,20 +138,46 @@ describe("shiftBeats", () => {
 });
 
 describe("upgradeLighting", () => {
-  const v2 = { schemaVersion: 2 as const, audioSha256: "a".repeat(64), bpm: 120, beats: [0.5, 1, 1.5], beatsPerBar: 4, firstBarBeat: 0, steps: [null, red, null] };
+  const legacy = { pattern: "wave" as const, direction: "outward" as const, palette: "rainbow" as const, speed: 2, color: [1, 2, 3] as Rgb, brightness: 0.5 };
+  const header = { audioSha256: "a".repeat(64), bpm: 120, beats: [0.5, 1, 1.5], beatsPerBar: 4, firstBarBeat: 0 };
+  const v2 = { ...header, schemaVersion: 2 as const, steps: [null, legacy, null] };
+  const upgraded = { envelope: "smooth", select: "flow", direction: "outward", palette: "rainbow", speed: 2, color: [1, 2, 3], color2: [1, 2, 3], pulseOn: false, pulseSpeed: 4, brightness: 0.5 };
 
   it("v2 の steps は LEDパーライトのレーンに入り、ほかのレーンは消灯になる", () => {
     const { lanes, ...rest } = upgradeLighting(v2);
-    expect(rest).toEqual({ schemaVersion: 3, audioSha256: v2.audioSha256, bpm: 120, beats: v2.beats, beatsPerBar: 4, firstBarBeat: 0 });
-    expect(lanes.parLight).toEqual([null, red, null]);
-    expect(lanes.panelFx).toEqual([null, null, null]);
-    expect(lanes.starLed).toEqual([null, null, null]);
-    expect(lanes.movingLed).toEqual([null, null, null]);
+    expect(rest).toEqual({ ...header, schemaVersion: 6 });
+    expect(lanes.parLight).toEqual(splitBeats([null, upgraded, null]));
+    expect(lanes.panelFx).toEqual(Array(6).fill(null));
+    expect(lanes.starLed).toEqual(Array(6).fill(null));
+    expect(lanes.movingLed).toEqual(Array(6).fill(null));
   });
 
-  it("v3 はそのまま返す", () => {
-    const v3 = emptyLightingData("a".repeat(64), [0, 1], null);
-    expect(upgradeLighting(v3)).toBe(v3);
+  it("v3 の光り方は、明るさの変わり方とライトの選ばれ方に分かれる", () => {
+    const moving = { ...legacy, pattern: "sparkle" as const, motion: "sweep" as const, pan: 0, tilt: 30, range: 20 };
+    const { lanes } = upgradeLighting({ ...header, schemaVersion: 3, lanes: { parLight: [legacy, null, null], panelFx: [null, null, null], starLed: [null, null, null], movingLed: [null, moving, null] } });
+    expect(lanes.parLight[0]).toEqual(upgraded);
+    expect(lanes.movingLed[2]).toEqual({ ...upgraded, envelope: "hold", select: "random", motion: "sweep", pan: 0, tilt: 30, range: 20 });
+  });
+
+  it("v4 の拍ごとの演出は、拍を分けたマスの数だけ並べ直され、追加パルスは切った状態で足される", () => {
+    const { pulseOn, pulseSpeed, ...old } = red;
+    const lane = [null, old, null];
+    const { lanes, schemaVersion } = upgradeLighting({ ...header, schemaVersion: 4, lanes: { parLight: lane, panelFx: lane, starLed: lane, movingLed: [null, { ...old, motion: "sweep" as const, pan: 0, tilt: 30, range: 20 }, null] } });
+    expect(schemaVersion).toBe(6);
+    expect(lanes.parLight).toEqual([null, null, red, red, null, null]);
+    expect(lanes.movingLed[2]).toMatchObject({ ...old, pulseOn: false, pulseSpeed: 4, motion: "sweep" });
+  });
+
+  it("v5 のマスごとの演出には、追加パルスを切った状態で足す", () => {
+    const { pulseOn, pulseSpeed, ...old } = red;
+    const lane = [null, old, null, null, null, null];
+    const { lanes } = upgradeLighting({ ...header, schemaVersion: 5, lanes: { parLight: lane, panelFx: lane, starLed: lane, movingLed: Array(6).fill(null) } });
+    expect(lanes.parLight).toEqual([null, red, null, null, null, null]);
+  });
+
+  it("いまの形はそのまま返す", () => {
+    const current = emptyLightingData("a".repeat(64), [0, 1], null);
+    expect(upgradeLighting(current)).toBe(current);
   });
 });
 

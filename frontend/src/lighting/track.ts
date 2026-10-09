@@ -1,7 +1,7 @@
 // 曲の演出データ（LightingData）から、再生位置の演出を引く。
 // 位置だけから値が決まるので、一時停止・シーク・曲切り替えでは、位置を変えれば状態が戻る。
 
-import type { Effect, LightGroup, LightingData, MovingEffect } from "@liveline/shared";
+import { CELLS_PER_BEAT, type Effect, type LightGroup, type LightingData, type MovingEffect } from "@liveline/shared";
 import { createMovingPath, type MovingPath } from "./moving";
 import { GROUP_SIZE } from "./rig";
 
@@ -16,10 +16,10 @@ export type Track<E extends Effect = Effect> = { at(posSec: number): TrackHit<E>
 
 export const sameEffect = (a: Effect | null, b: Effect | null) =>
   a === b ||
-  (a !== null && b !== null && a.pattern === b.pattern &&
+  (a !== null && b !== null && a.envelope === b.envelope && a.select === b.select &&
     a.direction === b.direction &&
     a.palette === b.palette &&
-    a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]));
+    a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]) && a.color2.every((v, i) => v === b.color2[i]) && a.pulseOn === b.pulseOn && a.pulseSpeed === b.pulseSpeed);
 
 export const sameMovingEffect = (a: MovingEffect | null, b: MovingEffect | null) =>
   a === b || (a !== null && b !== null && sameEffect(a, b) && a.motion === b.motion && a.pan === b.pan && a.tilt === b.tilt && a.range === b.range);
@@ -49,21 +49,22 @@ export function beatPosition(beats: readonly number[], posSec: number): number |
   return lo + (posSec - beats[lo]) / length;
 }
 
-/** 1 本のレーン（拍ごとの演出）を引けるようにする。same は、同じ動作が続くかの比較 */
+/** 1 本のレーン（マスごとの演出）を引けるようにする。same は、同じ動作が続くかの比較 */
 export function compileTrack<E extends Effect>(
   { beats, steps, beatsPerBar }: { beats: number[]; steps: (E | null)[]; beatsPerBar: number },
   same: (a: E | null, b: E | null) => boolean = sameEffect,
 ): Track<E> {
-  // 各拍が属するブロックの最初の拍
+  // 各マスが属するブロックの最初のマス
   const blockStart: number[] = [];
   steps.forEach((step, i) => blockStart.push(i > 0 && same(step, steps[i - 1]) ? blockStart[i - 1] : i));
   return {
     at(posSec) {
       const position = beatPosition(beats, posSec);
       if (position === null) return null;
-      const index = Math.floor(position);
+      const cellPosition = position * CELLS_PER_BEAT;
+      const index = Math.floor(cellPosition);
       const effect = steps[index];
-      return effect ? { effect, bars: (position - blockStart[index]) / beatsPerBar } : null;
+      return effect ? { effect, bars: (cellPosition - blockStart[index]) / (beatsPerBar * CELLS_PER_BEAT) } : null;
     },
   };
 }

@@ -2,7 +2,7 @@
 // 操作画面のタイムライン・DMX・出力ウィンドウ・事前チェックが、同じ手順と同じ失敗の判定を使う
 
 import type { LightingData } from "@liveline/shared";
-import { upgradeLighting, type LightingDataV2 } from "./editing";
+import { upgradeLighting, type StoredLightingData } from "./editing";
 import { compileLanes, type Tracks } from "./track";
 
 export type LoadedLighting = { data: LightingData; tracks: Tracks };
@@ -16,7 +16,7 @@ export function loadLighting(url: string): Promise<LoadedLighting> {
   let promise = loading.get(url);
   if (!promise) {
     promise = fetch(url)
-      .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`照明を読み込めません（${res.status}）`))))
+      .then((res) => (res.ok ? (res.json() as Promise<StoredLightingData>) : Promise.reject(new Error(`照明を読み込めません（${res.status}）`))))
       .then((raw) => {
         const data = upgradeLighting(raw);
         const result = { data, tracks: compileLanes(data) };

@@ -341,20 +341,22 @@ describe("素材バージョンとライブ", () => {
       body: readFileSync(file),
     });
 
-  const redStep = { pattern: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], brightness: 1 };
+  const redStep = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
   const movingStep = { ...redStep, motion: "sweep", pan: 0, tilt: 30, range: 20 };
+  // レーンは、拍を 2 つに分けたマスごとに演出を持つ
+  const perBeat = (steps: unknown[]) => steps.flatMap((step) => [step, step]);
   const lightingData = (extra: Record<string, unknown> = {}, lanes: Record<string, unknown> = {}) => ({
-    schemaVersion: 3,
+    schemaVersion: 6,
     audioSha256: "c".repeat(64),
     bpm: 120,
     beats: [0.5, 1, 1.5],
     beatsPerBar: 4,
     firstBarBeat: 0,
     lanes: {
-      parLight: [null, redStep, null],
-      panelFx: [redStep, null, null],
-      starLed: [null, null, null],
-      movingLed: [null, movingStep, null],
+      parLight: perBeat([null, redStep, null]),
+      panelFx: perBeat([redStep, null, null]),
+      starLed: perBeat([null, null, null]),
+      movingLed: perBeat([null, movingStep, null]),
       ...lanes,
     },
     ...extra,
@@ -476,8 +478,8 @@ describe("素材バージョンとライブ", () => {
     const second = (await (await registerLighting(ctx, song.id)).json()) as any;
     expect(second.id).not.toBe(version.id);
 
-    const step = { pattern: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], brightness: 1 };
-    const par = (steps: unknown[]) => lightingData({}, { parLight: steps });
+    const step = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], color2: [0, 0, 0], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+    const par = (steps: unknown[]) => lightingData({}, { parLight: perBeat(steps) });
     for (const bad of [
       lightingData({ schemaVersion: 2 }),
       lightingData({ audioSha256: "x" }),
@@ -488,16 +490,22 @@ describe("素材バージョンとライブ", () => {
       lightingData({ beatsPerBar: 0 }),
       lightingData({ lanes: undefined }),
       lightingData({}, { parLight: [null] }),
+      // 拍ごとの長さ（マスに分ける前）は受け付けない
+      lightingData({}, { parLight: [null, redStep, null] }),
       lightingData({}, { movingLed: [null] }),
       lightingData({}, { panelFx: undefined }),
-      par([null, { ...step, pattern: "strobe" }, null]),
+      par([null, { ...step, envelope: "strobe" }, null]),
+      par([null, { ...step, select: "spiral" }, null]),
       par([null, { ...step, direction: "up" }, null]),
       par([null, { ...step, palette: undefined }, null]),
       par([null, { ...step, color: [256, 0, 0] }, null]),
+      par([null, { ...step, color2: undefined }, null]),
+      par([null, { ...step, pulseOn: 1 }, null]),
+      par([null, { ...step, pulseSpeed: -1 }, null]),
       par([null, { ...step, brightness: 1.5 }, null]),
-      lightingData({}, { movingLed: [null, { ...movingStep, motion: "spin" }, null] }),
-      lightingData({}, { movingLed: [null, { ...movingStep, pan: "0" }, null] }),
-      lightingData({}, { movingLed: [null, redStep, null] }),
+      lightingData({}, { movingLed: perBeat([null, { ...movingStep, motion: "spin" }, null]) }),
+      lightingData({}, { movingLed: perBeat([null, { ...movingStep, pan: "0" }, null]) }),
+      lightingData({}, { movingLed: perBeat([null, redStep, null]) }),
     ]) {
       expect((await registerLighting(ctx, song.id, bad)).status).toBe(422);
     }
@@ -613,6 +621,12 @@ describe("素材バージョンとライブ", () => {
     expect((await ctx.live()).settings.outputs.lyricBrightness).toBe(0.5);
     expect((await putBrightness(1.1)).status).toBe(422);
     expect((await putBrightness(undefined)).status).toBe(422);
+    const putFade = (fadeCorrection: unknown) => ctx.json("PUT", `/api/lives/${live.id}/outputs`, { ...outputs, fadeCorrection });
+    expect(live.settings.outputs.fadeCorrection).toBe(true);
+    expect((await putFade(false)).status).toBe(200);
+    expect((await ctx.live()).settings.outputs.fadeCorrection).toBe(false);
+    expect((await putFade("off")).status).toBe(422);
+    expect((await putFade(undefined)).status).toBe(422);
   });
 
   test("切り替え設定は範囲を検査して保存し、画像のファイル名はクライアントから変えられない", async () => {
@@ -731,6 +745,28 @@ describe("素材バージョンとライブ", () => {
       expect((await importTo(target.app, { file: zip, replaceLive: true })).status).toBe(200);
       expect(await (await target.app.request(`${SONGS}/${song.id}/versions`)).json()).toEqual([]);
       expect(readdirSync(path.join(target.workspace, "lives", LIVE, "songs", song.id, "assets"))).toEqual(["audio.wav"]);
+    });
+
+    test("itemIds で選んだ曲だけ、セットリストにも中身にも入る。ない項目や空の指定は断る", async () => {
+      const { ctx, song, unlisted, live } = await populated();
+      expect((await putLive(ctx, live, [{ id: "a", songId: song.id }, { id: "b", songId: unlisted.id }])).status).toBe(200);
+      const exportItems = async (itemIds: unknown, to = newZip()) => ({ res: await ctx.json("POST", `/api/lives/${live.id}/package`, { file: to, itemIds }), zip: to });
+
+      const { res, zip } = await exportItems(["b"]);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ songs: 1 });
+      const target = emptyTarget();
+      expect((await importTo(target.app, { file: zip })).status).toBe(200);
+      expect(((await (await target.app.request(`/api/lives/${live.id}`)).json()) as any).setlist.map((item: any) => item.id)).toEqual(["b"]);
+      expect(((await (await target.app.request(SONGS)).json()) as any[]).map((p) => p.id)).toEqual([unlisted.id]);
+
+      // 元のライブのセットリストは変わらない
+      expect((await ctx.live()).setlist.map((item: any) => item.id)).toEqual(["a", "b"]);
+      expect((await exportItems(["a", "c"])).res.status).toBe(422);
+      expect((await exportItems([])).res.status).toBe(422);
+      expect((await exportItems("a")).res.status).toBe(422);
+      // 指定しなければ全曲
+      expect(await (await ctx.json("POST", `/api/lives/${live.id}/package`, { file: newZip() })).json()).toMatchObject({ songs: 2 });
     });
 
     test("書き出しの作業ファイルは入らない", async () => {

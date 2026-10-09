@@ -1,43 +1,62 @@
 // 器具 1 台ぶんの色を、時刻 t と器具の位置 i から返す純関数。
 // CH1〜4（明るさ・R・G・B）だけで表せるので、CH5 以降の挙動が違う器具でも共通で動く。
-// 演出は「光り方 × 向き × 色の付け方」の組み合わせで作る。光り方を 1 つ足せば、すべての向きと色の付け方で使える。
+// 演出は「明るさの変わり方 × ライトの選ばれ方 × 向き × 色の付け方」の組み合わせで作る。
+// ライトの選ばれ方が、周期を何ステップに分けて、各ステップでどの器具を選ぶかを決める。
+// 選ばれた器具は、そのステップの間、明るさの変わり方にしたがって明るさを変える。
 // speed は「渡す時刻 t の単位あたりの周期の数」。
 
-import type { Direction, Effect, Palette, Pattern, Rgb } from "@liveline/shared";
-
-type PatternDef = {
-  label: string;
-  // 器具の並びに沿って動くか。動かない光り方では、向きは色の並び（カラフルのとき）にだけ効く
-  directional: boolean;
-  /**
-   * 器具の明るさ（0〜1）。phase は始まりからの周期の数（小数）。
-   * k は向きに沿った器具の順番（0 から）、m はその順番の数。外向き・内向きは左右の 2 台が同じ順番になる
-   */
-  level(phase: number, k: number, m: number, i: number): number;
-  // 明るさが切り替わる最短の間隔を、周期に対する割合で返す。フェードの時間より短いと、切り替わりがぼやける
-  shortestStep(m: number): number | null;
-};
+import type { Direction, Effect, Envelope, Palette, Rgb, Select } from "@liveline/shared";
 
 const frac = (x: number) => x - Math.floor(x);
 
 // 周期ごとに変わる 0〜1 の疑似乱数。同じ時刻なら同じ値になり、シークしても同じ光り方に戻る
 const random = (step: number, i: number) => frac(Math.sin(step * 12.9898 + i * 78.233) * 43758.5453);
 
-// ランダムで点く器具の割合
-const SPARKLE_RATE = 0.4;
+// ランダムで選ばれる器具の割合
+const RANDOM_RATE = 0.4;
 
-export const PATTERN_DEFS: Record<Pattern, PatternDef> = {
-  solid: { label: "点灯", directional: false, level: () => 1, shortestStep: () => null },
-  flash: { label: "点滅", directional: false, level: (phase) => (frac(phase) < 0.5 ? 1 : 0), shortestStep: () => 0.5 },
-  // 周期の頭でパッと点き、周期の終わりに向けて暗くなる。速さ 1 を 1 小節に置くと、サビ前の 1 発になる
-  pulse: { label: "パルス", directional: false, level: (phase) => (1 - frac(phase)) ** 2, shortestStep: () => 1 },
-  alternate: { label: "交互", directional: false, level: (phase, _k, _m, i) => ((i + Math.floor(phase * 2)) % 2 === 0 ? 1 : 0), shortestStep: () => 0.5 },
-  sparkle: { label: "ランダム", directional: false, level: (phase, _k, _m, i) => (random(Math.floor(phase), i) < SPARKLE_RATE ? 1 : 0), shortestStep: () => 1 },
-  // 1 台ずつ点いて移る。尾は器具のフェードが作るので、明るさは 0 か 1 だけにする
-  chase: { label: "チェイス", directional: true, level: (phase, k, m) => (k === Math.floor(frac(phase) * m) ? 1 : 0), shortestStep: (m) => 1 / m },
-  // 1 台ずつ点けていき、全部点いたら消して最初から
-  fill: { label: "順に点灯", directional: true, level: (phase, k, m) => (k <= Math.floor(frac(phase) * m) ? 1 : 0), shortestStep: (m) => 1 / m },
-  wave: { label: "ウェーブ", directional: true, level: (phase, k, m) => (Math.cos(2 * Math.PI * (phase - k / m)) + 1) / 2, shortestStep: () => 0.5 },
+type EnvelopeDef = {
+  label: string;
+  // 明るさ（0〜1）。u は、ステップの始まりからの進み（0〜1）
+  level(u: number): number;
+  // 明るさが急に切り替わる最短の間隔を、ステップの長さに対する割合で返す。切り替わりがなければ null
+  shortestStep: number | null;
+};
+
+export const ENVELOPE_DEFS: Record<Envelope, EnvelopeDef> = {
+  hold: { label: "点灯のまま", level: () => 1, shortestStep: null },
+  flash: { label: "ついたり消えたり", level: (u) => (u < 0.5 ? 1 : 0), shortestStep: 0.5 },
+  // 暗いところから明るくなり、また暗くなる
+  smooth: { label: "ゆっくりついて消える", level: (u) => (1 - Math.cos(2 * Math.PI * u)) / 2, shortestStep: 0.5 },
+  // ステップの頭でパッと点き、終わりに向けて暗くなる。速さ 1 を 1 小節に置くと、サビ前の 1 発になる
+  pulse: { label: "パルス", level: (u) => (1 - u) ** 2, shortestStep: 1 },
+};
+
+type SelectDef = {
+  label: string;
+  // 器具の並びに沿って動くか。動かない選ばれ方では、向きは色の並び（カラフルのとき）にだけ効く
+  directional: boolean;
+  /**
+   * 周期の中のステップの数。m は向きに沿った器具の順番の数
+   */
+  steps(m: number): number;
+  /**
+   * 器具が選ばれているか。s は始まりから数えたステップ番号（周期をまたいで増える）、
+   * k は向きに沿った器具の順番（0 から）、i は器具の位置。外向き・内向きは左右の 2 台が同じ順番になる
+   */
+  picked(s: number, k: number, m: number, i: number): boolean;
+};
+
+export const SELECT_DEFS: Record<Select, SelectDef> = {
+  all: { label: "全部同じ", directional: false, steps: () => 1, picked: () => true },
+  alternate: { label: "交互", directional: false, steps: () => 2, picked: (s, _k, _m, i) => (i + s) % 2 === 0 },
+  random: { label: "ランダム", directional: false, steps: () => 1, picked: (s, _k, _m, i) => random(s, i) < RANDOM_RATE },
+  // 1 台ずつ選んで移る
+  chase: { label: "順番に 1 つずつ", directional: true, steps: (m) => m, picked: (s, k, m) => k === s % m },
+  // 1 台ずつ増やしていき、全部選ばれたら最初から
+  fill: { label: "順に増えて全部", directional: true, steps: (m) => m, picked: (s, k, m) => k <= s % m },
+  // 選ばずに、全部の器具が向きに沿って 1 台ぶんずつずれて動く。ステップの代わりに、器具ごとにずらした周期で動かす
+  flow: { label: "ずらして流れる", directional: true, steps: () => 1, picked: () => true },
 };
 
 export const DIRECTION_LABELS: Record<Direction, string> = {
@@ -49,6 +68,8 @@ export const DIRECTION_LABELS: Record<Direction, string> = {
 
 export const PALETTE_LABELS: Record<Palette, string> = {
   single: "単色",
+  alternate: "交互に 2 色",
+  split: "左右に 2 色",
   rainbow: "カラフル",
 };
 
@@ -76,49 +97,62 @@ function hsvToRgb(h: number): Rgb {
   return [f(5) * 255, f(3) * 255, f(1) * 255];
 }
 
-// カラフルの色相が 1 回りする周期の数。光り方の周期ごとに色が飛ばないよう、ゆっくり回す
-const HUE_TURN_CYCLES = 8;
+// カラフルの色相が 1 回りする時間（t の単位）。光り方の速さとは関係なく、ゆっくり回す
+const HUE_TURN_T = 8;
+
+function baseColor(effect: Effect, t: number, i: number, n: number, k: number, m: number): Rgb {
+  switch (effect.palette) {
+    case "single":
+      return effect.color;
+    case "alternate":
+      return i % 2 === 0 ? effect.color : effect.color2;
+    case "split":
+      return i < n / 2 ? effect.color : effect.color2;
+    case "rainbow":
+      return hsvToRgb(frac(k / m + t / HUE_TURN_T));
+  }
+}
 
 export function renderEffect(effect: Effect, t: number, i: number, n: number): Rgb {
   const phase = t * effect.speed;
   const { k, m } = slotOf(effect.direction, i, n);
-  const base = effect.palette === "rainbow" ? hsvToRgb(frac(k / m + phase / HUE_TURN_CYCLES)) : effect.color;
-  const v = PATTERN_DEFS[effect.pattern].level(phase, k, m, i) * effect.brightness;
-  return base.map((c) => Math.round(Math.max(0, Math.min(255, c * v)))) as Rgb;
+  const select = SELECT_DEFS[effect.select];
+  let level = 0;
+  if (effect.select === "flow") {
+    level = ENVELOPE_DEFS[effect.envelope].level(frac(phase - k / m));
+  } else {
+    const steps = select.steps(m);
+    const position = phase * steps;
+    if (select.picked(Math.floor(position), k, m, i)) level = ENVELOPE_DEFS[effect.envelope].level(frac(position));
+  }
+  // 追加パルスは、ここまでで決まった明るさに掛ける。時刻は、演出の頭から数える
+  if (effect.pulseOn) level *= ENVELOPE_DEFS.pulse.level(frac(t * effect.pulseSpeed));
+  const v = level * effect.brightness;
+  return baseColor(effect, t, i, n, k, m).map((c) => Math.round(Math.max(0, Math.min(255, c * v)))) as Rgb;
 }
 
 /** 明るさが切り替わる最短の間隔（t の単位）。切り替わりのない光り方と、速さ 0 は null */
 export function shortestStep(effect: Effect, n: number): number | null {
-  const ratio = PATTERN_DEFS[effect.pattern].shortestStep(slotOf(effect.direction, 0, n).m);
-  return ratio === null || effect.speed <= 0 ? null : ratio / effect.speed;
+  const { m } = slotOf(effect.direction, 0, n);
+  const stepLength = 1 / SELECT_DEFS[effect.select].steps(m);
+  const envelopeStep = ENVELOPE_DEFS[effect.envelope].shortestStep;
+  // 点灯のままでも、選ばれる器具が入れ替わるときは切り替わる
+  const edge = envelopeStep === null ? (effect.select === "all" || effect.select === "flow" ? null : 1) : envelopeStep;
+  const steps = [edge === null || effect.speed <= 0 ? null : (edge * stepLength) / effect.speed, effect.pulseOn && effect.pulseSpeed > 0 ? 1 / effect.pulseSpeed : null];
+  const found = steps.filter((v): v is number => v !== null);
+  return found.length > 0 ? Math.min(...found) : null;
 }
 
-/** 向きが見た目に効くか。動く光り方か、カラフルのとき */
-export const usesDirection = (effect: Pick<Effect, "pattern" | "palette">) => PATTERN_DEFS[effect.pattern].directional || effect.palette === "rainbow";
+/** 向きが見た目に効くか。動く選ばれ方か、カラフルのとき */
+export const usesDirection = (effect: Pick<Effect, "select" | "palette">) => SELECT_DEFS[effect.select].directional || effect.palette === "rainbow";
+
+/** 2 色目を使う色の付け方か */
+export const usesSecondColor = (palette: Palette) => palette === "alternate" || palette === "split";
 
 export function effectLabel(effect: Effect): string {
-  const parts = [PATTERN_DEFS[effect.pattern].label];
+  const parts = [SELECT_DEFS[effect.select].label, ENVELOPE_DEFS[effect.envelope].label];
   if (usesDirection(effect)) parts.push(DIRECTION_LABELS[effect.direction]);
   if (effect.palette !== "single") parts.push(PALETTE_LABELS[effect.palette]);
+  if (effect.pulseOn) parts.push("＋パルス");
   return parts.join("・");
 }
-
-// よく使う組み合わせ。押すと、光り方・向き・色の付け方・速さをまとめて変える。色を持つものは色も変える
-export type Preset = { label: string; effect: Omit<Effect, "color" | "brightness"> & { color?: Rgb } };
-
-const WHITE: Rgb = [255, 255, 255];
-
-export const PRESETS: Preset[] = [
-  { label: "サビ前フラッシュ", effect: { pattern: "pulse", direction: "right", palette: "single", speed: 1, color: WHITE } },
-  { label: "拍ごとに光る", effect: { pattern: "pulse", direction: "right", palette: "single", speed: 4 } },
-  { label: "1 拍おきに点滅", effect: { pattern: "flash", direction: "right", palette: "single", speed: 2 } },
-  { label: "拍ごとに交互", effect: { pattern: "alternate", direction: "right", palette: "single", speed: 2 } },
-  { label: "拍ごとにランダム", effect: { pattern: "sparkle", direction: "right", palette: "rainbow", speed: 4 } },
-  { label: "右へ流れる", effect: { pattern: "chase", direction: "right", palette: "single", speed: 0.5 } },
-  { label: "左右へ広がる", effect: { pattern: "chase", direction: "outward", palette: "single", speed: 1 } },
-  { label: "中央へ集まる", effect: { pattern: "fill", direction: "inward", palette: "single", speed: 1 } },
-  { label: "ゆっくりウェーブ", effect: { pattern: "wave", direction: "right", palette: "single", speed: 0.5 } },
-  { label: "虹", effect: { pattern: "solid", direction: "right", palette: "rainbow", speed: 1 } },
-];
-
-export const applyPreset = (effect: Effect, preset: Preset): Effect => ({ ...effect, ...preset.effect, color: preset.effect.color ?? effect.color });

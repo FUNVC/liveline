@@ -1,6 +1,6 @@
 // 照明の演出データ（LightingData）の検査。保存した JSON を再生側がそのまま信じて使うので、登録のときに形を確かめる。
 
-import { DIRECTIONS, LIGHTING_SCHEMA_VERSION, MOVING_MOTIONS, PALETTES, PATTERNS, type Effect, type LightingData, type MovingEffect } from "@liveline/shared";
+import { CELLS_PER_BEAT, DIRECTIONS, ENVELOPES, LIGHTING_SCHEMA_VERSION, MOVING_MOTIONS, PALETTES, SELECTS, type Effect, type LightingData, type MovingEffect } from "@liveline/shared";
 import { HttpError } from "./errors.ts";
 import { SHA256 } from "./records.ts";
 
@@ -12,15 +12,20 @@ const bad = (reason: string) => new HttpError(422, `演出データが不正で�
 
 const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 
+const isRgb = (v: unknown): v is Effect["color"] => Array.isArray(v) && v.length === 3 && v.every((c) => isInt(c, 0, 255));
+
 function parseEffect(value: any): Effect {
-  const { pattern, direction, palette, speed, color, brightness } = value ?? {};
-  if (!(PATTERNS as readonly string[]).includes(pattern)) throw bad("光り方が不正です");
+  const { envelope, select, direction, palette, speed, color, color2, pulseOn, pulseSpeed, brightness } = value ?? {};
+  if (!(ENVELOPES as readonly string[]).includes(envelope)) throw bad("明るさの変わり方が不正です");
+  if (!(SELECTS as readonly string[]).includes(select)) throw bad("ライトの選ばれ方が不正です");
   if (!(DIRECTIONS as readonly string[]).includes(direction)) throw bad("向きが不正です");
   if (!(PALETTES as readonly string[]).includes(palette)) throw bad("色の付け方が不正です");
   if (typeof speed !== "number" || !(speed >= 0) || !Number.isFinite(speed)) throw bad("速さが不正です");
-  if (!Array.isArray(color) || color.length !== 3 || !color.every((v) => isInt(v, 0, 255))) throw bad("色が不正です");
+  if (!isRgb(color) || !isRgb(color2)) throw bad("色が不正です");
+  if (typeof pulseOn !== "boolean") throw bad("追加パルスのオン・オフが不正です");
+  if (typeof pulseSpeed !== "number" || !(pulseSpeed >= 0) || !Number.isFinite(pulseSpeed)) throw bad("追加パルスの速さが不正です");
   if (typeof brightness !== "number" || !(brightness >= 0 && brightness <= 1)) throw bad("明るさが不正です");
-  return { pattern, direction, palette, speed, color: color as Effect["color"], brightness };
+  return { envelope, select, direction, palette, speed, color, color2, pulseOn, pulseSpeed, brightness };
 }
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -45,7 +50,7 @@ export function parseLightingData(value: any): LightingData {
   if (!isInt(firstBarBeat, 0, Math.max(0, beats.length - 1))) throw bad("firstBarBeat が範囲外です");
   const lane = <E>(group: keyof LightingData["lanes"], parse: (v: any) => E) => {
     const steps = lanes?.[group];
-    if (!Array.isArray(steps) || steps.length !== beats.length) throw bad(`${group} は beats と同じ長さにしてください`);
+    if (!Array.isArray(steps) || steps.length !== beats.length * CELLS_PER_BEAT) throw bad(`${group} は beats の ${CELLS_PER_BEAT} 倍の長さにしてください`);
     return steps.map((s) => (s === null ? null : parse(s)));
   };
   return {

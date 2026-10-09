@@ -81,26 +81,38 @@ export type AssetVersion = LyricVersion | MotionVersion | LightingVersion;
 
 export type Rgb = [number, number, number];
 
-// 光り方（どの器具をどれだけ明るくするか）
-export const PATTERNS = ["solid", "flash", "pulse", "alternate", "sparkle", "chase", "fill", "wave"] as const;
-export type Pattern = (typeof PATTERNS)[number];
+// 明るさの変わり方。選ばれた器具が、1 ステップの間にどう明るさを変えるか
+export const ENVELOPES = ["hold", "flash", "smooth", "pulse"] as const;
+export type Envelope = (typeof ENVELOPES)[number];
+
+// ライトの選ばれ方。どの器具が、どの順で選ばれるか。flow は選ばずに、全部の器具が順にずれて動く
+export const SELECTS = ["all", "alternate", "random", "chase", "fill", "flow"] as const;
+export type Select = (typeof SELECTS)[number];
 
 // 器具の並びに沿って動く光り方の向き。right は a→h、outward は中央から両端へ
 export const DIRECTIONS = ["right", "left", "outward", "inward"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
-// 色の付け方。single は color の 1 色、rainbow は器具ごとに色相をずらす
-export const PALETTES = ["single", "rainbow"] as const;
+// 色の付け方。single は color の 1 色、alternate は器具を 1 台おきに color・color2、split は左半分が color・右半分が color2、
+// rainbow は器具ごとに色相をずらして、全体がゆっくり流れる
+export const PALETTES = ["single", "alternate", "split", "rainbow"] as const;
 export type Palette = (typeof PALETTES)[number];
 
-// 照明器具に出す色の作り方。光り方・向き・色の付け方の組み合わせで決まる。
+// 照明器具に出す色の作り方。明るさの変わり方・ライトの選ばれ方・向き・色の付け方の組み合わせで決まる。
 // speed は「渡す時刻の単位あたりの周期の数」で、演出テストでは回/秒、演出データでは回/小節
 export type Effect = {
-  pattern: Pattern;
+  envelope: Envelope;
+  select: Select;
   direction: Direction;
   palette: Palette;
   speed: number;
   color: Rgb;
+  // alternate・split のときの 2 色目
+  color2: Rgb;
+  // 追加パルス。入れると、ほかで決まった明るさに、さらに pulseSpeed の速さのパルス（頭でパッと点き、終わりに向けて暗くなる）を掛ける。
+  // 速さは speed と同じ単位。LEDパーライトだけで使う
+  pulseOn: boolean;
+  pulseSpeed: number;
   // 0〜1
   brightness: number;
 };
@@ -122,9 +134,12 @@ export type MovingEffect = Effect & {
   range: number;
 };
 
-export const LIGHTING_SCHEMA_VERSION = 3;
+export const LIGHTING_SCHEMA_VERSION = 6;
 
-// 曲ごとの照明の演出。拍を検出し、グループごとのレーンで拍ごとに演出を割り当てる
+// 拍 1 つを分けるマスの数。レーンは、マスごとに演出を持つ（4/4 なら、1 マスが 1 小節の 1/8）
+export const CELLS_PER_BEAT = 2;
+
+// 曲ごとの照明の演出。拍を検出し、グループごとのレーンでマスごとに演出を割り当てる
 export type LightingData = {
   schemaVersion: typeof LIGHTING_SCHEMA_VERSION;
   // 拍を検出した音源
@@ -136,7 +151,7 @@ export type LightingData = {
   beatsPerBar: number;
   // 小節の 1 拍目にあたる拍の番号（表示用）
   firstBarBeat: number;
-  // グループごとの拍ごとの演出。どのレーンも beats と同じ長さで、null は消灯
+  // グループごとのマスごとの演出。どのレーンも beats の長さ × CELLS_PER_BEAT で、null は消灯
   lanes: {
     parLight: (Effect | null)[];
     panelFx: (Effect | null)[];
@@ -219,6 +234,8 @@ export type OutputSettings = {
   offsetsMs: Record<OutputRole, number>;
   // リリックビデオの映像の明るさ（0〜1）。パネルFX・スターLEDは常に 100%
   lyricBrightness: number;
+  // フェード補正。入れると、器具ごとの fadeMs の分だけ、値の変化に仮想のフェードを足す。切ると、fadeMs は使わない
+  fadeCorrection: boolean;
   fixtures: Record<FixtureId, FixtureSettings>;
 };
 
@@ -229,6 +246,7 @@ export const DEFAULT_OUTPUT_SETTINGS: OutputSettings = {
   audioDeviceId: null,
   offsetsMs: { lyricA: 0, lyricB: 0, motion: 0 },
   lyricBrightness: DEFAULT_LYRIC_BRIGHTNESS,
+  fadeCorrection: true,
   fixtures: Object.fromEntries(FIXTURE_IDS.map((id) => [id, { address: null, delayMs: 0, fadeMs: 0 }])) as Record<FixtureId, FixtureSettings>,
 };
 

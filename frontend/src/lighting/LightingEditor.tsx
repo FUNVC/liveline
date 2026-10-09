@@ -1,13 +1,13 @@
 // 照明タブ。選んだブロックの動作の編集と、バージョンの保存を扱う。ブロックを置く・動かす操作そのものは、タイムラインの照明の行で行う
 
-import { Badge, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
-import { resolveVersion, type LightingVersion, type MovingEffect, type Pattern } from "@liveline/shared";
+import { Badge, Button, Group, NativeSelect, SegmentedControl, Stack, Text, TextInput, Title } from "@mantine/core";
+import { CELLS_PER_BEAT, resolveVersion, type LightingVersion, type MovingEffect, type Select } from "@liveline/shared";
 import type { RefObject } from "react";
 import { useConfirm } from "../playback/useConfirm";
 import { formatDateTime } from "../shared/format";
 import { averageBpm, hasEffects } from "./editing";
 import { EffectControls } from "./EffectControls";
-import { fadeTiming } from "./fixtures";
+import { fadedFixtures, fadeTiming } from "./fixtures";
 import { useEngine } from "../playback/engine";
 import { Anchor } from "@mantine/core";
 import { Link } from "react-router";
@@ -22,10 +22,10 @@ import { MovingControls } from "./MovingControls";
 import { GROUP_SIZE, RIG } from "./rig";
 import { VersionSelect } from "../video/VersionSelect";
 import type { SongVideos } from "../video/useSongVideos";
-import type { LightingDraft } from "./useLightingDraft";
+import { GRIDS, type Grid, type LightingDraft } from "./useLightingDraft";
 
 // スターLEDで選べる光り方
-const STAR_PATTERNS: readonly Pattern[] = ["solid", "flash", "pulse", "sparkle"];
+const STAR_SELECTS: readonly Select[] = ["all", "random"];
 
 const describe = (v: LightingVersion) => `${v.name}（${formatDateTime(v.createdAt)}）`;
 
@@ -112,45 +112,47 @@ export function LightingEditor({
       <Stack gap="md" style={{ flex: 1, minWidth: 0 }}>
       {data && (
         <Stack gap="xs">
+          <Group gap={6}>
+            <Text size="xs" w={70}>
+              クオンタイズ
+            </Text>
+            <SegmentedControl size="xs" value={draft.grid} data={GRIDS.map((value) => ({ value, label: value }))} onChange={(grid) => draft.setGrid(grid as Grid)} />
+            <Text size="xs" c="dimmed">
+              小節に対する、ブロックを置く・動かす・伸ばす細かさ
+            </Text>
+          </Group>
           {selectedBlock ? (
             <>
               <Title order={5}>
-                ブロック（{RIG[selectedBlock.group].label}、{selectedBlock.from + 1}〜{selectedBlock.to + 1} 拍目）
+                ブロック（{RIG[selectedBlock.group].label}、{selectedBlock.from / CELLS_PER_BEAT + 1} 拍目から {(selectedBlock.to - selectedBlock.from + 1) / CELLS_PER_BEAT} 拍）
               </Title>
               <EffectControls
                 effect={selectedBlock.effect as MovingEffect}
-                active
                 onChange={draft.editBlock}
                 onChangeEnd={draft.endEdit}
                 speed={{ unit: "回/小節", min: 0.25, max: 16, step: 0.25 }}
                 timing={{
                   unitMs: bpm ? (data.beatsPerBar * 60000) / bpm : null,
-                  ...(selectedBlock.group === "parLight" ? fadeTiming(settings.fixtures) : { fadeMs: 0, fixtures: GROUP_SIZE[selectedBlock.group] }),
+                  ...(selectedBlock.group === "parLight" ? fadeTiming(fadedFixtures(settings)) : { fadeMs: 0, fixtures: GROUP_SIZE[selectedBlock.group] }),
                 }}
-                patterns={selectedBlock.group === "starLed" ? STAR_PATTERNS : undefined}
+                selects={selectedBlock.group === "starLed" ? STAR_SELECTS : undefined}
                 singleColor={selectedBlock.group === "starLed"}
-                leading={
-                  <Button size="xs" color="red" variant="light" onClick={draft.deleteSelected}>
-                    削除
-                  </Button>
-                }
+                extraPulse={selectedBlock.group === "parLight"}
               />
               {selectedBlock.group === "movingLed" && (
                 <MovingControls effect={selectedBlock.effect as MovingEffect} onChange={draft.editBlock} onChangeEnd={draft.endEdit} />
               )}
+              <Group>
+                <Button size="xs" color="red" variant="light" onClick={draft.deleteSelected}>
+                  削除
+                </Button>
+              </Group>
             </>
           ) : (
             <Text size="sm" c="dimmed">
               ブロックをダブルクリックで配置してください。
             </Text>
           )}
-          <Text size="xs" c="dimmed">
-            タイムラインの照明の行をダブルクリックすると、その拍から 1 小節ぶんのブロックを置きます（直前に編集した動作を引き継ぎます）。
-            ブロックをクリックすると選べて、掴んで動かしたり、端を掴んで伸ばしたりできます。選んでいるあいだは、Backspace で削除、
-            Ctrl/⌘+C でコピー、行にマウスカーソルを置いて Ctrl/⌘+V で、その拍に貼り付けます。Esc かブロック以外をクリックすると、選択を外します。
-            同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
-            「サビ前フラッシュ」は 1 小節の長さで置くと、頭で 1 回だけ光って小節の終わりに向けて暗くなります（長く置くと小節ごとにくり返します）。
-          </Text>
         </Stack>
       )}
 

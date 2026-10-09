@@ -12,6 +12,7 @@ import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
 import { FIXTURE_IDS, type Effect, type FixtureId, type Rgb } from "@liveline/shared";
 import { composeFrame, type Scene } from "./frame";
+import { fadedFixtures } from "./fixtures";
 import { loadedLighting, loadLighting } from "./load";
 import type { Track } from "./track";
 
@@ -33,7 +34,7 @@ const OFF: Scene = { kind: "off" };
 export const liveHoldsLighting = (status: SessionStatus) => status === "playing" || status === "paused" || status === "fatal";
 const SYNC: Scene = { kind: "sync" };
 
-const DEFAULT_EFFECT: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
+const DEFAULT_EFFECT: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
 
 class LightingEngine {
   private listeners = new Set<() => void>();
@@ -86,7 +87,7 @@ class LightingEngine {
   // それ以外（待機・終了）は、同期確認、曲の編集画面のプレビュー、照明設定の場面の順に出す
   private tick = () => {
     const { settings, session, plan } = playback.getSnapshot();
-    const { fixtures } = settings;
+    const fixtures = fadedFixtures(settings);
     const anchor = playback.syncTestAnchor();
     let frame: Uint8Array;
     if (!liveHoldsLighting(session.status)) {
@@ -186,11 +187,11 @@ class LightingEngine {
     this.setScene({ kind: "single", id });
   }
 
-  // 光り方を変えたときは、演出を最初から出す。それ以外（向き・色・速さ・明るさ）は、演出中なら時刻を続けたまま反映する
+  // 明るさの変わり方・ライトの選ばれ方を変えたときは、演出を最初から出す。それ以外（向き・色・速さ・明るさ）は、演出中なら時刻を続けたまま反映する
   setEffect(patch: Partial<Effect>) {
     const effect = { ...this.snapshot.effect, ...patch };
     this.update({ effect });
-    if (patch.pattern) this.setScene({ kind: "effect", effect });
+    if (patch.envelope || patch.select) this.setScene({ kind: "effect", effect });
     else if (this.snapshot.scene.kind === "effect") this.update({ scene: { kind: "effect", effect } });
   }
 }

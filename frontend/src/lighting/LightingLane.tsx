@@ -1,10 +1,10 @@
 // タイムラインに出す、曲の照明の行と、全体を貫く拍の線。
 // ブロックの配置・編集ができるのは、editing のとき（照明タブ）だけ。ほかのタブでは表示だけにする。
 
-import type { Effect, LightGroup, LightingData } from "@liveline/shared";
+import { CELLS_PER_BEAT, type Effect, type LightGroup, type LightingData } from "@liveline/shared";
 import { type MouseEvent, type ReactNode } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
-import { barPosition, beatEndSec, beatIndexAt, lightingBlocks, moveBlock, movableBeats, resizeBlock, type LightingBlock } from "./editing";
+import { barPosition, beatIndexAt, cellIndexAt, cellSpanSec, lightingBlocks, moveBlock, movableBeats, resizeBlock, type LightingBlock } from "./editing";
 import { effectLabel } from "./effects";
 import { RIG } from "./rig";
 import { rgbCss, scaleRgb } from "./Swatch";
@@ -18,6 +18,8 @@ export const LIGHTING_LANE_H = LABEL_H + ROW_H;
 
 export function background(effect: Effect): string {
   if (effect.palette === "rainbow") return "linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta)";
+  if (effect.palette === "alternate") return `repeating-linear-gradient(90deg, ${rgbCss(scaleRgb(effect.color, effect.brightness))} 0 6px, ${rgbCss(scaleRgb(effect.color2, effect.brightness))} 6px 12px)`;
+  if (effect.palette === "split") return `linear-gradient(90deg, ${rgbCss(scaleRgb(effect.color, effect.brightness))} 50%, ${rgbCss(scaleRgb(effect.color2, effect.brightness))} 50%)`;
   return rgbCss(scaleRgb(effect.color, effect.brightness));
 }
 
@@ -93,27 +95,27 @@ export function LightingLane({
   const same = sameEffectFor(group);
   const rowTop = top + LABEL_H;
 
-  // 行の左端からの位置にある拍の番号。行はスクロールする中身の中にあるので、スクロール量は考えなくてよい
-  const beatAt = (e: { clientX: number }, left: number) => beatIndexAt(beats, Math.max(0, (e.clientX - left) / pxPerMs) / 1000);
+  // 行の左端からの位置にあるマスの番号。行はスクロールする中身の中にあるので、スクロール量は考えなくてよい
+  const cellAt = (e: { clientX: number }, left: number) => cellIndexAt(beats, Math.max(0, (e.clientX - left) / pxPerMs) / 1000);
+  const { gridCells } = draft;
 
-  // ブロックの上で押したときだけ、選んで掴む。それ以外は、タイムライン全体の押下で選択が外れる
+  // ブロックの上で押したときだけ、選んで掴む
   const startGrab = (e: MouseEvent<HTMLElement>) => {
     if (!editing || e.button !== 0) return;
     const left = e.currentTarget.getBoundingClientRect().left;
-    const anchor = beatAt(e, left);
+    const anchor = cellAt(e, left);
     if (draft.barMode) {
-      draft.setFirstBarBeat(anchor);
+      draft.setFirstBarBeat(Math.floor(anchor / CELLS_PER_BEAT));
       return;
     }
     const base = steps;
     const grabbed = lightingBlocks(base, same).find((b) => b.from <= anchor && anchor <= b.to);
     if (!grabbed) return;
     e.preventDefault();
-    e.stopPropagation();
     draft.select(group, anchor);
     let moved = false;
     const onMove = (m: globalThis.MouseEvent) => {
-      const d = movableBeats(base, grabbed, beatAt(m, left) - anchor);
+      const d = movableBeats(base, grabbed, Math.round((cellAt(m, left) - anchor) / gridCells) * gridCells);
       moved ||= d !== 0;
       draft.paint(group, moveBlock(base, grabbed, d));
       draft.select(group, anchor + d);
@@ -129,11 +131,17 @@ export function LightingLane({
 
   const placeAt = (e: MouseEvent<HTMLElement>) => {
     if (!editing || draft.barMode) return;
-    draft.placeNew(group, beatAt(e, e.currentTarget.getBoundingClientRect().left));
+    draft.placeNew(group, cellAt(e, e.currentTarget.getBoundingClientRect().left));
+  };
+
+  // ブロックの上のクリックは、背景のクリックとして再生位置を移さない
+  const blockClicked = (e: MouseEvent<HTMLElement>) => {
+    const cell = cellAt(e, e.currentTarget.getBoundingClientRect().left);
+    if (lightingBlocks(steps, same).some((b) => b.from <= cell && cell <= b.to)) e.stopPropagation();
   };
 
   const trackHover = (e: MouseEvent<HTMLElement>) => {
-    draft.hover.current = { group, beat: beatAt(e, e.currentTarget.getBoundingClientRect().left) };
+    draft.hover.current = { group, cell: cellAt(e, e.currentTarget.getBoundingClientRect().left) };
   };
 
   // ブロックの端を掴んで伸ばす縮める。掴んだブロックを選ぶ
@@ -144,7 +152,12 @@ export function LightingLane({
     draft.select(group, block.from);
     const left = e.currentTarget.parentElement!.parentElement!.getBoundingClientRect().left;
     const base = steps;
-    const onMove = (m: globalThis.MouseEvent) => draft.paint(group, resizeBlock(base, block, edge, beatAt(m, left)));
+    // 端は、クオンタイズのマスの境目に合わせる。終わりの端は、掴んだマスの終わりまで含める
+    const edgeCell = (m: globalThis.MouseEvent) => {
+      const cell = Math.floor(cellAt(m, left) / gridCells) * gridCells;
+      return edge === "start" ? cell : cell + gridCells - 1;
+    };
+    const onMove = (m: globalThis.MouseEvent) => draft.paint(group, resizeBlock(base, block, edge, edgeCell(m)));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -160,6 +173,8 @@ export function LightingLane({
       <div
         onMouseDown={startGrab}
         onDoubleClick={placeAt}
+        data-timeline-bg=""
+        onClick={blockClicked}
         onMouseMove={editing ? trackHover : undefined}
         onMouseLeave={() => (draft.hover.current = null)}
         style={{
@@ -173,8 +188,8 @@ export function LightingLane({
         }}
       >
         {lightingBlocks(steps, same).map((block) => {
-          const startMs = beats[block.from] * 1000;
-          const endMs = beatEndSec(beats, block.to) * 1000;
+          const startMs = cellSpanSec(beats, block.from)[0] * 1000;
+          const endMs = cellSpanSec(beats, block.to)[1] * 1000;
           if (endMs < visibleFrom || startMs > visibleTo) return null;
           return (
             <LightingBlockBox
@@ -217,6 +232,7 @@ export function BeatLines({
   pxPerMs,
   visibleFrom,
   visibleTo,
+  subdivide = false,
 }: {
   data: LightingData | null;
   offsetMs?: number;
@@ -224,6 +240,8 @@ export function BeatLines({
   pxPerMs: number;
   visibleFrom: number;
   visibleTo: number;
+  // 拍の間にも、薄い線を引くか（クオンタイズが 1/8 のとき）
+  subdivide?: boolean;
 }) {
   if (!data) return null;
   const { beats, firstBarBeat, beatsPerBar } = data;
@@ -235,6 +253,12 @@ export function BeatLines({
     if (ms < visibleFrom || ms > visibleTo) continue;
     const pos = barPosition(i, firstBarBeat, beatsPerBar);
     const barHead = pos?.beat === 0;
+    if (subdivide) {
+      const halfMs = offsetMs + cellSpanSec(beats, i * CELLS_PER_BEAT + 1)[0] * 1000;
+      lines.push(
+        <div key={`${i}h`} style={{ position: "absolute", top: 0, left: halfMs * pxPerMs, width: 1, height, background: "rgba(255, 255, 255, 0.06)", pointerEvents: "none" }} />,
+      );
+    }
     lines.push(
       <div
         key={i}

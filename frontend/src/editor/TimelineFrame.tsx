@@ -139,6 +139,15 @@ export function TimelineFrame({
     onSeek?.(Math.max(0, (e.clientX - left + scrollLeft) / zoom));
   };
 
+  // 何もない背景を押して離したときも、目盛りと同じように再生位置を移す。行の要素は、背景として扱うものに data-timeline-bg を付ける。
+  // 掴んで動かしたあとに背景の上で離したときは、移さない
+  const pressedBackground = useRef(false);
+  const isBackground = (e: MouseEvent<HTMLElement>) => e.target === e.currentTarget || (e.target as HTMLElement).dataset.timelineBg !== undefined;
+  const seekBackground = (e: MouseEvent<HTMLElement>) => {
+    if (!onSeek || !pressedBackground.current || !isBackground(e)) return;
+    onSeek(Math.max(0, (e.clientX - e.currentTarget.getBoundingClientRect().left) / zoom));
+  };
+
   return (
     <section>
       <Group gap="sm" py={6}>
@@ -163,7 +172,11 @@ export function TimelineFrame({
           onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
           style={{ flex: 1, minWidth: 0, overflowX: "auto", border: "1px solid var(--mantine-color-dark-4)", position: "relative" }}
         >
-          <div style={{ width: totalSec * zoom, height: totalH, position: "relative" }}>
+          <div
+            onMouseDownCapture={(e) => (pressedBackground.current = isBackground(e))}
+            onClick={seekBackground}
+            style={{ width: totalSec * zoom, height: totalH, position: "relative" }}
+          >
             <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: RULER_H }}>
               <canvas
                 ref={rulerRef}

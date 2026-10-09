@@ -41,6 +41,18 @@ function assertJson(contentType: string | undefined) {
 
 const songIdOf = (rel: string) => /^songs\/([^/]+)\//.exec(rel)?.[1];
 
+// itemIds を渡したときは、セットリストのその項目だけを入れたライブにする（順番は元のまま）。渡さなければ全曲
+function onlyItems(live: Live, itemIds: unknown): Live {
+  if (itemIds === undefined) return live;
+  if (!Array.isArray(itemIds) || itemIds.length === 0 || !itemIds.every((id) => typeof id === "string")) {
+    throw new HttpError(422, "itemIds は 1 つ以上のセットリストの項目 id にしてください");
+  }
+  const chosen = new Set<string>(itemIds);
+  const setlist = live.setlist.filter((item) => chosen.has(item.id));
+  if (setlist.length !== chosen.size) throw new HttpError(422, "セットリストにない曲が指定されています");
+  return { ...live, setlist };
+}
+
 async function writeZip(storage: Storage, live: Live, zipFile: string) {
   const liveDir = storage.liveDir(live.id);
   const files: string[] = [];
@@ -159,7 +171,7 @@ export function packagesRoutes(storage: Storage) {
     const live = await storage.readLive(c.req.param("id"));
     const body = await c.req.json().catch(() => null);
     assertZipPath(body?.file);
-    const result = await storage.liveExclusive(live.id, async () => writeZip(storage, await storage.readLive(live.id), body.file));
+    const result = await storage.liveExclusive(live.id, async () => writeZip(storage, onlyItems(await storage.readLive(live.id), body.itemIds), body.file));
     return c.json({ file: body.file, ...result });
   });
 

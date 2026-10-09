@@ -1,4 +1,4 @@
-import { upgradeLighting, type LightingDataV2 } from "../lighting/editing";
+import { upgradeLighting, type StoredLightingData } from "../lighting/editing";
 import type {
   AssetVersion,
   Job,
@@ -31,7 +31,7 @@ export type Project = ProjectCore & {
   alignment: Alignment;
   chorusSections?: ChorusSection[];
   // 作業中の照明の演出データ。編集のたびに自動で保存する。ライブで使うのは、ここから登録したバージョン
-  lighting?: LightingData | LightingDataV2;
+  lighting?: StoredLightingData;
   // 打った時刻（ローカル音源のミリ秒）。確定値の開始と同じ値で、確定値を動かすと一緒に変わる。キーは単語の開始が "フレーズ番号-単語番号"、
   // 単語の 2 つ目以降の文字の開始が "フレーズ番号-単語番号-文字番号"、フレーズの終わりが "フレーズ番号-end"
   taps?: Record<string, number>;
@@ -125,7 +125,7 @@ export const api = {
   versionVideoUrl: (liveId: string, songId: string, versionId: string) => `${songUrl(liveId, songId)}/versions/${versionId}/video`,
   versionLightingUrl: (liveId: string, songId: string, versionId: string) => `${songUrl(liveId, songId)}/versions/${versionId}/lighting`,
   getLighting: (liveId: string, songId: string, versionId: string) =>
-    request<LightingData | LightingDataV2>(`${songUrl(liveId, songId)}/versions/${versionId}/lighting`).then(upgradeLighting),
+    request<StoredLightingData>(`${songUrl(liveId, songId)}/versions/${versionId}/lighting`).then(upgradeLighting),
   // 保存のたびに新しいバージョンになる
   saveLighting: (liveId: string, songId: string, name: string, data: LightingData) =>
     request<LightingVersion>(`${songUrl(liveId, songId)}/versions/lighting`, json("POST", { name, data })),
@@ -148,8 +148,9 @@ export const api = {
     request<Live>(`/api/lives/${liveId}/images/${slot}?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file }),
   deleteLiveImage: (liveId: string, slot: LiveImageSlot) =>
     request<Live>(`/api/lives/${liveId}/images/${slot}`, { method: "DELETE" }),
-  exportPackage: async (liveId: string, file: string) => {
-    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { file });
+  // itemIds は、書き出すセットリストの項目
+  exportPackage: async (liveId: string, file: string, itemIds: string[]) => {
+    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { file, itemIds });
     return body as { file: string; songs: number; files: number; bytes: number };
   },
   // 同じライブがすでにあるときは、置き換えの確認ができるよう exists: true を返す

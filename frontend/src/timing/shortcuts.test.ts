@@ -42,14 +42,22 @@ describe("seekTarget", () => {
 });
 
 describe("isTypingTarget", () => {
-  const press = (key: string, tagName: string, { role = null as string | null, isContentEditable = false } = {}) => ({
+  const press = (key: string, tagName: string, { role = null as string | null, isContentEditable = false, type = null as string | null } = {}) => ({
     key,
-    target: { tagName, isContentEditable, getAttribute: (name: string) => (name === "role" ? role : null) } as unknown as EventTarget,
+    target: { tagName, isContentEditable, getAttribute: (name: string) => (name === "role" ? role : name === "type" ? type : null) } as unknown as EventTarget,
   });
 
-  it("入力欄・選択欄・編集できる要素では、どのキーも画面のキー操作にしない", () => {
-    expect(["INPUT", "TEXTAREA", "SELECT"].map((tag) => isTypingTarget(press(" ", tag)))).toEqual([true, true, true]);
+  it("入力欄・編集できる要素では、どのキーも画面のキー操作にしない", () => {
+    expect(["INPUT", "TEXTAREA"].map((tag) => isTypingTarget(press(" ", tag, { type: "text" })))).toEqual([true, true]);
     expect(isTypingTarget(press("z", "DIV", { isContentEditable: true }))).toBe(true);
+  });
+
+  it("選択ボタンと選択欄では、Space だけを画面のキー操作にする（矢印キーなどは部品が受ける）", () => {
+    expect(isTypingTarget(press(" ", "INPUT", { type: "radio" }))).toBe(false);
+    expect(isTypingTarget(press(" ", "INPUT", { type: "checkbox" }))).toBe(false);
+    expect(isTypingTarget(press(" ", "SELECT"))).toBe(false);
+    expect(isTypingTarget(press("ArrowRight", "INPUT", { type: "radio" }))).toBe(true);
+    expect(isTypingTarget(press("ArrowDown", "SELECT"))).toBe(true);
   });
 
   it("スライダーでは、値を動かすキーだけを画面のキー操作にしない", () => {

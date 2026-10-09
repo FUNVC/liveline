@@ -231,8 +231,7 @@ export function Timeline({
   };
 
   return (
-    // ブロックを掴んだときは行側で止めるので、ここに届くのはブロック以外の押下。照明のブロックの選択を外す
-    <div style={{ padding: "0 16px" }} onMouseDown={() => editingLighting && lighting.deselect()}>
+    <div style={{ padding: "0 16px" }}>
       <TimelineFrame
         view={view}
         totalSec={durationMs / 1000}
@@ -396,7 +395,7 @@ export function Timeline({
               editing={editingLighting}
             />
           ))}
-          {view.showBeats && <BeatLines data={lighting.data} height={totalH} pxPerMs={pxPerMs} visibleFrom={visibleFrom} visibleTo={visibleTo} />}
+          {view.showBeats && <BeatLines data={lighting.data} height={totalH} pxPerMs={pxPerMs} visibleFrom={visibleFrom} visibleTo={visibleTo} subdivide={lighting.grid === "1/8"} />}
       </TimelineFrame>
     </div>
   );

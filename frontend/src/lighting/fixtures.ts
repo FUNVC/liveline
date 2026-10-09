@@ -1,4 +1,4 @@
-import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@liveline/shared";
+import { FIXTURE_IDS, type FixtureId, type FixtureSettings, type OutputSettings } from "@liveline/shared";
 
 /**
  * LEDパーライトを演出に渡す並び。番号がその器具の並び順 i、長さが台数 n になる。
@@ -8,6 +8,12 @@ import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@liveline/sha
 export function parOrder(fixtures: Record<FixtureId, FixtureSettings>): FixtureId[] {
   const used = FIXTURE_IDS.filter((id) => fixtures[id].address !== null);
   return used.length > 0 ? used : [...FIXTURE_IDS];
+}
+
+/** フェード補正を切っているときは、どの器具もフェードなし。DMX に出す値と、ぼやけるかの見積もりに使う */
+export function fadedFixtures({ fixtures, fadeCorrection }: Pick<OutputSettings, "fixtures" | "fadeCorrection">): Record<FixtureId, FixtureSettings> {
+  if (fadeCorrection) return fixtures;
+  return Object.fromEntries(FIXTURE_IDS.map((id) => [id, { ...fixtures[id], fadeMs: 0 }])) as Record<FixtureId, FixtureSettings>;
 }
 
 /** 使う器具の数と、いちばん長いフェード。演出がフェードでぼやけるかの見積もりに使う */

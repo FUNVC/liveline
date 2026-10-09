@@ -4,7 +4,7 @@ import { liveHoldsLighting } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { EffectControls } from "./EffectControls";
 import { FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@liveline/shared";
-import { duplicateAddresses, fadeTiming } from "./fixtures";
+import { duplicateAddresses, fadedFixtures, fadeTiming } from "./fixtures";
 import { lighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
 
@@ -74,6 +74,12 @@ export function LightingProfile() {
 
       <Stack gap="xs">
         <Text fw={600}>器具の設定</Text>
+        <Switch
+          label="フェード補正"
+          description="入れると、器具ごとのフェードの分だけ、値の変化をなだらかにして出します。切ると、フェードは使いません"
+          checked={settings.fadeCorrection}
+          onChange={(e) => playback.setOutputSettings({ ...settings, fadeCorrection: e.currentTarget.checked })}
+        />
         <Table verticalSpacing={4} maw={620}>
           <Table.Thead>
             <Table.Tr>
@@ -149,7 +155,7 @@ export function LightingProfile() {
         </Table>
         <Text size="xs" c="dimmed">
           開始アドレスは、器具本体で設定した値に合わせます（モードは d 系、設定後に ENTER で保存）。遅延は、値を送ってから光るまでの遅れで、その分だけ先の時刻の値を送って補います。
-          フェードは、値の変化をなだらかにする時間で、値の変化に内蔵のフェードがかかる器具と見た目を揃えるために使います。内蔵のフェードがある器具は 0、ない器具は内蔵の長さに合わせます（配線確認と同期確認の点灯にはかけません）。
+          フェードは、値の変化をなだらかにする時間で（フェード補正を切っているときは使いません）、値の変化に内蔵のフェードがかかる器具と見た目を揃えるために使います。内蔵のフェードがある器具は 0、ない器具は内蔵の長さに合わせます（配線確認と同期確認の点灯にはかけません）。
           並び順は a→h で、チェイスなどはこの順を左から右として動かします。このライブの設定として保存します。
         </Text>
       </Stack>
@@ -158,11 +164,11 @@ export function LightingProfile() {
         <Text fw={600}>演出テスト</Text>
         <EffectControls
           effect={effect}
-          active={scene.kind === "effect"}
           disabled={!open}
           onChange={(patch) => lighting.setEffect(patch)}
+          extraPulse
           speed={{ unit: "回/秒", min: 0.05, max: 5, step: 0.05 }}
-          timing={{ unitMs: 1000, ...fadeTiming(settings.fixtures) }}
+          timing={{ unitMs: 1000, ...fadeTiming(fadedFixtures(settings)) }}
         />
       </Stack>
     </Stack>

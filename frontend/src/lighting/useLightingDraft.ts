@@ -3,7 +3,7 @@
 // 編集（ブロックを置く・動かす）ができるのは照明タブだけだが、行の表示と器具へのプレビューは、どのタブでも出す。
 
 import { notifications } from "@mantine/notifications";
-import { type Effect, type LightGroup, type LightingData, type LightingVersion, type MovingEffect } from "@liveline/shared";
+import { CELLS_PER_BEAT, type Effect, type LightGroup, type LightingData, type LightingVersion, type MovingEffect } from "@liveline/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
@@ -16,8 +16,13 @@ import { compileLanes, sameEffectFor } from "./track";
 // グループごとの、新しく置くブロックの動作。最後に編集したブロックの動作を引き継ぐ
 export type Brushes = { parLight: Effect; panelFx: Effect; starLed: Effect; movingLed: MovingEffect };
 
-const RED: Effect = { pattern: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
-const WHITE: Effect = { ...RED, pattern: "solid", color: [255, 255, 255] };
+const RED: Effect = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const WHITE: Effect = { ...RED, select: "all", color: [255, 255, 255] };
+
+// クオンタイズ（小節に対する、ブロックの置き場所・動かす幅・端の位置の細かさ）。4/4 なので、1/4 は 1 拍、1/8 は半拍
+export type Grid = "1/4" | "1/8";
+export const GRIDS: readonly Grid[] = ["1/4", "1/8"];
+const GRID_CELLS: Record<Grid, number> = { "1/4": CELLS_PER_BEAT, "1/8": 1 };
 
 const DEFAULT_BRUSHES: Brushes = { parLight: RED, panelFx: RED, starLed: WHITE, movingLed: { ...WHITE, motion: "sweep", pan: 0, tilt: 30, range: 20 } };
 
@@ -47,14 +52,16 @@ export function useLightingDraft(
   // 拍の検出に渡す BPM。空なら、音源からテンポも求める
   const [bpm, setBpm] = useState<number | null>(project.lighting?.bpm ?? null);
   const [brushes, setBrushes] = useState<Brushes>(DEFAULT_BRUSHES);
+  const [grid, setGrid] = useState<Grid>("1/4");
+  const gridCells = GRID_CELLS[grid];
   // 行をクリックした拍を小節の 1 拍目にするモード
   const [barMode, setBarMode] = useState(false);
   // コピーしたブロック。貼り付けは、マウスカーソルがある行の拍に置く
   const clipboard = useRef<{ group: LightGroup; effect: Effect; length: number } | null>(null);
   // マウスカーソルがある、照明の行と拍。行の外にあるときは null。再描画は要らないので ref
-  const hover = useRef<{ group: LightGroup; beat: number } | null>(null);
-  // 選んでいるブロックの中の拍。ブロックの範囲はレーンから求める（編集で範囲が変わっても追従する）
-  const [selected, setSelected] = useState<{ group: LightGroup; beat: number } | null>(null);
+  const hover = useRef<{ group: LightGroup; cell: number } | null>(null);
+  // 選んでいるブロックの中のマス。ブロックの範囲はレーンから求める（編集で範囲が変わっても追従する）
+  const [selected, setSelected] = useState<{ group: LightGroup; cell: number } | null>(null);
   // スライダーを動かしている間の、動かし始める前のレーン。動かし終えたときに 1 回の操作として取り消しの履歴に入れる
   const editBase = useRef<Lanes | null>(null);
 
@@ -108,14 +115,12 @@ export function useLightingDraft(
     [],
   );
 
-  const select = useCallback((group: LightGroup, beat: number | null) => setSelected(beat === null ? null : { group, beat }), []);
-
-  const deselect = useCallback(() => setSelected(null), []);
+  const select = useCallback((group: LightGroup, cell: number | null) => setSelected(cell === null ? null : { group, cell }), []);
 
   const selectedBlock = useMemo((): (LightingBlock & { group: LightGroup }) | null => {
     if (!data || !selected) return null;
-    const { group, beat } = selected;
-    const block = lightingBlocks(data.lanes[group], sameEffectFor(group)).find((b) => b.from <= beat && beat <= b.to);
+    const { group, cell } = selected;
+    const block = lightingBlocks(data.lanes[group], sameEffectFor(group)).find((b) => b.from <= cell && cell <= b.to);
     return block ? { ...block, group } : null;
   }, [data, selected]);
 
@@ -136,7 +141,10 @@ export function useLightingDraft(
     editBase.current = null;
   };
 
-  /** start の拍から、length 拍ぶんのブロックを置いて選ぶ。拍がすでに埋まっていれば何もしない */
+  /** クオンタイズの細かさに切り下げたマス */
+  const snap = (cell: number) => Math.floor(cell / gridCells) * gridCells;
+
+  /** start のマスから、length マスぶんのブロックを置いて選ぶ。マスがすでに埋まっていれば何もしない */
   const place = (group: LightGroup, start: number, length: number, effect: Effect) => {
     if (!data) return;
     const base = data.lanes[group];
@@ -147,8 +155,8 @@ export function useLightingDraft(
     select(group, start);
   };
 
-  /** 行をダブルクリックした拍に、そのグループの最後に使った動作で、1 小節ぶんのブロックを置く */
-  const placeNew = (group: LightGroup, beat: number) => data && place(group, beat, data.beatsPerBar, brushes[group]);
+  /** 行をダブルクリックしたマスに、そのグループの最後に使った動作で、1 小節ぶんのブロックを置く */
+  const placeNew = (group: LightGroup, cell: number) => data && place(group, snap(cell), data.beatsPerBar * CELLS_PER_BEAT, brushes[group]);
 
   const deleteSelected = () => {
     if (!data || !selectedBlock) return;
@@ -178,7 +186,7 @@ export function useLightingDraft(
     }
     const target = hover.current;
     if (key === "v" && clipboard.current && target?.group === clipboard.current.group) {
-      place(target.group, target.beat, clipboard.current.length, clipboard.current.effect);
+      place(target.group, snap(target.cell), clipboard.current.length, clipboard.current.effect);
       return true;
     }
     return false;
@@ -258,12 +266,14 @@ export function useLightingDraft(
     detecting,
     bpm,
     setBpm,
+    grid,
+    setGrid,
+    gridCells,
     barMode,
     setBarMode,
     hover,
     selectedBlock,
     select,
-    deselect,
     placeNew,
     deleteSelected,
     onKey,

@@ -41,9 +41,11 @@ export function transportAction(e: {
 const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 
 // フォーカスのある部品が、そのキーを自分で受けるか。受けるなら、画面のキー操作は効かせない。
-// スライダーは ←/→ などで値が動くので、再生位置まで一緒に動かさない。Space や Cmd+Z は、スライダーを動かしたあとも効かせる
+// スライダーは ←/→ などで値が動くので、再生位置まで一緒に動かさない。Space や Cmd+Z は、スライダーを動かしたあとも効かせる。
+// 選択ボタン（ラジオ・チェックボックス）と選択欄は、マウスで選んだあともフォーカスが残るので、Space は再生・一時停止に使う
 export function isTypingTarget(e: { key: string; target: EventTarget | null }): boolean {
   const el = e.target as HTMLElement;
+  if (e.key === " " && (el.tagName === "SELECT" || (el.tagName === "INPUT" && ["radio", "checkbox"].includes(el.getAttribute("type") ?? "")))) return false;
   if (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable) return true;
   return el.getAttribute("role") === "slider" && SLIDER_KEYS.includes(e.key);
 }

@@ -136,7 +136,7 @@ export function LivePage() {
       <Tabs.Panel value="settings" p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         <Stack gap="lg">
           <LiveSettingsForm live={live} locked={playing} onSave={saveLive} onChange={setImages} />
-          <PackageExport live={live} locked={playing} />
+          <PackageExport live={live} songs={songs} locked={playing} />
         </Stack>
       </Tabs.Panel>
       {/* 再生は操作と状態の表示だけ。再生そのものは engine が行う */}

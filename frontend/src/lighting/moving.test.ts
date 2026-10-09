@@ -1,14 +1,19 @@
 import type { MovingEffect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { beamDirection, createMovingPath, movingAt, movingLedSheet, MOVING_MAX_SPEED } from "./moving";
+import { splitBeats } from "./editing";
 import type { Track } from "./track";
 
 const base: MovingEffect = {
-  pattern: "solid",
+  envelope: "hold",
+  select: "all",
   direction: "right",
   palette: "single",
   speed: 1,
   color: [255, 100, 0],
+  color2: [0, 100, 255],
+  pulseOn: false,
+  pulseSpeed: 4,
   brightness: 1,
   motion: "fixed",
   pan: 10,
@@ -123,7 +128,7 @@ describe("createMovingPath", () => {
 describe("movingLedSheet", () => {
   // 0.5 秒間隔の 8 拍（0〜3.5 秒）を、全部 fixed で塗る
   const beats = Array.from({ length: 8 }, (_, i) => i * 0.5);
-  const lane = beats.map(() => ({ ...base, pan: 20, tilt: 40 }));
+  const lane = splitBeats(beats.map(() => ({ ...base, pan: 20, tilt: 40 })));
   const data = { beats, beatsPerBar: 4, lanes: { parLight: [], panelFx: [], starLed: [], movingLed: lane } };
   const sheet = (offsetSec: number, songDurationSec: number) => movingLedSheet(data, { fps: 2, frameCount: 8, offsetSec, songDurationSec });
   const intensities = (offsetSec: number, songDurationSec: number) => sheet(offsetSec, songDurationSec).fixtures[0].frames.map((f) => f[5]);

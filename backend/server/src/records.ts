@@ -66,6 +66,11 @@ const unitInterval = (v: unknown) => {
   return v;
 };
 
+const bool = (v: unknown, label: string) => {
+  if (typeof v !== "boolean") throw new HttpError(422, `${label}は true か false にしてください`);
+  return v;
+};
+
 // 項目の形だけを確かめる。曲やバージョンがこのライブにあるかは、保存の API で確かめる。
 // 開始オフセットを足す前に保存したセットリストには、オフセットがない
 export function parseSetlistItem(raw: unknown): SetlistItem {
@@ -102,7 +107,7 @@ export function parseTransition(value: unknown): Pick<LiveSettings, "transition"
 }
 
 export function parseOutputs(value: unknown): OutputSettings {
-  const { displayIds, audioDeviceId, offsetsMs, lyricBrightness, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
+  const { displayIds, audioDeviceId, offsetsMs, lyricBrightness, fadeCorrection, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
   return {
     displayIds: pick(OUTPUT_ROLES, (role) => idOrNull(displayIds?.[role], "ディスプレイ")),
     audioDeviceId: idOrNull(audioDeviceId, "音声の出力先"),
@@ -112,6 +117,7 @@ export function parseOutputs(value: unknown): OutputSettings {
       return v;
     }),
     lyricBrightness: unitInterval(lyricBrightness),
+    fadeCorrection: bool(fadeCorrection, "フェード補正"),
     fixtures: pick(FIXTURE_IDS, (id) => {
       const { address, delayMs, fadeMs } = fixtures?.[id] ?? {};
       if (address !== null && !(Number.isInteger(address) && address >= 1 && address <= MAX_ADDRESS)) {
@@ -196,10 +202,11 @@ function parseLive(raw: unknown, liveId: string): Live {
     settings: {
       ...parseTransition(settings),
       images: pick(LIVE_IMAGE_SLOTS, (slot) => imageName(images[slot] ?? null, slot)),
-      // 明るさの設定・器具の fadeMs を足す前に保存したライブには、これらがない
+      // 明るさの設定・フェード補正・器具の fadeMs を足す前に保存したライブには、これらがない
       outputs: parseOutputs({
         ...outputs,
         lyricBrightness: outputs.lyricBrightness ?? DEFAULT_LYRIC_BRIGHTNESS,
+        fadeCorrection: outputs.fadeCorrection ?? true,
         fixtures: isObject(outputs.fixtures) ? pick(FIXTURE_IDS, (f) => ({ fadeMs: 0, ...outputs.fixtures[f] })) : undefined,
       }),
     },
