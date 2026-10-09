@@ -68,6 +68,10 @@
         "!node_modules/@ffprobe-installer/win32-*/**"
       ]
     },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
     "win": {
       "target": "nsis",
       "files": [
