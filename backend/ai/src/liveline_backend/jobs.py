@@ -20,6 +20,10 @@ from .analysis import check
 
 WORKSPACE = Path(os.environ.get("LIVELINE_WORKSPACE", Path(__file__).resolve().parents[4] / "workspace"))
 
+# 外部コマンドが返らないと、ジョブが実行中のまま残り、以後の確認を始められなくなる。
+# CPU だけでボーカル分離をしても十分に終わる長さにする
+PROCESS_TIMEOUT_SEC = 60 * 60
+
 
 class Cancelled(Exception):
     pass
@@ -44,10 +48,17 @@ def get(job_id: str) -> Job | None:
     return _jobs.get(job_id)
 
 
+def running() -> Job | None:
+    return next((j for j in _jobs.values() if j.status == "running"), None)
+
+
 def start(audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, float]) -> Job:
     with _lock:
-        if any(j.status == "running" for j in _jobs.values()):
+        if running() is not None:
             raise RuntimeError("別の確認が実行中です")
+        # 結果を持ったまま増え続けないよう、終わったジョブは次のジョブを始めるときに消す。
+        # 終わってすぐ消すと、画面が結果を取りに来る前に消えてしまう
+        _jobs.clear()
         job = Job(id=str(uuid.uuid4()))
         _jobs[job.id] = job
     threading.Thread(target=run, args=(job, audio, audio_sha256, lyrics, taps), daemon=True).start()
@@ -60,17 +71,23 @@ def cancel(job: Job) -> None:
         job.proc.terminate()
 
 
-def _run_process(job: Job, args: list[str], log: Path) -> None:
+# name はエラーメッセージに出す、何を実行したかの名前
+def _run_process(job: Job, name: str, args: list[str], log: Path) -> None:
     if job.cancel_requested:
         raise Cancelled
     with log.open("ab") as f:
         job.proc = subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT)
-        code = job.proc.wait()
+        try:
+            code = job.proc.wait(timeout=PROCESS_TIMEOUT_SEC)
+        except subprocess.TimeoutExpired:
+            job.proc.kill()
+            job.proc.wait()
+            raise RuntimeError(f"{name} が {PROCESS_TIMEOUT_SEC // 60} 分たっても終わりませんでした") from None
     if job.cancel_requested:
         raise Cancelled
     if code != 0:
         tail = "\n".join(log.read_text(errors="replace").splitlines()[-10:])
-        raise RuntimeError(f"{args[2]} が失敗しました（終了コード {code}）\n{tail}")
+        raise RuntimeError(f"{name} が失敗しました（終了コード {code}）\n{tail}")
 
 
 def run(job: Job, audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, float]) -> None:
@@ -85,19 +102,25 @@ def run(job: Job, audio: Path, audio_sha256: str, lyrics: dict, taps: dict[str, 
         if not vocals.exists():
             job.stage = "ボーカルを分離中"
             source = cache / "input.wav"
-            _run_process(job, ["ffmpeg", "-y", "-i", str(audio), "-ar", "44100", "-ac", "2", str(source)], log)
+            # 音源の中身が concat や HLS の形式でも、別のファイルや URL を読みに行かないよう、プロトコルを file に限る
+            _run_process(
+                job,
+                "ffmpeg",
+                ["ffmpeg", "-y", "-protocol_whitelist", "file", "-i", str(audio), "-ar", "44100", "-ac", "2", str(source)],
+                log,
+            )
             tmp = cache / "vocals.wav.tmp"
-            _run_process(job, [*ml, "separate", str(source), str(tmp)], log)
+            _run_process(job, "ボーカル分離", [*ml, "separate", str(source), str(tmp)], log)
             tmp.replace(vocals)
             source.unlink(missing_ok=True)
-        for name, dest, stage in (
-            ("emission", mms, "歌声の特徴量を計算中"),
-            ("vocal", vocal, "音の立ち上がりを検出中"),
+        for command, dest, stage, label in (
+            ("emission", mms, "歌声の特徴量を計算中", "歌声の特徴量の計算"),
+            ("vocal", vocal, "音の立ち上がりを検出中", "音の立ち上がりの検出"),
         ):
             if not dest.exists():
                 job.stage = stage
                 tmp = dest.with_name(dest.name + ".tmp")
-                _run_process(job, [*ml, name, str(vocals), str(tmp)], log)
+                _run_process(job, label, [*ml, command, str(vocals), str(tmp)], log)
                 tmp.replace(dest)
 
         job.stage = "打った単語の位置を確認中"

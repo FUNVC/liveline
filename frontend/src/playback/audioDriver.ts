@@ -6,11 +6,14 @@ import { errorMessage } from "../shared/format";
 import type { Anchor } from "./clock";
 import type { AudioDriver } from "./session";
 import { BEEP_SEC, SYNC_BEATS } from "./syncTest";
-import { songIndexAt, type Plan } from "./timeline";
+import { samePlan, songIndexAt, type Plan } from "./timeline";
 
 // 映像出力がシークして再生を始めるまでの余裕
 const START_LEAD_SEC = 0.5;
 const METER_FFT = 1024;
+// 先の曲の音源を読み込むときの試行回数と間隔
+const LOAD_ATTEMPTS = 3;
+const RETRY_INTERVAL_MS = 2000;
 
 type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 
@@ -33,7 +36,9 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
   let generation = 0;
   let sources: AudioScheduledSourceNode[] = [];
   let sounding = false;
+  // 曲の番号ごとの音源。番号は bufferedPlan の曲を指す
   const buffers = new Map<number, Promise<AudioBuffer>>();
+  let bufferedPlan: Plan | null = null;
 
   async function context(): Promise<SinkContext> {
     if (!ctx) {
@@ -78,22 +83,24 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
       }
       source.disconnect();
     }
-    buffers.clear();
   }
 
   function load(c: AudioContext, index: number): Promise<AudioBuffer> {
     let buffer = buffers.get(index);
     if (!buffer) {
       const { audioUrl, name } = getPlan().songs[index];
-      buffer = fetch(audioUrl)
+      const loading: Promise<AudioBuffer> = fetch(audioUrl)
         .then((res) => {
           if (!res.ok) throw new Error(`音源を取得できません（${name}、${res.status}）`);
           return res.arrayBuffer();
         })
         .then((bytes) => c.decodeAudioData(bytes))
         .catch((e) => {
+          // 失敗は残さず、次に呼んだときに読み込み直す
+          if (buffers.get(index) === loading) buffers.delete(index);
           throw new Error(`音源を読み込めません（${name}）: ${errorMessage(e)}`);
         });
+      buffer = loading;
       buffers.set(index, buffer);
     }
     return buffer;
@@ -101,28 +108,48 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
 
   // index の曲を、ライブの位置 fromSec が originWhen に鳴る前提の時刻に予約する。
   // 予約した曲が終わった時点（次の曲が始まる時点）で、2 曲先を読み込んで予約する
-  async function schedule(c: AudioContext, index: number, fromSec: number, endSec: number, originWhen: number, gen: number, first: boolean) {
+  function play(c: AudioContext, index: number, buffer: AudioBuffer, fromSec: number, endSec: number, originWhen: number, gen: number) {
     const songs = getPlan().songs;
     const song = songs[index];
-    const buffer = await load(c, index);
-    if (gen !== generation) return;
     const songWhen = originWhen + (song.startSec - fromSec);
-    if (!first && songWhen < c.currentTime) throw new Error(`音源の準備が曲の開始に間に合いませんでした（${song.name}）`);
+    // 曲の位置 t が songWhen + t に鳴るように始める。読み込みが曲の開始に間に合わなかったときも、遅れた分だけ先から鳴らして時刻を合わせる
+    const at = Math.max(songWhen, originWhen, c.currentTime);
     const source = c.createBufferSource();
     source.buffer = buffer;
     source.connect(bus!);
-    source.start(Math.max(songWhen, originWhen), Math.max(0, fromSec - song.startSec));
+    source.start(at, at - songWhen);
     // 音源が尺より長くても、次の曲に重ならないよう曲の長さで打ち切る
     source.stop(songWhen + song.durationSec);
     sources.push(source);
     for (const old of [...buffers.keys()]) if (old < index) buffers.delete(old);
 
-    const hasAfter = (i: number) => i < songs.length && songs[i].startSec < endSec;
     source.onended = () => {
-      if (gen !== generation || !hasAfter(index + 2)) return;
-      schedule(c, index + 2, fromSec, endSec, originWhen, gen, false).catch((e) => gen === generation && onError(e.message));
+      if (gen === generation) scheduleAhead(c, index + 2, fromSec, endSec, originWhen, gen);
     };
-    if (first && hasAfter(index + 1)) await schedule(c, index + 1, fromSec, endSec, originWhen, gen, false);
+  }
+
+  // 曲が始まる前に、先の曲を読み込んで予約する。事前チェックを通っているので、ここでの失敗はほとんどが一時的なもの。
+  // 間隔をあけて読み込み直し、それでも読み込めなければ、その曲の開始時刻で止める（鳴っている曲は最後まで鳴らす）
+  async function scheduleAhead(c: AudioContext, index: number, fromSec: number, endSec: number, originWhen: number, gen: number) {
+    const songs = getPlan().songs;
+    if (index >= songs.length || songs[index].startSec >= endSec) return;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const buffer = await load(c, index);
+        if (gen === generation) play(c, index, buffer, fromSec, endSec, originWhen, gen);
+        return;
+      } catch (e) {
+        if (gen !== generation) return;
+        if (attempt < LOAD_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, RETRY_INTERVAL_MS));
+          if (gen !== generation) return;
+          continue;
+        }
+        const songWhen = originWhen + (songs[index].startSec - fromSec);
+        setTimeout(() => gen === generation && onError(errorMessage(e)), Math.max(0, (songWhen - c.currentTime) * 1000));
+        return;
+      }
+    }
   }
 
   return {
@@ -131,14 +158,21 @@ export function createAudioPlayer(getPlan: () => Plan, onError: (reason: string)
       const gen = generation;
       try {
         const c = await context();
-        const first = songIndexAt(getPlan().songs, fromSec);
-        // 先頭の曲を読み込んでから開始時刻を決める。読み込みの時間は余裕に含めない
-        await load(c, first);
+        const plan = getPlan();
+        // 同じ計画のあいだは、デコード済みの音源を使い回す。始める曲と次の曲のほかは捨てる
+        if (!bufferedPlan || !samePlan(bufferedPlan, plan)) buffers.clear();
+        bufferedPlan = plan;
+        const first = songIndexAt(plan.songs, fromSec);
+        for (const index of [...buffers.keys()]) if (index !== first && index !== first + 1) buffers.delete(index);
+        // 待つのは先頭の曲だけ。読み込んでから開始時刻を決めるので、読み込みの時間は余裕に含めない
+        const buffer = await load(c, first);
         if (gen !== generation) return null;
         const when = c.currentTime + START_LEAD_SEC;
         sounding = true;
-        await schedule(c, first, fromSec, endSec, when, gen, true);
-        return gen === generation ? audibleAt(c, when, fromSec) : null;
+        play(c, first, buffer, fromSec, endSec, when, gen);
+        // 次の曲は、曲の終わりで先の曲を読み込むときと同じ経路で予約する。失敗しても、いまの曲は鳴らし続ける
+        void scheduleAhead(c, first + 1, fromSec, endSec, when, gen);
+        return audibleAt(c, when, fromSec);
       } catch (e) {
         // 先頭の曲だけ鳴り始めたまま失敗を返さない
         if (gen === generation) stopSources();

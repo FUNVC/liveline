@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assignScreens, breakLines, buildScene, chorusIntensity, fitFontSize, phraseLife, scatterLayout, verticalForm, wipeX } from "./scene";
-import type { Lyrics, Timing } from "../shared/model";
+import { assignScreens, breakLines, chorusIntensity, fitFontSize, phraseLife, scatterLayout, sceneOf, verticalForm, wipeX } from "./scene";
+import { IDENTITY, type Alignment, type ChorusSection, type Lyrics, type Timing } from "../shared/model";
 
-describe("buildScene", () => {
+const buildScene = (lyrics: Lyrics, timings: Timing[], chorusSections: ChorusSection[], alignment: Alignment) =>
+  sceneOf({ lyrics, timings: { confirmed: timings }, chorusSections, alignment })!;
+
+describe("sceneOf", () => {
   const lyrics: Lyrics = {
     phrases: [
       { sung: false, words: [{ chars: ["ク"] }] },
@@ -12,6 +15,10 @@ describe("buildScene", () => {
     ],
   };
   const timings: Timing[] = [[0, 100], [1000, 1200], [1200, 1400], [1400, 1600], [1600, 1700], [5000, 5200]];
+
+  it("確定値がなければ null", () => {
+    expect(sceneOf({ lyrics, timings: undefined, chorusSections: [], alignment: IDENTITY })).toBeNull();
+  });
 
   it("歌でない行と空の行を除き、サビを整列後の時刻で判定する", () => {
     // TextAlive の 4800〜5400 は、×1・+200ms でローカルの 5000〜5600
@@ -23,7 +30,7 @@ describe("buildScene", () => {
   });
 });
 
-describe("buildScene の英単語", () => {
+describe("sceneOf の英単語", () => {
   it("語尾を伸ばした英単語は、頭から 0.5 秒以内に出きる。日本語と、フレーズの終わりは変えない", () => {
     const lyrics: Lyrics = {
       phrases: [{ sung: true, words: [{ chars: ["T", "o", "m"] }, { chars: ["あ"] }] }],

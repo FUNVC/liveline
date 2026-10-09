@@ -4,7 +4,8 @@
 import { isFlashing } from "../playback/syncTest";
 import type { Effect, Rgb } from "@liveline/shared";
 import { renderEffect } from "./effects";
-import { FIXTURE_IDS, type FixtureId, type FixtureSettings } from "@liveline/shared";
+import type { FixtureId, FixtureSettings } from "@liveline/shared";
+import { parOrder } from "./fixtures";
 import type { Track } from "./track";
 
 export const DMX_SLOTS = 512;
@@ -67,11 +68,12 @@ function fadedColor(scene: Scene, id: FixtureId, t: number, i: number, n: number
  */
 export function composeFrame(fixtures: Record<FixtureId, FixtureSettings>, scene: Scene, t: number): Uint8Array {
   const frame = new Uint8Array(DMX_SLOTS);
-  const active = FIXTURE_IDS.filter((id) => fixtures[id].address !== null);
-  active.forEach((id, i) => {
+  const order = parOrder(fixtures);
+  order.forEach((id, i) => {
     const { address, delayMs, fadeMs } = fixtures[id];
-    frame[address! - 1] = 255;
-    frame.set(fadedColor(scene, id, t + delayMs / 1000, i, active.length, fadeMs), address!);
+    if (address === null) return;
+    frame[address - 1] = 255;
+    frame.set(fadedColor(scene, id, t + delayMs / 1000, i, order.length, fadeMs), address);
   });
   return frame;
 }

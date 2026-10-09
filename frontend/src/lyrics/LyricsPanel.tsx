@@ -6,43 +6,47 @@ import { withAiSetup } from "../shared/aiSetup";
 import { fetchTextAlive } from "./fetchTextAlive";
 import { CommitNumber } from "../shared/CommitNumber";
 import { formatTime } from "../shared/format";
-import { fromPhrases, marked, mergePhrase, splitPhrase } from "./lyricsText";
-import { useLyricsEdit } from "./useLyricsEdit";
+import { editPhrase, fromPhrases, marked, mergePhrase, splitPhrase } from "./lyricsText";
 import { MergeButton, SplitButton } from "./PhraseOps";
 import { TextLyricsEditor } from "./TextLyricsEditor";
 import { notifyError } from "../shared/notify";
-import { applyAlignment, IDENTITY, mergeChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "../shared/model";
+import { chorusOf, IDENTITY, inChorus, normalize, retarget, spans, type Alignment, type TextAliveEntry } from "../shared/model";
 
 // 再生を始めるとき、起点より手前から流す秒数
 const LEAD_IN_SEC = 1;
 
 export function LyricsPanel({
   project,
-  update: rawUpdate,
+  update,
   playFrom,
+  undo,
+  canUndo,
 }: {
   project: Project;
-  update: (patch: Partial<Project>) => void;
+  update: (patch: Partial<Project>, group?: string) => void;
   playFrom: (sec: number) => void;
+  // 楽曲の編集の取り消し（Cmd+Z と同じ）
+  undo: () => void;
+  canUndo: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
-  const { edit, undo, canUndo, update } = useLyricsEdit(project, rawUpdate);
   const { alignment, lyrics, timings } = project;
+
+  // テキストボックスでの歌詞の編集。同じ行を続けて直している間は、1 回の編集として取り消しの履歴にまとめる。
+  // 行が消えると同じ番号は別の行を指すので、まとまりの名前に行数を入れて、消えたあとの編集は別のまとまりにする
+  const edit = (pi: number, input: string) => {
+    if (!lyrics) return;
+    const next = editPhrase(lyrics, timings, project.taps ?? {}, pi, input);
+    if (next) update(next, `lyrics-edit-${lyrics.phrases.length}-${pi}`);
+  };
 
   const phrases = useMemo(
     () => (lyrics && timings ? spans(lyrics, timings.confirmed) : []),
     [lyrics, timings],
   );
-  const chorus = useMemo(
-    () =>
-      mergeChorus(project.chorusSections ?? []).map((c) => ({
-        startMs: applyAlignment(alignment, c.startMs),
-        endMs: applyAlignment(alignment, c.endMs),
-      })),
-    [project.chorusSections, alignment],
-  );
+  const chorus = useMemo(() => chorusOf(project), [project.chorusSections, alignment]);
 
   const run = async (load: () => Promise<TextAliveEntry>) => {
     setBusy(true);
@@ -199,7 +203,7 @@ export function LyricsPanel({
             <Table.Tbody>
               {phrases.map((p, pi) => {
                 const sung = lyrics.phrases[pi].sung;
-                const inChorus = chorus.some((c) => p.startMs >= c.startMs && p.startMs < c.endMs);
+                const chorusPhrase = inChorus(chorus, p.startMs);
                 return (
                   <Table.Tr key={pi} c={sung ? undefined : "dimmed"}>
                     <Table.Td>
@@ -212,7 +216,7 @@ export function LyricsPanel({
                     </Table.Td>
                     <Table.Td ff="monospace">{formatTime(p.startMs)}</Table.Td>
                     <Table.Td>
-                      {inChorus && (
+                      {chorusPhrase && (
                         <Badge size="xs" color="pink" mr={6}>
                           サビ
                         </Badge>

@@ -10,10 +10,10 @@ import { songIndexAt, type Plan } from "../playback/timeline";
 import { nowEpochMs } from "../playback/protocol";
 import { errorMessage } from "../shared/format";
 import { notifyError } from "../shared/notify";
-import { FIXTURE_IDS, type Effect, type LightingData, type FixtureId, type Rgb } from "@liveline/shared";
+import { FIXTURE_IDS, type Effect, type FixtureId, type Rgb } from "@liveline/shared";
 import { composeFrame, type Scene } from "./frame";
-import { upgradeLighting, type LightingDataV2 } from "./editing";
-import { compileTrack, type Track } from "./track";
+import { loadedLighting, loadLighting } from "./load";
+import type { Track } from "./track";
 
 export type LightingStatus = "closed" | "opening" | "open" | "error";
 
@@ -34,9 +34,6 @@ export const liveHoldsLighting = (status: SessionStatus) => status === "playing"
 const SYNC: Scene = { kind: "sync" };
 
 const DEFAULT_EFFECT: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
-
-// DMX に出すのは LEDパーライトのレーンだけ
-const compileParLight = ({ beats, beatsPerBar, lanes }: LightingData) => compileTrack({ beats, beatsPerBar, steps: lanes.parLight });
 
 class LightingEngine {
   private listeners = new Set<() => void>();
@@ -100,7 +97,8 @@ class LightingEngine {
       // 再生中・一時停止・致命的エラーは、どれも再生位置から決まる。停止位置の状態が保たれる
       const pos = playback.position();
       const song = plan.songs[songIndexAt(plan.songs, pos)];
-      const track = song && this.tracks.get(song.lightingUrl);
+      // DMX に出すのは LEDパーライトのレーンだけ
+      const track = song && loadedLighting(song.lightingUrl)?.tracks.parLight;
       frame = track ? composeFrame(fixtures, { kind: "track", track }, pos - song.startSec) : composeFrame(fixtures, OFF, 0);
     }
     this.lastFrame = frame;
@@ -122,23 +120,18 @@ class LightingEngine {
     ) as Record<FixtureId, Rgb | null>;
   }
 
-  // 曲の演出データ。URL にバージョンの id が入っていて内容は変わらないので、読み込んだものを使い回す
-  private tracks = new Map<string, Track>();
-  private loading = new Set<string>();
   private lastPlan: Plan | null = null;
 
+  // 計画が変わったら、曲の演出データを読み込んでおく
   private loadTracks = () => {
     const { plan } = playback.getSnapshot();
     if (plan === this.lastPlan) return;
     this.lastPlan = plan;
-    for (const { lightingUrl: url, name } of plan.songs) {
-      if (!url || this.tracks.has(url) || this.loading.has(url)) continue;
-      this.loading.add(url);
-      fetch(url)
-        .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`${res.status}`))))
-        .then((data) => this.tracks.set(url, compileParLight(upgradeLighting(data))))
-        .catch((e) => notifications.show({ color: "red", title: `${name}の演出データを読み込めません`, message: `${errorMessage(e)}。この曲の照明は消灯します` }))
-        .finally(() => this.loading.delete(url));
+    for (const [url, name] of new Map(plan.songs.map((song) => [song.lightingUrl, song.name]))) {
+      if (!url || loadedLighting(url)) continue;
+      loadLighting(url).catch((e) =>
+        notifications.show({ color: "red", title: `${name}の演出データを読み込めません`, message: `${errorMessage(e)}。この曲の照明は消灯します` }),
+      );
     }
   };
 

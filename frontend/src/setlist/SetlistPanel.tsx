@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router";
 import type { Live, ProjectSummary, SetlistItem } from "@liveline/shared";
 import { usePlaybackActions, usePosition } from "../playback/usePlaybackActions";
 import { songPath } from "../routes";
-import { formatTime } from "../shared/format";
+import { formatTime, summaryLabel } from "../shared/format";
 import { api } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import { useNamePrompt } from "../shared/useNamePrompt";
@@ -52,13 +52,17 @@ export function SetlistPanel({
   songs: ProjectSummary[];
   // 本番再生中は曲順を変えられない
   locked: boolean;
-  onSave: (patch: Partial<Live>) => void;
+  onSave: (patch: Partial<Live>) => Promise<boolean>;
 }) {
   const navigate = useNavigate();
   const [unusedOpened, { toggle: toggleUnused }] = useDisclosure(false);
   const { promptName, element } = useNamePrompt();
 
   const { setlist } = live;
+  const songLabel = (songId: string) => {
+    const song = songs.find((s) => s.id === songId);
+    return song ? summaryLabel(song) : "（読み込めない曲）";
+  };
   const durations = useAudioDurations(live.id, setlist);
   const { current, startSong, checking, confirm, element: playbackElement } = usePlaybackActions(usePosition());
   // 掴んでいる行と、ドロップ先として強調する行（どちらも index）
@@ -89,13 +93,13 @@ export function SetlistPanel({
     motionOffsetMs: 0,
   });
 
-  // 曲はライブごとに作って使うので、作った曲はセットリストの最後に入れてから開く
+  // 曲はライブごとに作って使うので、作った曲はセットリストの最後に入れてから開く。
+  // 曲ページはライブを読み直してセットリストの項目を探すので、保存が終わってから移る
   const createSong = () =>
     promptName("楽曲名", async (name) => {
       try {
         const song = await api.createSong(live.id, name);
-        onSave({ setlist: [...setlist, itemOf(song.id)] });
-        navigate(songPath(live.id, song.id));
+        if (await onSave({ setlist: [...setlist, itemOf(song.id)] })) navigate(songPath(live.id, song.id));
       } catch (e) {
         notifyError(e);
       }
@@ -164,10 +168,10 @@ export function SetlistPanel({
               <Table.Td w={240}>
                 {songs.some((s) => s.id === item.songId) ? (
                   <Anchor component={Link} to={songPath(live.id, item.songId)}>
-                    {songs.find((s) => s.id === item.songId)!.name}
+                    {songLabel(item.songId)}
                   </Anchor>
                 ) : (
-                  "（読み込めない曲）"
+                  songLabel(item.songId)
                 )}
               </Table.Td>
               <Table.Td w={80}>{durations.has(item.songId) ? formatTime(durations.get(item.songId)!) : ""}</Table.Td>
@@ -188,7 +192,7 @@ export function SetlistPanel({
                   disabled={locked}
                   title="セットリストから外す"
                   onClick={() =>
-                    confirm(`「${songs.find((s) => s.id === item.songId)?.name ?? "（読み込めない曲）"}」をセットリストから外します。選んでいた版とずれの設定は失われます。`, () =>
+                    confirm(`「${songLabel(item.songId)}」をセットリストから外します。選んでいた版とずれの設定は失われます。`, () =>
                       onSave({ setlist: setlist.filter((i) => i.id !== item.id) }),
                     )
                   }
@@ -218,7 +222,7 @@ export function SetlistPanel({
                     <Table.Td w={64} />
                     <Table.Td w={240}>
                       <Anchor component={Link} to={songPath(live.id, song.id)}>
-                        {song.name}
+                        {summaryLabel(song)}
                       </Anchor>
                     </Table.Td>
                     <Table.Td>

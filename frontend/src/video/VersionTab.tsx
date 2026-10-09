@@ -14,7 +14,7 @@ import { notifyError } from "../shared/notify";
 import { useSongLiveId } from "../shared/songLive";
 import { lyricMismatches, motionDurationDiffers } from "../versions/status";
 import { sceneHash } from "./hash";
-import { buildScene } from "./scene";
+import { sceneOf } from "./scene";
 import type { SongVideos } from "./useSongVideos";
 import { useSyncedVideo } from "./useSyncedVideo";
 import { VersionSelect } from "./VersionSelect";
@@ -145,7 +145,8 @@ function LyricWarnings({ project, version }: { project: Project; version: LyricV
   const { lyrics, timings } = project;
   useEffect(() => {
     let cancelled = false;
-    const compute = lyrics && timings ? sceneHash(buildScene(lyrics, timings.confirmed, project.chorusSections ?? [], project.alignment)) : Promise.resolve(null);
+    const scene = sceneOf(project);
+    const compute = scene ? sceneHash(scene) : Promise.resolve(null);
     compute.then((h) => !cancelled && setHash(h));
     return () => {
       cancelled = true;

@@ -48,6 +48,8 @@ export function aiRoutes(storage: Storage, aiUrl: string) {
     );
   });
 
+  // 画面を離れても実行中の確認を取り消せるよう、id を ai から取り直せるようにする。/api/jobs/:id より先に登録する
+  app.get("/api/jobs/running", () => forward(aiUrl, "/jobs/running"));
   app.get("/api/jobs/:id", (c) => forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}`));
   app.post("/api/jobs/:id/cancel", (c) =>
     forward(aiUrl, `/jobs/${encodeURIComponent(c.req.param("id"))}/cancel`, { method: "POST" }),

@@ -2,17 +2,16 @@
 // 音声の基準時計から決めた期待位置に映像を合わせる（ずれが大きければシークし直し、小さければ再生速度で追従する）。
 // 次の曲は、もう一方の <video> に先読みしておき、曲の境目で切り替える。
 
-import { correct, DriftStats, expectedPos } from "../playback/clock";
+import { correct, DriftStats } from "../playback/clock";
 import { CHANNEL_NAME, mediaKindOf, nowEpochMs, type Message, type OutputState, type Role } from "../playback/protocol";
-import { OUTPUT_ROLES, type LightingData, type OutputRole } from "@liveline/shared";
-import { upgradeLighting, type LightingDataV2 } from "../lighting/editing";
+import { OUTPUT_ROLES, type OutputRole } from "@liveline/shared";
+import { loadedLighting, loadLighting } from "../lighting/load";
 import type { LyricScreen } from "../lighting/rig";
-import { stageAt } from "../lighting/stage";
-import { compileLanes, type Tracks } from "../lighting/track";
+import { screenLightsAt } from "../lighting/stage";
+import { errorMessage } from "../shared/format";
 import { drawLyricScreen, drawMotionScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type VideoFrame } from "../stage/draw";
-import { isFlashing } from "../playback/syncTest";
 import { videoFrame, videoPosition } from "../playback/videoRange";
-import { visualAt } from "../playback/transition";
+import { lookAt, outputPos, visualAt } from "../playback/transition";
 
 // 先読みした映像が期待位置のこれ以内なら、シークせずそのまま再生する
 const SKIP_SEEK_SEC = 0.1;
@@ -61,9 +60,9 @@ export class OutputPlayer {
   // リリックの出力（lyricA / lyricB）は、<video> を見せず、この canvas に帯・明るさ・照明を合成して見せる
   private screen: HTMLCanvasElement;
   private screenCtx: CanvasRenderingContext2D;
-  // 照明の演出データ。URL にバージョンの id が入っていて内容は変わらないので、読み込んだものを使い回す
-  private tracks = new Map<string, Tracks>();
-  private loadingTracks = new Set<string>();
+  // 読み込み中の照明の演出データの URL と、失敗を報告済みの URL（再試行までは同じ失敗を報告し直さない）
+  private loadingLighting = new Set<string>();
+  private lightingReported = new Set<string>();
   private cover: HTMLElement;
   private still: HTMLImageElement;
   private flash: HTMLElement;
@@ -111,8 +110,16 @@ export class OutputPlayer {
     };
     // プレビューは補正しないので測らない
     if ((OUTPUT_ROLES as readonly Role[]).includes(role)) setInterval(() => this.reportDrift(role as OutputRole), DRIFT_REPORT_MS);
+    window.desktop?.onFreeze(() => this.freeze());
     this.channel.postMessage({ type: "hello", role } satisfies Message);
     requestAnimationFrame(this.render);
+  }
+
+  // 操作画面が落ちると音声も止まる。映像だけ進まないよう、今の位置での一時停止に切り替える
+  private freeze() {
+    const s = this.state;
+    if (s?.phase !== "playing") return;
+    this.onState({ ...s, phase: "paused", posSec: outputPos(s, 0, nowEpochMs()), anchor: null });
   }
 
   private get kind() {
@@ -124,10 +131,9 @@ export class OutputPlayer {
     return (this.role in s.offsetsMs ? s.offsetsMs[this.role as OutputRole] : 0) / 1000;
   }
 
-  // この出力が見せるライブの位置。補正を足す。再生中は、音声が鳴り出す前（開始の余裕の間）なら開始位置より手前になる
+  // この出力が見せるライブの位置。補正を足す
   private posAt(s: OutputState, epochMs: number): number {
-    const base = s.phase === "playing" && s.anchor ? expectedPos(s.anchor, epochMs) : s.posSec;
-    return base + this.offsetSec(s);
+    return outputPos(s, this.offsetSec(s), epochMs);
   }
 
   // リリックの出力ウィンドウだけ canvas で合成する。操作画面のプレビューは、横長の映像を照明なしでそのまま出す
@@ -195,27 +201,39 @@ export class OutputPlayer {
   }
 
   private retry() {
+    this.lightingReported.clear();
     for (const slot of this.slots) if (slot.url) slot.reload();
-    if (this.state) this.onState(this.state);
+    if (this.state) this.onState(this.state, true);
   }
 
-  // 曲の照明を読み込んでおく。読み込めなければ、その曲の照明は消灯する
+  // 曲の照明を読み込んでおく。読み込めなければ操作画面に報告し、その曲の照明は消灯する
   private loadTracks(s: OutputState) {
-    for (const { lightingUrl: url } of s.songs) {
-      if (!url || this.tracks.has(url) || this.loadingTracks.has(url)) continue;
-      this.loadingTracks.add(url);
-      fetch(url)
-        .then((res) => (res.ok ? (res.json() as Promise<LightingData | LightingDataV2>) : Promise.reject(new Error(`${res.status}`))))
-        .then((data) => this.tracks.set(url, compileLanes(upgradeLighting(data))))
-        .catch(() => {})
-        .finally(() => this.loadingTracks.delete(url));
-    }
+    s.songs.forEach(({ lightingUrl: url }, songIndex) => {
+      if (!url || loadedLighting(url) || this.loadingLighting.has(url)) return;
+      this.loadingLighting.add(url);
+      loadLighting(url)
+        .catch((e) => {
+          if (this.lightingReported.has(url)) return;
+          this.lightingReported.add(url);
+          this.channel.postMessage({ type: "error", role: this.role, songIndex, asset: "lighting", reason: errorMessage(e) } satisfies Message);
+        })
+        .finally(() => this.loadingLighting.delete(url));
+    });
   }
 
-  private onState(s: OutputState) {
+  // 動画の動かし方を決める項目。ほかの出力の補正や明るさなど、これ以外だけが変わったときは、動画を止めて合わせ直さない
+  private transportKey(s: OutputState): string {
+    const songs = s.songs.map((song, i) => [song.startSec, this.urlOf(s, i), this.offsetOf(s, i)]);
+    return JSON.stringify([s.phase, s.anchor, s.posSec, s.range, s.syncTest, this.offsetSec(s), songs]);
+  }
+
+  // force は、再試行で読み込み直したとき。状態が同じでも合わせ直す
+  private onState(s: OutputState, force = false) {
+    const same = this.state !== null && this.transportKey(this.state) === this.transportKey(s);
     this.state = s;
-    this.token++;
     if (this.composited) this.loadTracks(s);
+    if (same && !force) return;
+    this.token++;
     if (s.syncTest || (s.phase !== "playing" && s.phase !== "paused") || !s.range) {
       for (const slot of this.slots) slot.video.pause();
       return;
@@ -310,7 +328,9 @@ export class OutputPlayer {
       if (token !== this.token || slot !== this.active) return;
     }
     this.settleUntil = performance.now() + SETTLE_MS;
-    await video.play().catch(() => this.reportError(slot));
+    // 再生の開始前に pause されると（一時停止・停止・別の状態での切り替え）AbortError で拒否されるが、障害ではない。
+    // 報告するのは、動画そのものが読み込めないときだけ
+    await video.play().catch(() => video.error && this.reportError(slot));
   }
 
   private onFrame(slot: Slot, meta: VideoFrameCallbackMetadata) {
@@ -360,21 +380,15 @@ export class OutputPlayer {
     const black = { video: 0, hold: 0, cover: 1, still: 0, flash: 0 };
     if (!s) return this.show(black);
 
-    if (s.syncTest) {
+    const v = lookAt(s, this.kind, this.offsetSec(s), now);
+    if (v.kind === "flash") {
       this.setStill(null);
-      return this.show({ ...black, flash: isFlashing(expectedPos(s.syncTest, now) + this.offsetSec(s)) ? 1 : 0 });
+      return this.show({ ...black, flash: v.on ? 1 : 0 });
     }
-    if (s.phase === "standby") {
-      this.setStill(s.images[this.kind === "lyric" ? "standbyLyric" : "standbyMotion"]);
-      return this.show({ ...black, cover: 0, still: 1 });
-    }
-    if (s.phase === "ended" && s.endedAtEpochMs !== null) return this.renderEnded(s, s.endedAtEpochMs - this.offsetSec(s) * 1000, now);
-    if (!s.range) return this.show(black);
-
-    const v = visualAt(s.songs, s.range, s.transition, this.posAt(s, now));
-    if (v.kind === "ended") {
-      const endAt = s.anchor ? s.anchor.atEpochMs + (s.range.endSec - s.anchor.posSec) * 1000 - this.offsetSec(s) * 1000 : now;
-      return this.renderEnded(s, endAt, now);
+    if (v.kind === "image") {
+      for (const slot of this.slots) slot.video.pause();
+      this.setStill(v.url);
+      return this.show({ ...black, still: v.opacity });
     }
     // 再生中に曲の境目を越えたら、先読みした次の曲へ切り替える
     if (this.active?.index !== v.index) this.activate(v.index, s.phase === "playing" && this.active?.index === v.index - 1);
@@ -395,19 +409,9 @@ export class OutputPlayer {
     const video = this.active?.video;
     const song = s.songs[index];
     const frame = !song.lyricUrl ? { kind: "none" as const } : video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
-    const tracks = this.tracks.get(song.lightingUrl);
-    const stage = tracks && stageAt(tracks, this.posAt(s, now) - song.startSec);
+    const tracks = loadedLighting(song.lightingUrl)?.tracks;
+    const stage = tracks && screenLightsAt(tracks, this.posAt(s, now) - song.startSec);
     drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });
   }
 
-  // 通しの終了後は、音声を止めて映像を黒にし、終了画像を黒からフェードインする。リハーサルは黒のまま待機に戻る
-  private renderEnded(s: OutputState, endAt: number, now: number) {
-    for (const slot of this.slots) slot.video.pause();
-    const image = this.kind === "lyric" ? s.images.endLyric : s.images.endMotion;
-    const shown = s.mode === "live" ? image : null;
-    this.setStill(shown);
-    const t = (now - endAt) / 1000;
-    const fade = s.endFadeSec > 0 ? Math.max(0, Math.min(1, t / s.endFadeSec)) : t >= 0 ? 1 : 0;
-    this.show({ video: 0, hold: 0, cover: 1, still: shown ? fade : 0, flash: 0 });
-  }
 }

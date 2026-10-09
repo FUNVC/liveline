@@ -2,14 +2,16 @@
 // 照明は編集中の内容を使い、映像は本番で使うバージョンと開始オフセットで曲の音源に合わせて動かす
 
 import { SimpleGrid, Stack } from "@mantine/core";
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { useEngine } from "../playback/engine";
+import type { Look } from "../playback/transition";
 import { LightingPreview } from "../lighting/LightingPreview";
 import { stageAt } from "../lighting/stage";
 import type { Tracks } from "../lighting/track";
 import { api } from "../shared/api";
 import { useSongLiveId } from "../shared/songLive";
 import { drawLyricScreen, drawMotionScreen } from "../stage/draw";
+import { LookPainter } from "../stage/LookPainter";
 import { ScreenCanvas } from "../stage/ScreenCanvas";
 import type { SongVideos } from "../video/useSongVideos";
 import { useSyncedVideo, type PlayClock } from "../video/useSyncedVideo";
@@ -25,25 +27,30 @@ type ScreensProps = {
   motionLit: boolean;
   tracks: Tracks;
   clock: RefObject<PlayClock | null>;
+  // ライブの再生画面で、出力と同じ見せ方（曲間のフェード・開始前と終了後の画像など）を重ねるときに渡す
+  look?: (kind: "lyric" | "motion") => Look;
 };
 
 // 映像がない（url が null）ときは、画面に NO VIDEO を出す
-export function LightingScreens({ lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec, motionLit, tracks, clock }: ScreensProps) {
-  const { lyricBrightness } = useEngine().settings;
+export function LightingScreens({ lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec, motionLit, tracks, clock, look }: ScreensProps) {
+  const { lyricBrightness, fixtures } = useEngine().settings;
   const lyricFrame = useSyncedVideo(lyricUrl, clock, lyricOffsetSec);
   const motionFrame = useSyncedVideo(motionUrl, clock, motionOffsetSec);
-  const stage = () => stageAt(tracks, clock.current?.currentTime ?? 0);
+  const stage = () => stageAt(tracks, clock.current?.currentTime ?? 0, fixtures);
+  const [painter] = useState(() => new LookPainter());
+  const paint = (ctx: CanvasRenderingContext2D, screen: string, kind: "lyric" | "motion", drawSong: () => void) =>
+    look ? painter.paint(ctx, screen, look(kind), drawSong) : drawSong();
 
   return (
     <Stack gap={4} w={LIGHTING_SCREENS_W} style={{ flexShrink: 0 }}>
       <SimpleGrid cols={2} spacing={4}>
         {(["lyricA", "lyricB"] as const).map((side) => (
-          <ScreenCanvas key={side} draw={(ctx) => drawLyricScreen(ctx, side, lyricFrame(), { stage: stage(), brightness: lyricBrightness })} />
+          <ScreenCanvas key={side} draw={(ctx) => paint(ctx, side, "lyric", () => drawLyricScreen(ctx, side, lyricFrame(), { stage: stage(), brightness: lyricBrightness }))} />
         ))}
       </SimpleGrid>
       <SimpleGrid cols={2} spacing={4} style={{ alignItems: "start" }}>
-        <ScreenCanvas draw={(ctx) => drawMotionScreen(ctx, motionFrame(), motionLit ? undefined : stage().movingLed)} />
-        <LightingPreview tracks={tracks} audioRef={clock} />
+        <ScreenCanvas draw={(ctx) => paint(ctx, "motion", "motion", () => drawMotionScreen(ctx, motionFrame(), motionLit ? undefined : stage().movingLed))} />
+        <LightingPreview tracks={tracks} audioRef={clock} fixtures={fixtures} />
       </SimpleGrid>
     </Stack>
   );

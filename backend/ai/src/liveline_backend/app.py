@@ -44,6 +44,13 @@ def start_job(body: StartJob):
     return {"jobId": job.id}
 
 
+# /jobs/{job_id} より先に定義して、"running" をジョブ id として扱わせない
+@app.get("/jobs/running")
+def get_running_job():
+    job = jobs.running()
+    return {"jobId": job.id if job else None}
+
+
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str):
     job = jobs.get(job_id)

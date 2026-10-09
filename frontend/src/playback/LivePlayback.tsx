@@ -1,34 +1,35 @@
 import { Alert, Stack, Text } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { useReducer, useRef } from "react";
 import { LightingScreens } from "../editor/LightingScreens";
+import { ErrorBoundary } from "../shared/ErrorBoundary";
 import { formatTime } from "../shared/format";
+import { useAnimationFrame } from "../shared/useAnimationFrame";
 import { AudioMeter } from "./AudioMeter";
 import { engine, useEngine } from "./engine";
 import { LiveTimeline } from "./LiveTimeline";
 import { LiveTransport } from "./LiveTransport";
 import { useSongData } from "./songData";
+import { nowEpochMs } from "./protocol";
 import { songIndexAt } from "./timeline";
+import { lookAt } from "./transition";
 import { useConfirm } from "./useConfirm";
 
-// 再生位置にある曲の映像・照明を、曲ページと同じプレビューで出す。映像の動きは再生位置に合わせる
+// 再生位置にある曲の映像・照明を、曲ページと同じプレビューで出す。映像の動きは再生位置に合わせる。
+// 曲間のフェード・クロスフェード・開始前と終了後の画像は、出力と同じ規則（lookAt、補正 0）で重ねる
 function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
   const { plan } = useEngine();
   const clock = useRef({ currentTime: 0, paused: true, playbackRate: 1 });
-  const [index, setIndex] = useState(() => songIndexAt(plan.songs, engine.position()));
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // 曲の番号は state に持たず、描画のたびにいまの計画と位置から求める。計画が変わった直後に、古い番号で曲を引かないため
+  const index = songIndexAt(plan.songs, engine.position());
 
-  useEffect(() => {
-    let id = 0;
-    const tick = () => {
-      const pos = engine.position();
-      const i = songIndexAt(plan.songs, pos);
-      setIndex(i);
-      clock.current.currentTime = pos - plan.songs[i].startSec;
-      clock.current.paused = engine.getSnapshot().session.status !== "playing";
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [plan]);
+  useAnimationFrame(() => {
+    const pos = engine.position();
+    if (songIndexAt(plan.songs, pos) !== index) rerender();
+    // 描き直すまでは、描いている曲の位置のまま進める（別の曲の動画を、次の曲の位置へシークしないため）
+    clock.current.currentTime = pos - plan.songs[index].startSec;
+    clock.current.paused = engine.getSnapshot().session.status !== "playing";
+  });
 
   const song = plan.songs[index];
   return (
@@ -40,6 +41,7 @@ function LivePreview({ data }: { data: ReturnType<typeof useSongData> }) {
       motionLit={song.motionLit}
       tracks={data.get(song.itemId)!.tracks}
       clock={clock}
+      look={(kind) => lookAt(engine.outputState(), kind, 0, nowEpochMs())}
     />
   );
 }
@@ -82,9 +84,10 @@ export function LivePlayback() {
   const seek = (sec: number) => {
     const { plan, session } = engine.getSnapshot();
     if (session.status !== "playing" && session.status !== "paused") return;
-    const song = plan.songs[songIndexAt(plan.songs, engine.position())];
+    const index = songIndexAt(plan.songs, engine.position());
+    const song = plan.songs[index];
     if (sec < song.startSec || sec >= song.startSec + song.durationSec) return;
-    const run = () => void engine.seek(sec);
+    const run = () => void engine.seek(sec, index);
     if (session.status === "playing") confirm(`「${song.name}」の ${formatTime((sec - song.startSec) * 1000)} へ移動します。`, run);
     else run();
   };
@@ -92,7 +95,21 @@ export function LivePlayback() {
   return (
     <Stack gap="sm">
       {element}
-      <LiveTimeline plan={plan} data={data} leading={<LiveTransport />} preview={<LivePreview data={data} />} audioOutput={<AudioMeter />} onSeek={seek} />
+      {/* タイムラインやプレビューの描画が落ちても、再生の操作（一時停止・停止）は残す */}
+      <ErrorBoundary label="タイムライン" keep={<LiveTransport />}>
+        <LiveTimeline
+          plan={plan}
+          data={data}
+          leading={<LiveTransport />}
+          preview={
+            <ErrorBoundary label="プレビュー">
+              <LivePreview data={data} />
+            </ErrorBoundary>
+          }
+          audioOutput={<AudioMeter />}
+          onSeek={seek}
+        />
+      </ErrorBoundary>
       <PlaybackAlerts />
     </Stack>
   );

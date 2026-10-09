@@ -6,7 +6,7 @@ import type { LiveSummary } from "@liveline/shared";
 import { usePlaying } from "../playback/engine";
 import { livePath } from "../routes";
 import { api } from "../shared/api";
-import { formatGB } from "../shared/format";
+import { formatGB, summaryLabel } from "../shared/format";
 import { notifyError } from "../shared/notify";
 import { useNamePrompt } from "../shared/useNamePrompt";
 
@@ -71,7 +71,7 @@ export function HomePage() {
         {lives?.length === 0 && <Text c="dimmed">ライブがありません。新規に作成してください。</Text>}
         {lives?.map((live) => (
           <Anchor key={live.id} component={Link} to={livePath(live.id)}>
-            {live.name}
+            {summaryLabel(live)}
           </Anchor>
         ))}
       </Stack>
