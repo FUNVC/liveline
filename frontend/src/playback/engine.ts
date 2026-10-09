@@ -286,15 +286,13 @@ class PlaybackEngine {
     // 待機以外では、取得に失敗したら前回の計画のまま続ける。作り直すと読み込めない曲が尺 0 になり、計画が変わったとみなされて待機に戻ってしまう。
     // 別のライブへ移ったときは、前のライブの計画を残さない。残すと、事前チェックが前のライブの素材を調べて問題なしになる
     if (live && failed.size > 0 && this.session.state.status !== "standby" && this.planLiveId === live.id) {
-      // 計画は古いままなので、事前チェックが問題なしにならないよう、読み込めなかった曲を不足として残す
-      this.selectionProblems = live.setlist
-        .filter((item) => failed.has(item.songId))
-        .map((item) => ({
-          itemId: item.id,
-          songName: this.snapshot.plan.songs.find((song) => song.itemId === item.id)?.name ?? "（読み込めない曲）",
-          asset: "音源",
-          reason: "曲を読み込めません",
-        }));
+      // 計画は古いままで、失敗した曲以外も最新の選択が反映されていない。事前チェックが問題なしにならないよう、全項目を不足として残す
+      this.selectionProblems = live.setlist.map((item) => ({
+        itemId: item.id,
+        songName: this.snapshot.plan.songs.find((song) => song.itemId === item.id)?.name ?? "（読み込めない曲）",
+        asset: "音源",
+        reason: failed.has(item.songId) ? "曲を読み込めません" : "ほかの曲を読み込めず、最新の選択を確かめられません",
+      }));
       return;
     }
     this.planLiveId = live?.id ?? null;
