@@ -1,7 +1,7 @@
 import type { Effect, MovingEffect } from "@liveline/shared";
 import { describe, expect, it } from "vitest";
 import { sameMovingEffect } from "./track";
-import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, alignBarHead, clampToEmpty, movableBeats, moveBlock, paintRange, resizeBlock, shiftBeats, upgradeLighting } from "./editing";
+import { barPosition, beatEndSec, beatIndexAt, emptyLightingData, lightingBlocks, alignBarHead, movableBeats, moveBlock, paintRange, placeBlock, resizeBlock, shiftBeats, upgradeLighting } from "./editing";
 
 const red: Effect = { pattern: "solid", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], brightness: 1 };
 const moving: MovingEffect = { ...red, motion: "sweep", pan: 0, tilt: 30, range: 20 };
@@ -13,7 +13,7 @@ describe("paintRange", () => {
     expect(steps).toEqual([null, null, null, null]);
   });
 
-  it("右から左へなぞっても同じ範囲になる", () => {
+  it("終わりの拍から始めの拍を指定しても同じ範囲になる", () => {
     expect(paintRange([null, null, null], 2, 0, red)).toEqual([red, red, red]);
   });
 
@@ -190,17 +190,23 @@ describe("resizeBlock", () => {
   });
 });
 
-describe("clampToEmpty", () => {
-  const steps = [red, null, null, null, red, null];
+describe("placeBlock", () => {
+  const steps = [null, null, null, null, red, null];
 
-  it("消灯の拍が続く範囲の中なら、そのまま", () => {
-    expect(clampToEmpty(steps, 2, 1)).toBe(1);
-    expect(clampToEmpty(steps, 2, 3)).toBe(3);
+  it("指定した長さのブロックを置く", () => {
+    expect(placeBlock(steps, 0, 2, moving)).toEqual([moving, moving, null, null, red, null]);
   });
 
-  it("ブロックにぶつかる手前で止まる", () => {
-    expect(clampToEmpty(steps, 2, 0)).toBe(1);
-    expect(clampToEmpty(steps, 2, 5)).toBe(3);
+  it("右のブロックにぶつかる手前までに縮める", () => {
+    expect(placeBlock(steps, 1, 4, moving)).toEqual([null, moving, moving, moving, red, null]);
+  });
+
+  it("配列の端を越えない", () => {
+    expect(placeBlock(steps, 5, 4, moving)).toEqual([null, null, null, null, red, moving]);
+  });
+
+  it("置く拍がすでに埋まっていれば置けない", () => {
+    expect(placeBlock(steps, 4, 2, moving)).toBeNull();
   });
 });
 

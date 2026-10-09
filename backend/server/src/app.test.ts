@@ -691,25 +691,46 @@ describe("素材バージョンとライブ", () => {
       return { ctx, song, unlisted, lyric, unused, live };
     }
 
-    test("セットリスト外の曲・過去のバージョン・制作データも入り、別の workspace へ取り込める", async () => {
+    test("使用中の曲・素材と制作データだけ入り、元のライブを変えずに別の workspace へ取り込める", async () => {
       const { ctx, song, unlisted, lyric, unused, live } = await populated();
       const zip = newZip();
       const res = await packageTo(ctx, live, zip);
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ file: zip, songs: 2 });
+      expect(await res.json()).toMatchObject({ file: zip, songs: 1 });
 
       const { app: target } = emptyTarget();
       const imported = await importTo(target, { file: zip });
       expect(imported.status).toBe(200);
-      expect(await imported.json()).toMatchObject({ liveId: live.id, name: "ライブ", songs: 2 });
+      expect(await imported.json()).toMatchObject({ liveId: live.id, name: "ライブ", songs: 1 });
 
       expect(((await (await target.request(`/api/lives/${live.id}`)).json()) as any).setlist).toHaveLength(1);
-      expect(((await (await target.request(SONGS)).json()) as any[]).map((p) => p.id).sort()).toEqual([song.id, unlisted.id].sort());
+      expect(((await (await target.request(SONGS)).json()) as any[]).map((p) => p.id).sort()).toEqual([song.id]);
       expect(await (await target.request(`${SONGS}/${song.id}`)).json()).toHaveProperty("lyrics");
-      expect(Buffer.from(await (await target.request(`${SONGS}/${unlisted.id}/audio`)).arrayBuffer()).equals(readFileSync(wavPath))).toBe(true);
+      expect(Buffer.from(await (await target.request(`${SONGS}/${song.id}/audio`)).arrayBuffer()).equals(readFileSync(wavPath))).toBe(true);
       expect((await target.request(`${SONGS}/${song.id}/versions/${lyric.id}/video`)).status).toBe(200);
-      expect((await target.request(`${SONGS}/${song.id}/versions/${unused.id}/video`)).status).toBe(200);
+      expect((await target.request(`${SONGS}/${song.id}/versions/${unused.id}/video`)).status).toBe(404);
+      expect((await ctx.app.request(`${SONGS}/${song.id}/versions/${unused.id}/video`)).status).toBe(200);
+      expect((await ctx.app.request(`${SONGS}/${unlisted.id}/audio`)).status).toBe(200);
+      const ledger = await (await target.request(`${SONGS}/${song.id}/versions`)).json() as any[];
+      expect(ledger.map((v) => v.id)).not.toContain(unused.id);
       expect((await target.request(`/api/lives/${live.id}/images/endLyric`)).status).toBe(200);
+    });
+
+    test("最新の映像・照明だけ含め、未選択の種類は含めない", async () => {
+      const { ctx, song, live, lyric, unused } = await populated();
+      const lighting = await (await registerLighting(ctx, song.id)).json() as any;
+      expect((await putLive(ctx, live, [{ id: "a", songId: song.id, lyricVersionId: "latest", motionVersionId: "latest", lightingVersionId: "latest" }])).status).toBe(200);
+      const zip = newZip();
+      expect((await packageTo(ctx, live, zip)).status).toBe(200);
+      const target = emptyTarget();
+      expect((await importTo(target.app, { file: zip })).status).toBe(200);
+      expect((await (await target.app.request(`${SONGS}/${song.id}/versions`)).json() as any[]).map((v) => v.id)).toEqual([lyric.id, unused.id, lighting.id]);
+      expect(await (await target.app.request(`${SONGS}/${song.id}/versions/${lighting.id}/lighting`)).json()).toEqual(lightingData());
+      await putLive(ctx, live, [{ id: "a", songId: song.id, lyricVersionId: null, motionVersionId: null }]);
+      expect((await packageTo(ctx, live, zip)).status).toBe(200);
+      expect((await importTo(target.app, { file: zip, replaceLive: true })).status).toBe(200);
+      expect(await (await target.app.request(`${SONGS}/${song.id}/versions`)).json()).toEqual([]);
+      expect(readdirSync(path.join(target.workspace, "lives", LIVE, "songs", song.id, "assets"))).toEqual(["audio.wav"]);
     });
 
     test("書き出しの作業ファイルは入らない", async () => {
@@ -749,9 +770,8 @@ describe("素材バージョンとライブ", () => {
     test("ライブのファイルを読めないとき、server は落ちずに 500 を返し、途中のファイルを残さない", async () => {
       const ctx = setup();
       const live = await ctx.live();
-      const unreadable = path.join(ctx.workspace, "lives", LIVE, "images", "unreadable.png");
-      mkdirSync(path.dirname(unreadable), { recursive: true });
-      writeFileSync(unreadable, "img");
+      const image = await (await ctx.app.request(`/api/lives/${live.id}/images/endLyric?name=end.png`, { method: "PUT", body: "img" })).json() as any;
+      const unreadable = path.join(ctx.workspace, "lives", LIVE, "images", image.settings.images.endLyric);
       chmodSync(unreadable, 0);
       const zip = newZip();
       expect((await packageTo(ctx, live, zip)).status).toBe(500);

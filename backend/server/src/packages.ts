@@ -1,13 +1,14 @@
-// ライブのエクスポートとインポート。ライブのフォルダ（全曲の制作データ・過去のバージョンを含む）をまるごと zip にして書き出し、別の workspace へ読み込む。
+// ライブのエクスポートとインポート。セットリストで使う曲と素材を zip にして書き出し、別の workspace へ読み込む。
 // zip の中身は workspace/lives/<ライブ id>/ の下と同じ構成（live.json、songs/、images/）で、パスはすべて zip のルートからの相対。
 
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { text } from "node:stream/consumers";
+import { resolveVersion, type Live } from "@liveline/shared";
 import { Hono } from "hono";
 import yauzl from "yauzl";
 import yazl from "yazl";
@@ -38,28 +39,41 @@ function assertJson(contentType: string | undefined) {
   if (!contentType?.startsWith("application/json")) throw new HttpError(415, "Content-Type は application/json にしてください");
 }
 
-// 書き出しの作業ファイル（songs/<曲 id>/exports/）は、再生にも編集の続きにも要らないので入れない
-const isWorkFile = (rel: string) => /^songs\/[^/]+\/exports\//.test(rel);
-
-async function listFiles(dir: string, rel = ""): Promise<{ rel: string; size: number }[]> {
-  const files: { rel: string; size: number }[] = [];
-  for (const entry of await readdir(path.join(dir, rel), { withFileTypes: true })) {
-    const child = rel ? `${rel}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) files.push(...(await listFiles(dir, child)));
-    else if (entry.isFile() && !isWorkFile(child)) files.push({ rel: child, size: (await stat(path.join(dir, child))).size });
-  }
-  return files;
-}
-
 const songIdOf = (rel: string) => /^songs\/([^/]+)\//.exec(rel)?.[1];
 
-async function writeZip(liveDir: string, zipFile: string) {
-  const files = await listFiles(liveDir);
+async function writeZip(storage: Storage, live: Live, zipFile: string) {
+  const liveDir = storage.liveDir(live.id);
+  const files: string[] = [];
+  const records = new Map<string, Buffer>();
+  for (const item of live.setlist) {
+    const { songId } = item;
+    const prefix = `songs/${songId}/`;
+    const project = await storage.readProject(live.id, songId);
+    files.push(`${prefix}project.json`);
+    if (project.audio) files.push(`${prefix}${project.audio.path}`);
+    const ledger = await storage.readVersions(live.id, songId);
+    const selected = new Set<string>();
+    for (const kind of ["lyric", "motion", "lighting"] as const) {
+      const choice = item[`${kind}VersionId`];
+      const version = resolveVersion(ledger, kind, choice);
+      if (choice !== null && !version) throw new HttpError(409, `曲「${project.name}」の選択中の素材がありません`);
+      if (version) selected.add(version.id);
+    }
+    const versions = ledger.filter((version) => selected.has(version.id));
+    records.set(`${prefix}versions.json`, Buffer.from(JSON.stringify(versions, null, 2)));
+    for (const version of versions) files.push(`${prefix}${version.file}`);
+  }
+  records.set("live.json", Buffer.from(JSON.stringify(live, null, 2)));
+  for (const image of Object.values(live.settings.images)) {
+    if (image) files.push(`images/${image}`);
+  }
+  const sizes = await Promise.all(files.map(async (rel) => (await stat(path.join(liveDir, rel))).size));
   const zip = new yazl.ZipFile();
   // ファイルの読み込みに失敗すると yazl は ZipFile 自身に error を出す。受けないとプロセスが落ちるので、出力を止めて pipeline を失敗させる
   zip.on("error", (e) => (zip.outputStream as Readable).destroy(e));
   // 動画・音源は圧縮済みで、圧縮しても小さくならない。数 GB を圧縮する時間をかけない
-  for (const { rel } of files) zip.addFile(path.join(liveDir, rel), rel, { compress: false });
+  for (const rel of files) zip.addFile(path.join(liveDir, rel), rel, { compress: false });
+  for (const [rel, buffer] of records) zip.addBuffer(buffer, rel);
   zip.end();
   // 書き途中の zip を残さないよう、書き終えてから名前を付ける。同じ保存先へのエクスポートが重なっても混ざらないよう、毎回名前を変える
   const tmp = `${zipFile}.${randomUUID()}.tmp`;
@@ -70,7 +84,7 @@ async function writeZip(liveDir: string, zipFile: string) {
     await rm(tmp, { force: true });
     throw e;
   }
-  return { songs: new Set(files.map((f) => songIdOf(f.rel)).filter(Boolean)).size, files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) };
+  return { songs: live.setlist.length, files: files.length + records.size, bytes: sizes.reduce((sum, size) => sum + size, 0) + [...records.values()].reduce((sum, buffer) => sum + buffer.length, 0) };
 }
 
 async function openZip(file: string) {
@@ -145,7 +159,7 @@ export function packagesRoutes(storage: Storage) {
     const live = await storage.readLive(c.req.param("id"));
     const body = await c.req.json().catch(() => null);
     assertZipPath(body?.file);
-    const result = await storage.liveExclusive(live.id, () => writeZip(storage.liveDir(live.id), body.file));
+    const result = await storage.liveExclusive(live.id, async () => writeZip(storage, await storage.readLive(live.id), body.file));
     return c.json({ file: body.file, ...result });
   });
 

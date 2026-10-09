@@ -181,6 +181,10 @@ export function Editor({
         togglePlay();
         return;
       }
+      if (tab === "lighting" && lightingDraft.onKey(e)) {
+        e.preventDefault();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redoEdit();
@@ -254,7 +258,7 @@ export function Editor({
         onUndo={undoEdit}
         onRedo={redoEdit}
       />
-      {/* 歌詞や確定値がなくても、波形と照明は見られるので常に出す。なぞって編集できるのは照明タブだけ */}
+      {/* 歌詞や確定値がなくても、波形と照明は見られるので常に出す。照明を編集できるのは照明タブだけ */}
       <Timeline
         project={project}
         update={update}

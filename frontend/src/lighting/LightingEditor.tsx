@@ -1,4 +1,4 @@
-// 照明タブ。拍の検出、なぞる演出の選択、バージョンの保存を扱う。なぞる操作そのものは、タイムラインの照明の行で行う
+// 照明タブ。選んだブロックの動作の編集と、バージョンの保存を扱う。ブロックを置く・動かす操作そのものは、タイムラインの照明の行で行う
 
 import { Badge, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
 import { resolveVersion, type LightingVersion, type MovingEffect, type Pattern } from "@liveline/shared";
@@ -41,19 +41,12 @@ export function LightingEditor({
   videos: SongVideos;
 }) {
   const liveId = useSongLiveId();
-  const { data, tool, setTool } = draft;
+  const { data } = draft;
   const { status } = useLighting();
   const { session, settings } = useEngine();
   const noFixtures = Object.values(settings.fixtures).every((f) => f.address === null);
   const { confirm, element } = useConfirm();
-  const { mode, group } = tool;
-  // ブロックを選んでいるときは、その動作を見せて変える。選んでいないときは、新しく塗る動作
   const selectedBlock = draft.selectedBlock;
-  const brush = (selectedBlock?.effect ?? tool.brushes[group]) as MovingEffect;
-  const change = (patch: Partial<MovingEffect>) => {
-    if (selectedBlock) draft.editBlock(patch);
-    else draft.setBrush(group, patch);
-  };
 
   const loadVersion = () =>
     data && hasEffects(data)
@@ -119,39 +112,43 @@ export function LightingEditor({
       <Stack gap="md" style={{ flex: 1, minWidth: 0 }}>
       {data && (
         <Stack gap="xs">
-          <Title order={5}>ブロック（{RIG[group].label}）</Title>
-          <EffectControls
-            effect={brush}
-            active={Boolean(selectedBlock) || mode === "paint"}
-            onChange={change}
-            onChangeEnd={draft.endEdit}
-            speed={{ unit: "回/小節", min: 0.25, max: 16, step: 0.25 }}
-            timing={{
-              unitMs: bpm ? (data.beatsPerBar * 60000) / bpm : null,
-              ...(group === "parLight" ? fadeTiming(settings.fixtures) : { fadeMs: 0, fixtures: GROUP_SIZE[group] }),
-            }}
-            patterns={group === "starLed" ? STAR_PATTERNS : undefined}
-            singleColor={group === "starLed"}
-            leading={
-              <Button size="xs" color="gray" variant={mode === "erase" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "erase" })}>
-                削除
-              </Button>
-            }
-          />
-          {group === "movingLed" && <MovingControls effect={brush} onChange={change} onChangeEnd={draft.endEdit} />}
-          {selectedBlock && (
-            <Group gap="xs">
-              <Text size="xs" c="yellow">
-                選んでいるブロック（{selectedBlock.from + 1}〜{selectedBlock.to + 1} 拍目）の動作を変えています
-              </Text>
-              <Button size="compact-xs" variant="default" onClick={() => draft.select(group, null)}>
-                選択を解除
-              </Button>
-            </Group>
+          {selectedBlock ? (
+            <>
+              <Title order={5}>
+                ブロック（{RIG[selectedBlock.group].label}、{selectedBlock.from + 1}〜{selectedBlock.to + 1} 拍目）
+              </Title>
+              <EffectControls
+                effect={selectedBlock.effect as MovingEffect}
+                active
+                onChange={draft.editBlock}
+                onChangeEnd={draft.endEdit}
+                speed={{ unit: "回/小節", min: 0.25, max: 16, step: 0.25 }}
+                timing={{
+                  unitMs: bpm ? (data.beatsPerBar * 60000) / bpm : null,
+                  ...(selectedBlock.group === "parLight" ? fadeTiming(settings.fixtures) : { fadeMs: 0, fixtures: GROUP_SIZE[selectedBlock.group] }),
+                }}
+                patterns={selectedBlock.group === "starLed" ? STAR_PATTERNS : undefined}
+                singleColor={selectedBlock.group === "starLed"}
+                leading={
+                  <Button size="xs" color="red" variant="light" onClick={draft.deleteSelected}>
+                    削除
+                  </Button>
+                }
+              />
+              {selectedBlock.group === "movingLed" && (
+                <MovingControls effect={selectedBlock.effect as MovingEffect} onChange={draft.editBlock} onChangeEnd={draft.endEdit} />
+              )}
+            </>
+          ) : (
+            <Text size="sm" c="dimmed">
+              ブロックをダブルクリックで配置してください。
+            </Text>
           )}
           <Text size="xs" c="dimmed">
-            演出を選んで、上のタイムラインの照明の行（編集したいグループの行）の何もない所をなぞると、なぞった拍にその演出が入ります（ブロックの上は塗り重ねられません）。
-            ブロックをクリックすると、つながった範囲ごと選んで、動作を変えられます。掴んで動かすこともできます。同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
+            タイムラインの照明の行をダブルクリックすると、その拍から 1 小節ぶんのブロックを置きます（直前に編集した動作を引き継ぎます）。
+            ブロックをクリックすると選べて、掴んで動かしたり、端を掴んで伸ばしたりできます。選んでいるあいだは、Backspace で削除、
+            Ctrl/⌘+C でコピー、行にマウスカーソルを置いて Ctrl/⌘+V で、その拍に貼り付けます。Esc かブロック以外をクリックすると、選択を外します。
+            同じ動作が続く範囲が 1 つのブロックで、演出はブロックの最初の拍から始まります。
             「サビ前フラッシュ」は 1 小節の長さで置くと、頭で 1 回だけ光って小節の終わりに向けて暗くなります（長く置くと小節ごとにくり返します）。
           </Text>
         </Stack>
@@ -213,16 +210,16 @@ export function LightingEditor({
         )}
         {!data ? (
           <Text size="sm" c="dimmed">
-            先に、一般タブで拍を検出してください。拍が並んだら、演出を選んで、上のタイムラインの照明の行をなぞります。
+            先に、一般タブで拍を検出してください。拍が並んだら、上のタイムラインの照明の行にブロックを置いて、演出を作ります。
           </Text>
         ) : (
           <>
             <Group gap="xs" align="center">
-              <Button size="xs" color="gray" variant={mode === "bar" ? "filled" : "light"} onClick={() => setTool({ ...tool, mode: "bar" })}>
+              <Button size="xs" color="gray" variant={draft.barMode ? "filled" : "light"} onClick={() => draft.setBarMode(!draft.barMode)}>
                 小節の頭を指定
               </Button>
               <Text size="xs" c="dimmed">
-                黄色の線は小節の頭です。このボタンのあとに行をクリックすると、その拍が 1 小節目の 1 拍目になります。
+                黄色の線は小節の頭です。このボタンを押してから行をクリックすると、その拍が 1 小節目の 1 拍目になります（Esc でやめます）。
               </Text>
             </Group>
             <Group align="flex-end">

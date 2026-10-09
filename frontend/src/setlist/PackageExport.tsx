@@ -34,7 +34,7 @@ export function PackageExport({ live, locked }: { live: Live; locked: boolean })
     <Stack gap="md">
       <Title order={5}>ライブのエクスポート</Title>
       <Text size="sm" c="dimmed">
-        別の PC でこのライブを使うために、ライブの全曲（歌詞・タイミング・音源・過去のバージョンを含む）とセットリスト・設定を 1 つの zip に書き出します。
+        別の PC でこのライブを使うために、セットリストで使用中の曲（歌詞・タイミング・音源）と選択中の映像・照明バージョン、セットリスト・設定を 1 つの zip に書き出します。
         移動先のアプリで、ホーム画面の「ライブをインポート」からその zip を選びます。
         {!desktop && " デスクトップアプリで使えます。"}
       </Text>

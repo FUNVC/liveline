@@ -72,7 +72,7 @@ export function Timeline({
   voice: VoiceView | null;
   // 曲の照明。行と拍の線を出す
   lighting: LightingDraft;
-  // 照明の行をなぞって編集できるか。照明タブのときだけ
+  // 照明の行を編集できるか。照明タブのときだけ
   editingLighting: boolean;
   // プレビューの映像（本番で使うバージョンと開始オフセット）
   videos: SongVideos;
@@ -231,7 +231,8 @@ export function Timeline({
   };
 
   return (
-    <div style={{ padding: "0 16px" }}>
+    // ブロックを掴んだときは行側で止めるので、ここに届くのはブロック以外の押下。照明のブロックの選択を外す
+    <div style={{ padding: "0 16px" }} onMouseDown={() => editingLighting && lighting.deselect()}>
       <TimelineFrame
         view={view}
         totalSec={durationMs / 1000}

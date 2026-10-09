@@ -1,5 +1,5 @@
-import { Button, Switch, Group, Kbd, SegmentedControl, Text } from "@mantine/core";
-import { IconChevronLeft, IconChevronRight, IconPlayerPause, IconPlayerPlay } from "@tabler/icons-react";
+import { Button, Switch, Group, Kbd, SegmentedControl, Slider, Text } from "@mantine/core";
+import { IconChevronLeft, IconChevronRight, IconPlayerPause, IconPlayerPlay, IconVolume } from "@tabler/icons-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { formatTime } from "../shared/format";
 import { RATE_KEYS, RATES, SEEKS } from "../timing/shortcuts";
@@ -35,6 +35,11 @@ export function TransportBar({
 }) {
   const timeRef = useRef<HTMLSpanElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [volume, setVolume] = useState(100);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume / 100;
+  }, [audioRef, volume]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -91,6 +96,10 @@ export function TransportBar({
         value={String(rate)}
         onChange={(v) => onRate(Number(v))}
       />
+      <Group gap={6} wrap="nowrap">
+        <IconVolume size={16} />
+        <Slider w={110} size="sm" min={0} max={100} value={volume} onChange={setVolume} label={(v) => `${v}%`} aria-label="音量" />
+      </Group>
       <Group gap={4} ml="auto">
         <Button size="compact-sm" variant="light" leftSection="↶" rightSection={<Key>⌘Z</Key>} disabled={!canUndo} onClick={onUndo}>
           元に戻す
