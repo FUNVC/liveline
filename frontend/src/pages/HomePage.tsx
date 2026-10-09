@@ -2,12 +2,13 @@ import { Anchor, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import type { LiveSummary } from "@liveline/shared";
+import type { LiveSummary, PackageDiff } from "@liveline/shared";
 import { usePlaying } from "../playback/engine";
 import { livePath } from "../routes";
 import { api } from "../shared/api";
-import { formatGB, summaryLabel } from "../shared/format";
+import { errorMessage, formatGB, summaryLabel } from "../shared/format";
 import { notifyError } from "../shared/notify";
+import { PackageSyncDialog } from "../setlist/PackageSyncDialog";
 import { useNamePrompt } from "../shared/useNamePrompt";
 
 export function HomePage() {
@@ -16,6 +17,9 @@ export function HomePage() {
   const playing = usePlaying();
   const [lives, setLives] = useState<LiveSummary[] | null>(null);
   const { promptName, element } = useNamePrompt();
+  // 同じライブがすでにあるときの、取り込む zip と、いまのライブとの違い
+  const [sync, setSync] = useState<{ file: string; diff: PackageDiff } | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     api.listLives().then(setLives).catch(notifyError);
@@ -30,15 +34,21 @@ export function HomePage() {
       }
     });
 
-  // エクスポートしたライブを、この workspace へ取り込んで開く
+  // エクスポートしたライブを、この workspace へ取り込んで開く。同じライブがすでにあるときは、違う要素を選んで取り込む
   const importPackage = async () => {
     const file = await window.desktop?.chooseZip();
     if (!file) return;
     try {
       let result = await api.importPackage(file, false);
       if (result.exists) {
-        if (!window.confirm(`ライブ「${result.name}」はすでにあります。zip の内容で、曲も含めてライブごと置き換えますか？`)) return;
-        result = await api.importPackage(file, true);
+        try {
+          setSync({ file, diff: await api.inspectPackage(file) });
+          return;
+        } catch (e) {
+          // いまのライブを読めないなどで違いを調べられないときは、ライブごと置き換えて直せるようにする
+          if (!window.confirm(`ライブ「${result.name}」はすでにありますが、違いを調べられません（${errorMessage(e)}）。zip の内容で、曲も含めてライブごと置き換えますか？`)) return;
+          result = await api.importPackage(file, true);
+        }
       }
       if (result.exists) return;
       notifications.show({
@@ -53,9 +63,30 @@ export function HomePage() {
     }
   };
 
+  const applySync = async (keys: string[]) => {
+    if (!sync) return;
+    setSyncing(true);
+    try {
+      const { applied, backup } = await api.mergePackage(sync.file, keys);
+      notifications.show({
+        color: "green",
+        title: "同期しました",
+        message: `${applied} 件を取り込みました${backup ? `。置き換えたファイルは ${backup} に退避しています` : ""}`,
+        autoClose: false,
+      });
+      setSync(null);
+      navigate(livePath(sync.diff.liveId));
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <Stack gap="xl" p="md" maw={720}>
       {element}
+      <PackageSyncDialog diff={sync?.diff ?? null} busy={syncing} onApply={applySync} onClose={() => setSync(null)} />
       <Stack gap="xs">
         <Group>
           <Title order={4}>ライブ</Title>

@@ -10,6 +10,7 @@ import type {
   LiveSummary,
   MotionVersion,
   OutputSettings,
+  PackageDiff,
   ProjectCore,
   ProjectSummary,
   SetlistItem,
@@ -39,6 +40,8 @@ export type Project = ProjectCore & {
 
 
 const upgradeProject = (project: Project): Project => (project.video ? { ...project, video: upgradeVideo(project.video) } : project);
+
+export type PackageSongChoice = { itemId: string; audio: boolean; versionIds: string[] };
 
 export class ApiError extends Error {
   constructor(
@@ -148,11 +151,15 @@ export const api = {
     request<Live>(`/api/lives/${liveId}/images/${slot}?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file }),
   deleteLiveImage: (liveId: string, slot: LiveImageSlot) =>
     request<Live>(`/api/lives/${liveId}/images/${slot}`, { method: "DELETE" }),
-  // itemIds は、書き出すセットリストの項目
-  exportPackage: async (liveId: string, file: string, itemIds: string[]) => {
-    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { file, itemIds });
+  // songs は、書き出すセットリストの項目と、その曲に入れる要素（音源と、素材バージョンの id）
+  exportPackage: async (liveId: string, file: string, songs: PackageSongChoice[]) => {
+    const { body } = await packageRequest(`/api/lives/${liveId}/package`, { file, songs });
     return body as { file: string; songs: number; files: number; bytes: number };
   },
+  // 同じライブがすでにあるときの同期。zip との違いを調べ、選んだ要素だけを取り込む
+  inspectPackage: async (file: string) => (await packageRequest("/api/packages/inspect", { file })).body as PackageDiff,
+  mergePackage: async (file: string, keys: string[]) =>
+    (await packageRequest("/api/packages/merge", { file, keys })).body as { applied: number; backup: string | null },
   // 同じライブがすでにあるときは、置き換えの確認ができるよう exists: true を返す
   importPackage: async (file: string, replaceLive: boolean) => {
     const { exists, body } = await packageRequest("/api/packages/import", { file, replaceLive });
