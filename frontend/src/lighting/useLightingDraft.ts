@@ -1,6 +1,6 @@
 // 曲の照明の編集中の状態。タイムラインの照明の行と、照明タブが共有する。
 // 作業中の内容は、編集のたびに曲のプロジェクトへ自動で保存する。バージョンは、その内容の控えとして登録する。
-// 編集（なぞる）ができるのは照明タブだけだが、行の表示と器具へのプレビューは、どのタブでも出す。
+// 編集（ブロックを置く・動かす）ができるのは照明タブだけだが、行の表示と器具へのプレビューは、どのタブでも出す。
 
 import { notifications } from "@mantine/notifications";
 import { type Effect, type LightGroup, type LightingData, type LightingVersion, type MovingEffect } from "@liveline/shared";
@@ -9,29 +9,19 @@ import { api, type Project } from "../shared/api";
 import { notifyError } from "../shared/notify";
 import type { SongVideos } from "../video/useSongVideos";
 import { emptyHistory, record, redo as redoHistory, undo as undoHistory, type History } from "../timing/history";
-import { emptyLightingData, alignBarHead, lightingBlocks, shiftBeats, upgradeLighting, withLane, type LightingBlock } from "./editing";
+import { emptyLightingData, alignBarHead, lightingBlocks, paintRange, placeBlock, shiftBeats, upgradeLighting, withLane, type LightingBlock } from "./editing";
 import { lighting } from "./engine";
 import { compileLanes, sameEffectFor } from "./track";
 
-// paint: 選んだ演出でなぞる / erase: なぞった拍を消灯に戻す / bar: クリックした拍を小節の 1 拍目にする
-export type Mode = "paint" | "erase" | "bar";
-
-// 光り方ごとの、新しく塗る動作。グループごとに持つ
+// グループごとの、新しく置くブロックの動作。最後に編集したブロックの動作を引き継ぐ
 export type Brushes = { parLight: Effect; panelFx: Effect; starLed: Effect; movingLed: MovingEffect };
-
-// group は、いま編集しているグループ（タイムラインで最後にクリックした行）
-export type Tool = { mode: Mode; group: LightGroup; brushes: Brushes };
 
 const RED: Effect = { pattern: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], brightness: 1 };
 const WHITE: Effect = { ...RED, pattern: "solid", color: [255, 255, 255] };
 
-const DEFAULT_TOOL: Tool = {
-  mode: "paint",
-  group: "parLight",
-  brushes: { parLight: RED, panelFx: RED, starLed: WHITE, movingLed: { ...WHITE, motion: "sweep", pan: 0, tilt: 30, range: 20 } },
-};
+const DEFAULT_BRUSHES: Brushes = { parLight: RED, panelFx: RED, starLed: WHITE, movingLed: { ...WHITE, motion: "sweep", pan: 0, tilt: 30, range: 20 } };
 
-// 編集が止まってからこの時間がたったら保存する。なぞっている間は保存しない
+// 編集が止まってからこの時間がたったら保存する
 const AUTOSAVE_MS = 400;
 
 type Lanes = LightingData["lanes"];
@@ -56,7 +46,13 @@ export function useLightingDraft(
   const [detecting, setDetecting] = useState(false);
   // 拍の検出に渡す BPM。空なら、音源からテンポも求める
   const [bpm, setBpm] = useState<number | null>(project.lighting?.bpm ?? null);
-  const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
+  const [brushes, setBrushes] = useState<Brushes>(DEFAULT_BRUSHES);
+  // 行をクリックした拍を小節の 1 拍目にするモード
+  const [barMode, setBarMode] = useState(false);
+  // コピーしたブロック。貼り付けは、マウスカーソルがある行の拍に置く
+  const clipboard = useRef<{ group: LightGroup; effect: Effect; length: number } | null>(null);
+  // マウスカーソルがある、照明の行と拍。行の外にあるときは null。再描画は要らないので ref
+  const hover = useRef<{ group: LightGroup; beat: number } | null>(null);
   // 選んでいるブロックの中の拍。ブロックの範囲はレーンから求める（編集で範囲が変わっても追従する）
   const [selected, setSelected] = useState<{ group: LightGroup; beat: number } | null>(null);
   // スライダーを動かしている間の、動かし始める前のレーン。動かし終えたときに 1 回の操作として取り消しの履歴に入れる
@@ -103,16 +99,18 @@ export function useLightingDraft(
     return () => lighting.setPreview(null);
   }, [tracks, audioRef]);
 
-  /** なぞっている途中の見た目。取り消しの履歴には入れず、なぞり終えたときに commitPaint で確定する */
+  /** ブロックを動かしている途中の見た目。取り消しの履歴には入れず、動かし終えたときに commitPaint で確定する */
   const paint = useCallback((group: LightGroup, steps: (Effect | null)[]) => setData((d) => d && { ...d, lanes: withLane(d.lanes, group, steps) }), []);
 
-  /** base は、なぞり始める前の group のレーン */
+  /** base は、編集を始める前の group のレーン */
   const commitPaint = useCallback(
     (group: LightGroup, base: (Effect | null)[]) => setHistory((h) => record(h, withLane(latest.current!.lanes, group, base))),
     [],
   );
 
   const select = useCallback((group: LightGroup, beat: number | null) => setSelected(beat === null ? null : { group, beat }), []);
+
+  const deselect = useCallback(() => setSelected(null), []);
 
   const selectedBlock = useMemo((): (LightingBlock & { group: LightGroup }) | null => {
     if (!data || !selected) return null;
@@ -127,6 +125,7 @@ export function useLightingDraft(
     editBase.current ??= data.lanes;
     const { group, from, to, effect } = selectedBlock;
     const next = { ...effect, ...patch };
+    setBrushes((b) => ({ ...b, [group]: next }));
     const steps = data.lanes[group].map((step, i) => (i >= from && i <= to ? next : step));
     setData((d) => d && { ...d, lanes: withLane(d.lanes, group, steps) });
   };
@@ -137,14 +136,53 @@ export function useLightingDraft(
     editBase.current = null;
   };
 
-  /** 編集するグループを変える。別のグループのブロックを選んでいたら、選択は外す */
-  const setGroup = (group: LightGroup) => {
-    setTool((t) => (t.group === group ? t : { ...t, group }));
-    setSelected((s) => (s && s.group !== group ? null : s));
+  /** start の拍から、length 拍ぶんのブロックを置いて選ぶ。拍がすでに埋まっていれば何もしない */
+  const place = (group: LightGroup, start: number, length: number, effect: Effect) => {
+    if (!data) return;
+    const base = data.lanes[group];
+    const next = placeBlock(base, start, length, effect);
+    if (!next) return;
+    paint(group, next);
+    commitPaint(group, base);
+    select(group, start);
   };
 
-  const setBrush = (group: LightGroup, patch: Partial<MovingEffect>) =>
-    setTool((t) => ({ ...t, mode: "paint", brushes: { ...t.brushes, [group]: { ...t.brushes[group], ...patch } } }));
+  /** 行をダブルクリックした拍に、そのグループの最後に使った動作で、1 小節ぶんのブロックを置く */
+  const placeNew = (group: LightGroup, beat: number) => data && place(group, beat, data.beatsPerBar, brushes[group]);
+
+  const deleteSelected = () => {
+    if (!data || !selectedBlock) return;
+    const { group, from, to } = selectedBlock;
+    const base = data.lanes[group];
+    paint(group, paintRange(base, from, to, null));
+    commitPaint(group, base);
+    select(group, null);
+  };
+
+  /** 照明タブで押したキーを扱う。扱ったときは true */
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && (selected || barMode)) {
+      setSelected(null);
+      setBarMode(false);
+      return true;
+    }
+    if ((e.key === "Backspace" || e.key === "Delete") && selectedBlock) {
+      deleteSelected();
+      return true;
+    }
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey) return false;
+    const key = e.key.toLowerCase();
+    if (key === "c" && selectedBlock) {
+      clipboard.current = { group: selectedBlock.group, effect: selectedBlock.effect, length: selectedBlock.to - selectedBlock.from + 1 };
+      return true;
+    }
+    const target = hover.current;
+    if (key === "v" && clipboard.current && target?.group === clipboard.current.group) {
+      place(target.group, target.beat, clipboard.current.length, clipboard.current.effect);
+      return true;
+    }
+    return false;
+  };
 
   const setFirstBarBeat = useCallback((firstBarBeat: number) => setData((d) => d && { ...d, firstBarBeat }), []);
 
@@ -220,12 +258,15 @@ export function useLightingDraft(
     detecting,
     bpm,
     setBpm,
-    tool,
-    setTool,
-    setGroup,
-    setBrush,
+    barMode,
+    setBarMode,
+    hover,
     selectedBlock,
     select,
+    deselect,
+    placeNew,
+    deleteSelected,
+    onKey,
     editBlock,
     endEdit,
     canUndo: history.past.length > 0,

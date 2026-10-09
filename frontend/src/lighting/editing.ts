@@ -55,13 +55,15 @@ export function averageBpm(beats: number[]): number | null {
   return beats.length > 1 ? (60 * (beats.length - 1)) / (beats[beats.length - 1] - beats[0]) : null;
 }
 
-/** 拍 beat を、anchor の拍から消灯の拍だけをたどって行ける範囲に収める。既存のブロックの上は塗れないようにするのに使う */
-export function clampToEmpty<E>(steps: readonly (E | null)[], anchor: number, beat: number): number {
-  let lo = anchor;
-  while (lo > 0 && steps[lo - 1] === null) lo--;
-  let hi = anchor;
-  while (hi < steps.length - 1 && steps[hi + 1] === null) hi++;
-  return Math.min(Math.max(beat, lo), hi);
+/**
+ * 拍 start から、length 拍ぶんのブロックを置いた新しい配列。右が埋まっているか配列の端に着いたら、そこまでの長さにする。
+ * start の拍がすでに埋まっているときは、置けないので null
+ */
+export function placeBlock<E>(steps: readonly (E | null)[], start: number, length: number, effect: E): (E | null)[] | null {
+  if (steps[start] !== null) return null;
+  let end = start;
+  while (end - start + 1 < length && end < steps.length - 1 && steps[end + 1] === null) end++;
+  return paintRange(steps, start, end, effect);
 }
 
 /** 拍 index の小節番号（1 から）と小節内の拍（0 から）。小節の 1 拍目より前は null */
