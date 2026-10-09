@@ -281,4 +281,33 @@ export type Live = {
   settings: LiveSettings;
 };
 
+// 取り込む zip と、いまのライブの違い。同じライブがすでにあるときに、zip から取り込む要素を選ぶのに使う。
+// 同じ内容の要素は含めない
+export type PackageElement = {
+  // 取り込む要素を指す。取り込みの API に、選んだ key を渡す
+  key: string;
+  label: string;
+  // new は、いまのライブにないもの。different は、いまのライブにもあって、内容が違うもの
+  state: "new" | "different";
+  detail?: string;
+  // zip 側と、いまのライブ側の最終更新（ISO 8601）。ライブ側にないときは null
+  incomingAt: string;
+  localAt: string | null;
+  bytes: number;
+  // 最初に選んでおくか。新しいもの、zip のほうが新しいものは true
+  suggested: boolean;
+};
+
+export type PackageSongDiff = { songId: string; name: string; elements: PackageElement[] };
+
+export type PackageDiff = {
+  liveId: string;
+  name: string;
+  // ライブ全体の要素（セットリストの構成・切り替えの設定・画像）
+  live: PackageElement[];
+  songs: PackageSongDiff[];
+  // zip の曲のうち、いまのライブと変わらない曲の数
+  unchangedSongs: number;
+};
+
 export type LiveSummary = { id: string; name: string } | UnreadableSummary;
