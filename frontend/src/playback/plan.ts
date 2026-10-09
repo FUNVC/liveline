@@ -54,7 +54,8 @@ export function planFromLive(live: Live, sources: ReadonlyMap<string, SongSource
       songId: item.songId,
       name: songName,
       durationSec: (source.audio?.durationMs ?? 0) / 1000,
-      audioUrl: source.audio ? api.audioUrl(live.id, item.songId) : "",
+      // 差し替えた音源を、同じ尺でも別の素材として扱えるよう、URL に sha256 を付ける（デコード済みの音源を使い回す判定に使う）
+      audioUrl: source.audio ? `${api.audioUrl(live.id, item.songId)}?v=${source.audio.sha256}` : "",
       lyricUrl: videoUrl("lyric", item.lyricVersionId, "リリック映像"),
       motionUrl: videoUrl("motion", item.motionVersionId, "モーション映像"),
       motionLit: resolveVersion(source.versions, "motion", item.motionVersionId ?? "")?.lit ?? false,

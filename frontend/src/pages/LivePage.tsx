@@ -61,10 +61,10 @@ export function LivePage() {
   }, [liveId, otherPlaying]);
 
   // 再生はこのページの表示から独立して動く（engine はモジュールで 1 つ）。ページを離れても、ライブは engine に残す。
-  // ページを開いただけで engine が同じライブを持っていれば、再生計画を読み直さない（曲ページと同じ扱い）
+  // ページを開いただけで engine が同じ内容のライブを持っていれば、再生計画を読み直さない（曲ページと同じ扱い）
   useEffect(() => {
-    if (!live || (live === opened.current && engine.getSnapshot().live?.id === live.id)) return;
-    void engine.setLive(live);
+    if (!live) return;
+    void (live === opened.current ? engine.syncLive(live) : engine.setLive(live));
   }, [live]);
 
   // 保存が終わるまで待てるよう Promise を返す（成功したかどうか）。失敗したときは通知して、画面をサーバーの内容に戻す。

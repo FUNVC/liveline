@@ -86,6 +86,8 @@ class PlaybackEngine {
   private loadSeq = 0;
   // 選ばれた素材の不足（読み込めるかは事前チェックで確かめる）
   private selectionProblems: Problem[] = [];
+  // 今の再生計画を作ったライブ。別のライブへ移ったときに、前のライブの計画を引き継がないために持つ
+  private planLiveId: string | null = null;
   // 書き出し・AI 解析など、再生を始める前に終えておく処理が動いているときの理由
   private busyReason: () => string | null = () => null;
 
@@ -236,6 +238,15 @@ class PlaybackEngine {
 
   // --- ライブと素材 ---
 
+  // ページを開いて読み込んだライブを反映する。engine がすでに同じ内容を持っていれば、計画を読み直さない。
+  // ZIP の取り込みなどで中身が変わっていれば読み直す（出力の設定は engine が持つので比べない）
+  syncLive(live: Live) {
+    const current = this.snapshot.live;
+    const withoutOutputs = (l: Live) => JSON.stringify({ ...l, settings: { ...l.settings, outputs: null } });
+    if (current?.id === live.id && withoutOutputs(current) === withoutOutputs(live)) return Promise.resolve();
+    return this.setLive(live);
+  }
+
   async setLive(live: Live | null) {
     // 出力の設定は engine が変えて保存する。画面が持っている同じライブの内容は、出力の設定が古いことがあるので使わない
     const current = this.snapshot.live;
@@ -257,7 +268,7 @@ class PlaybackEngine {
     const seq = ++this.loadSeq;
     const { live } = this.snapshot;
     const sources = new Map<string, SongSource>();
-    let failed = false;
+    const failed = new Set<string>();
     if (live) {
       await Promise.all(
         [...new Set(live.setlist.map((item) => item.songId))].map(async (songId) => {
@@ -266,14 +277,27 @@ class PlaybackEngine {
             sources.set(songId, { name: project.name, audio: project.audio, versions });
           } catch {
             // 読み込めない曲は、事前チェックで不足として出る
-            failed = true;
+            failed.add(songId);
           }
         }),
       );
     }
     if (seq !== this.loadSeq) return;
-    // 待機以外では、取得に失敗したら前回の計画のまま続ける。作り直すと読み込めない曲が尺 0 になり、計画が変わったとみなされて待機に戻ってしまう
-    if (failed && this.session.state.status !== "standby") return;
+    // 待機以外では、取得に失敗したら前回の計画のまま続ける。作り直すと読み込めない曲が尺 0 になり、計画が変わったとみなされて待機に戻ってしまう。
+    // 別のライブへ移ったときは、前のライブの計画を残さない。残すと、事前チェックが前のライブの素材を調べて問題なしになる
+    if (live && failed.size > 0 && this.session.state.status !== "standby" && this.planLiveId === live.id) {
+      // 計画は古いままなので、事前チェックが問題なしにならないよう、読み込めなかった曲を不足として残す
+      this.selectionProblems = live.setlist
+        .filter((item) => failed.has(item.songId))
+        .map((item) => ({
+          itemId: item.id,
+          songName: this.snapshot.plan.songs.find((song) => song.itemId === item.id)?.name ?? "（読み込めない曲）",
+          asset: "音源",
+          reason: "曲を読み込めません",
+        }));
+      return;
+    }
+    this.planLiveId = live?.id ?? null;
     const { plan, problems } = live ? planFromLive(live, sources) : { plan: buildPlan([]), problems: [] };
     this.selectionProblems = problems;
     if (this.session.setPlan(plan)) warn("再生を止めました", "セットリストの曲順か素材が変わったので、待機に戻しました");

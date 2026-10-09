@@ -25,6 +25,12 @@ describe("planFromLive", () => {
     expect(plan.songs[0].lyricUrl).toBe("/api/lives/l/songs/a/versions/la/video");
   });
 
+  it("音源の URL には sha256 を付け、同じ尺で差し替えた音源を別の素材として区別する", () => {
+    const urlOf = (sha256: string) =>
+      planFromLive(live([item("1", "a", null, null)]), new Map([["a", { name: "曲A", audio: { ...audio(100_000), sha256 }, versions: [] }]])).plan.songs[0].audioUrl;
+    expect(urlOf("x")).not.toBe(urlOf("y"));
+  });
+
   it("音源の不足だけを問題にする。映像が選ばれていなければ URL は空で、問題にしない", () => {
     const { plan, problems } = planFromLive(live([item("1", "b", null, null), item("2", "noaudio", "ln", "mn"), item("3", "gone", null, null)]), sources);
     expect(problems).toEqual([
