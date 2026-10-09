@@ -150,7 +150,7 @@ function migrateProject(data: Record<string, any>): ProjectData {
 }
 
 // id がフォルダ名と違う project.json（フォルダの複製などで起きる）は、保存先を取り違えないよう読めない扱いにする
-function parseProject(raw: unknown, songId: string): ProjectData {
+export function parseProject(raw: unknown, songId: string): ProjectData {
   if (!isObject(raw)) throw new Error("オブジェクトではありません");
   const data = migrateProject(raw);
   if (data.id !== songId) throw new Error("id がフォルダ名と違います");
@@ -166,7 +166,7 @@ function parseProject(raw: unknown, songId: string): ProjectData {
 }
 
 // source と lit を足す前に登録したバージョンには、これらがない
-function parseLedger(raw: unknown): AssetVersion[] {
+export function parseLedger(raw: unknown): AssetVersion[] {
   if (!Array.isArray(raw)) throw new Error("配列ではありません");
   for (const v of raw) {
     if (!isObject(v) || !UUID.test(v.id) || !["lyric", "motion", "lighting"].includes(v.kind)) throw new Error("バージョンの id か kind が不正です");
@@ -187,7 +187,7 @@ function imageName(value: unknown, slot: LiveImageSlot): string | null {
   return value;
 }
 
-function parseLive(raw: unknown, liveId: string): Live {
+export function parseLive(raw: unknown, liveId: string): Live {
   if (!isObject(raw)) throw new Error("オブジェクトではありません");
   const { id, name, setlist, settings } = raw;
   if (id !== liveId) throw new Error("id がフォルダ名と違います");

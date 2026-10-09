@@ -301,6 +301,7 @@ export function createStorage(workspace: string) {
     addVersion,
     versionDir,
     liveImagesDir,
+    writeJson,
     readLive,
     writeLive,
     updateLive,

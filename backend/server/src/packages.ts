@@ -10,22 +10,12 @@ import { pipeline } from "node:stream/promises";
 import { text } from "node:stream/consumers";
 import { resolveVersion, type Live } from "@liveline/shared";
 import { Hono } from "hono";
-import yauzl from "yauzl";
 import yazl from "yazl";
 import { BrokenFileError, HttpError } from "./errors.ts";
+import { inspectPackage, mergePackage } from "./sync.ts";
+import { BROKEN_ZIP, entriesOf, openZip, within } from "./zip.ts";
 import { assertUniqueItems, readLedgerFile, readLiveFile, readProjectFile, UUID } from "./records.ts";
 import type { Storage } from "./storage.ts";
-
-const BROKEN_ZIP = "エクスポートしたライブの zip ではありません";
-
-const inside = (base: string, file: string) => file.startsWith(base + path.sep);
-
-// zip 内のファイル名が書いた相対パスで、base の外へ書かせない
-function within(base: string, rel: string): string {
-  const file = path.resolve(base, rel);
-  if (!inside(base, file)) throw new HttpError(422, "zip のファイルパスが不正です");
-  return file;
-}
 
 function assertZipPath(file: unknown): asserts file is string {
   if (typeof file !== "string" || file === "") throw new HttpError(422, "file が必要です");
@@ -41,19 +31,27 @@ function assertJson(contentType: string | undefined) {
 
 const songIdOf = (rel: string) => /^songs\/([^/]+)\//.exec(rel)?.[1];
 
-// itemIds を渡したときは、セットリストのその項目だけを入れたライブにする（順番は元のまま）。渡さなければ全曲
-function onlyItems(live: Live, itemIds: unknown): Live {
-  if (itemIds === undefined) return live;
-  if (!Array.isArray(itemIds) || itemIds.length === 0 || !itemIds.every((id) => typeof id === "string")) {
-    throw new HttpError(422, "itemIds は 1 つ以上のセットリストの項目 id にしてください");
+// 書き出す曲ごとの指定。versionIds を省くと、セットリストで選んでいるバージョンだけ入る
+type SongChoice = { audio: boolean; versionIds?: string[] };
+
+// 書き出す曲（セットリストの項目）の指定。渡さなければ、全曲を何も絞らずに書き出す。
+// 渡したときは、その項目だけを入れたライブにする（順番は元のまま）
+function parseChoices(live: Live, songs: unknown): { live: Live; choices: Map<string, SongChoice> } {
+  if (songs === undefined) return { live, choices: new Map() };
+  if (!Array.isArray(songs) || songs.length === 0) throw new HttpError(422, "songs は 1 つ以上の曲の指定にしてください");
+  const choices = new Map<string, SongChoice>();
+  for (const song of songs) {
+    const { itemId, audio = true, versionIds } = song ?? {};
+    const validIds = versionIds === undefined || (Array.isArray(versionIds) && versionIds.every((id) => typeof id === "string"));
+    if (typeof itemId !== "string" || choices.has(itemId) || typeof audio !== "boolean" || !validIds) throw new HttpError(422, "songs の指定が不正です");
+    choices.set(itemId, { audio, versionIds });
   }
-  const chosen = new Set<string>(itemIds);
-  const setlist = live.setlist.filter((item) => chosen.has(item.id));
-  if (setlist.length !== chosen.size) throw new HttpError(422, "セットリストにない曲が指定されています");
-  return { ...live, setlist };
+  const setlist = live.setlist.filter((item) => choices.has(item.id));
+  if (setlist.length !== choices.size) throw new HttpError(422, "セットリストにない曲が指定されています");
+  return { live: { ...live, setlist }, choices };
 }
 
-async function writeZip(storage: Storage, live: Live, zipFile: string) {
+async function writeZip(storage: Storage, live: Live, zipFile: string, choices: ReadonlyMap<string, SongChoice>) {
   const liveDir = storage.liveDir(live.id);
   const files: string[] = [];
   const records = new Map<string, Buffer>();
@@ -61,8 +59,9 @@ async function writeZip(storage: Storage, live: Live, zipFile: string) {
     const { songId } = item;
     const prefix = `songs/${songId}/`;
     const project = await storage.readProject(live.id, songId);
+    const choice = choices.get(item.id);
     files.push(`${prefix}project.json`);
-    if (project.audio) files.push(`${prefix}${project.audio.path}`);
+    if (project.audio && choice?.audio !== false) files.push(`${prefix}${project.audio.path}`);
     const ledger = await storage.readVersions(live.id, songId);
     const selected = new Set<string>();
     for (const kind of ["lyric", "motion", "lighting"] as const) {
@@ -71,7 +70,9 @@ async function writeZip(storage: Storage, live: Live, zipFile: string) {
       if (choice !== null && !version) throw new HttpError(409, `曲「${project.name}」の選択中の素材がありません`);
       if (version) selected.add(version.id);
     }
-    const versions = ledger.filter((version) => selected.has(version.id));
+    if (choice?.versionIds?.some((id) => !ledger.some((version) => version.id === id))) throw new HttpError(422, `曲「${project.name}」にないバージョンが指定されています`);
+    const included = choice?.versionIds ? new Set(choice.versionIds) : selected;
+    const versions = ledger.filter((version) => included.has(version.id));
     records.set(`${prefix}versions.json`, Buffer.from(JSON.stringify(versions, null, 2)));
     for (const version of versions) files.push(`${prefix}${version.file}`);
   }
@@ -85,7 +86,9 @@ async function writeZip(storage: Storage, live: Live, zipFile: string) {
   zip.on("error", (e) => (zip.outputStream as Readable).destroy(e));
   // 動画・音源は圧縮済みで、圧縮しても小さくならない。数 GB を圧縮する時間をかけない
   for (const rel of files) zip.addFile(path.join(liveDir, rel), rel, { compress: false });
-  for (const [rel, buffer] of records) zip.addBuffer(buffer, rel);
+  // 同期で新しさを比べるので、live.json の更新日時は、書き出した日時ではなく、ライブを最後に保存した日時にする
+  const liveSavedAt = (await stat(path.join(liveDir, "live.json"))).mtime;
+  for (const [rel, buffer] of records) zip.addBuffer(buffer, rel, rel === "live.json" ? { mtime: liveSavedAt } : {});
   zip.end();
   // 書き途中の zip を残さないよう、書き終えてから名前を付ける。同じ保存先へのエクスポートが重なっても混ざらないよう、毎回名前を変える
   const tmp = `${zipFile}.${randomUUID()}.tmp`;
@@ -98,17 +101,6 @@ async function writeZip(storage: Storage, live: Live, zipFile: string) {
   }
   return { songs: live.setlist.length, files: files.length + records.size, bytes: sizes.reduce((sum, size) => sum + size, 0) + [...records.values()].reduce((sum, buffer) => sum + buffer.length, 0) };
 }
-
-async function openZip(file: string) {
-  try {
-    return await yauzl.openPromise(file, { lazyEntries: true });
-  } catch {
-    throw new HttpError(422, "zip として読めません");
-  }
-}
-
-// 型定義（@types/yauzl）に eachEntry がないので、ここで型を足す
-const entriesOf = (zip: yauzl.ZipFile) => (zip as unknown as { eachEntry(): AsyncIterable<yauzl.Entry> }).eachEntry();
 
 // ライブのフォルダは、live.json の id で決まる
 async function readLiveJson(file: string): Promise<{ id: string; name: string }> {
@@ -171,8 +163,27 @@ export function packagesRoutes(storage: Storage) {
     const live = await storage.readLive(c.req.param("id"));
     const body = await c.req.json().catch(() => null);
     assertZipPath(body?.file);
-    const result = await storage.liveExclusive(live.id, async () => writeZip(storage, onlyItems(await storage.readLive(live.id), body.itemIds), body.file));
+    const result = await storage.liveExclusive(live.id, async () => {
+      const { live: chosen, choices } = parseChoices(await storage.readLive(live.id), body.songs);
+      return writeZip(storage, chosen, body.file, choices);
+    });
     return c.json({ file: body.file, ...result });
+  });
+
+  // 同じライブがすでにあるときの同期。zip といまのライブの違いを返し、選んだ要素だけを取り込む
+  app.post("/api/packages/inspect", async (c) => {
+    assertJson(c.req.header("content-type"));
+    const body = await c.req.json().catch(() => null);
+    assertZipPath(body?.file);
+    return c.json(await inspectPackage(storage, body.file));
+  });
+
+  app.post("/api/packages/merge", async (c) => {
+    assertJson(c.req.header("content-type"));
+    const body = await c.req.json().catch(() => null);
+    assertZipPath(body?.file);
+    if (!Array.isArray(body.keys) || !body.keys.every((key: unknown) => typeof key === "string")) throw new HttpError(422, "keys は取り込む要素の配列にしてください");
+    return c.json(await mergePackage(storage, body.file, body.keys));
   });
 
   // エクスポートしたライブを、この workspace へ取り込む。同じライブがあれば、置き換えを指定されたときだけフォルダごと入れ替える

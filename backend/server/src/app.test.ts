@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,9 +31,9 @@ function setup(aiUrl = "http://127.0.0.1:1") {
   const json = (method: string, url: string, body: unknown) =>
     app.request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const createProject = async (name = "t") => (await (await json("POST", SONGS, { name })).json()) as any;
-  const upload = (id: string) => {
+  const upload = (id: string, file = wavPath) => {
     const form = new FormData();
-    form.append("file", new File([readFileSync(wavPath)], "元の曲.wav"));
+    form.append("file", new File([readFileSync(file)], "元の曲.wav"));
     return app.request(`${SONGS}/${id}/audio`, { method: "POST", body: form });
   };
   const live = async () => (await (await app.request(`/api/lives/${LIVE}`)).json()) as any;
@@ -747,12 +747,12 @@ describe("素材バージョンとライブ", () => {
       expect(readdirSync(path.join(target.workspace, "lives", LIVE, "songs", song.id, "assets"))).toEqual(["audio.wav"]);
     });
 
-    test("itemIds で選んだ曲だけ、セットリストにも中身にも入る。ない項目や空の指定は断る", async () => {
+    test("songs で選んだ曲だけ、セットリストにも中身にも入る。ない項目や空の指定は断る", async () => {
       const { ctx, song, unlisted, live } = await populated();
       expect((await putLive(ctx, live, [{ id: "a", songId: song.id }, { id: "b", songId: unlisted.id }])).status).toBe(200);
-      const exportItems = async (itemIds: unknown, to = newZip()) => ({ res: await ctx.json("POST", `/api/lives/${live.id}/package`, { file: to, itemIds }), zip: to });
+      const exportSongs = async (songs: unknown, to = newZip()) => ({ res: await ctx.json("POST", `/api/lives/${live.id}/package`, { file: to, songs }), zip: to });
 
-      const { res, zip } = await exportItems(["b"]);
+      const { res, zip } = await exportSongs([{ itemId: "b" }]);
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ songs: 1 });
       const target = emptyTarget();
@@ -762,11 +762,171 @@ describe("素材バージョンとライブ", () => {
 
       // 元のライブのセットリストは変わらない
       expect((await ctx.live()).setlist.map((item: any) => item.id)).toEqual(["a", "b"]);
-      expect((await exportItems(["a", "c"])).res.status).toBe(422);
-      expect((await exportItems([])).res.status).toBe(422);
-      expect((await exportItems("a")).res.status).toBe(422);
+      expect((await exportSongs([{ itemId: "a" }, { itemId: "c" }])).res.status).toBe(422);
+      expect((await exportSongs([])).res.status).toBe(422);
+      expect((await exportSongs("a")).res.status).toBe(422);
+      expect((await exportSongs([{ itemId: "a", audio: "no" }])).res.status).toBe(422);
+      expect((await exportSongs([{ itemId: "a", versionIds: ["no-such"] }])).res.status).toBe(422);
       // 指定しなければ全曲
       expect(await (await ctx.json("POST", `/api/lives/${live.id}/package`, { file: newZip() })).json()).toMatchObject({ songs: 2 });
+    });
+
+    test("要素を選んで書き出すと、音源と選ばなかったバージョンは入らない", async () => {
+      const { ctx, song, live, lyric, unused } = await populated();
+      const zip = newZip();
+      const res = await ctx.json("POST", `/api/lives/${live.id}/package`, { file: zip, songs: [{ itemId: "a", audio: false, versionIds: [unused.id] }] });
+      expect(res.status).toBe(200);
+      const target = emptyTarget();
+      expect((await importTo(target.app, { file: zip })).status).toBe(200);
+      expect((await target.app.request(`${SONGS}/${song.id}/audio`)).status).toBe(404);
+      expect(((await (await target.app.request(`${SONGS}/${song.id}/versions`)).json()) as any[]).map((v) => v.id)).toEqual([unused.id]);
+      expect(((await (await target.app.request(`${SONGS}/${song.id}/versions`)).json()) as any[]).map((v) => v.id)).not.toContain(lyric.id);
+    });
+
+    describe("同期（同じライブがすでにあるとき）", () => {
+      const post = (app: ReturnType<typeof createApp>, url: string, body: unknown) =>
+        app.request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const inspect = async (app: ReturnType<typeof createApp>, file: string) => (await (await post(app, "/api/packages/inspect", { file })).json()) as any;
+      const merge = (app: ReturnType<typeof createApp>, file: string, keys: string[]) => post(app, "/api/packages/merge", { file, keys });
+      const keysOf = (diff: any) => [...diff.live, ...diff.songs.flatMap((s: any) => s.elements)].map((e: any) => e.key);
+
+      // 送り側のライブを書き出して、受け取り側に取り込んだ状態
+      async function synced() {
+        const base = await populated();
+        const zip = newZip();
+        expect((await packageTo(base.ctx, base.live, zip)).status).toBe(200);
+        const target = emptyTarget();
+        expect((await importTo(target.app, { file: zip })).status).toBe(200);
+        return { ...base, target };
+      }
+
+      test("同じ内容なら違いはなく、変えた要素だけが挙がる", async () => {
+        const { ctx, song, live, target } = await synced();
+        const same = newZip();
+        expect((await packageTo(ctx, live, same)).status).toBe(200);
+        expect(await inspect(target.app, same)).toMatchObject({ live: [], songs: [], unchangedSongs: 1 });
+
+        // 送り側で、歌詞のデータと照明を変える
+        expect((await ctx.json("PUT", `${SONGS}/${song.id}`, { ...song, lyrics: { phrases: [] }, chorusSections: [{ startMs: 0, endMs: 1000 }] })).status).toBe(200);
+        const lighting = (await (await registerLighting(ctx, song.id)).json()) as any;
+        const changed = newZip();
+        expect((await packageTo(ctx, live, changed)).status).toBe(200);
+        const diff = await inspect(target.app, changed);
+        expect(diff.unchangedSongs).toBe(0);
+        const keys = keysOf(diff);
+        // 照明のバージョンは「選んでいるもの」でないので、書き出しに入れていない
+        expect(keys).toEqual([`song:${song.id}:data:lyrics`]);
+
+        const withLighting = newZip();
+        expect((await ctx.json("POST", `/api/lives/${live.id}/package`, { file: withLighting, songs: [{ itemId: "a", audio: false, versionIds: [lighting.id] }] })).status).toBe(200);
+        const diff2 = await inspect(target.app, withLighting);
+        expect(keysOf(diff2).sort()).toEqual([`song:${song.id}:data:lyrics`, `song:${song.id}:version:${lighting.id}`].sort());
+        expect(diff2.songs[0].elements.find((e: any) => e.key.endsWith(lighting.id))).toMatchObject({ state: "new", suggested: true, label: expect.stringContaining("照明") });
+      });
+
+      test("選んだ要素だけ取り込み、置き換えたファイルは退避する", async () => {
+        const { ctx, song, live, target } = await synced();
+        expect((await ctx.json("PUT", `${SONGS}/${song.id}`, { ...song, lyrics: { phrases: [] }, chorusSections: [{ startMs: 0, endMs: 1000 }] })).status).toBe(200);
+        const lighting = (await (await registerLighting(ctx, song.id)).json()) as any;
+        const fresh = await ctx.live();
+        expect((await putLive(ctx, fresh, fresh.setlist.map((item: any) => ({ ...item, lightingVersionId: lighting.id })))).status).toBe(200);
+        const zip = newZip();
+        expect((await ctx.json("POST", `/api/lives/${live.id}/package`, { file: zip, songs: [{ itemId: "a", audio: false, versionIds: [lighting.id] }] })).status).toBe(200);
+        const before = await (await target.app.request(`${SONGS}/${song.id}`)).json();
+
+        const keys = keysOf(await inspect(target.app, zip));
+        expect(keys).toContain(`song:${song.id}:item`);
+        // バージョンを取り込まずに、それを選ぶ設定だけ取り込むことはできない
+        expect((await merge(target.app, zip, [`song:${song.id}:item`])).status).toBe(422);
+        expect((await merge(target.app, zip, ["song:x:audio"])).status).toBe(422);
+        expect(await (await target.app.request(`${SONGS}/${song.id}`)).json()).toEqual(before);
+
+        const done = await merge(target.app, zip, [`song:${song.id}:item`, `song:${song.id}:version:${lighting.id}`]);
+        expect(done.status).toBe(200);
+        const { applied, backup } = (await done.json()) as any;
+        expect(applied).toBe(2);
+        expect(readdirSync(backup)).toContain("live.json");
+        expect(((await (await target.app.request(`${SONGS}/${song.id}/versions`)).json()) as any[]).map((v) => v.id)).toContain(lighting.id);
+        expect(((await (await target.app.request(`/api/lives/${live.id}`)).json()) as any).setlist[0].lightingVersionId).toBe(lighting.id);
+        // 選ばなかった歌詞のデータは、そのまま
+        expect(await (await target.app.request(`${SONGS}/${song.id}`)).json()).toEqual(before);
+        expect(await (await target.app.request(`${SONGS}/${song.id}/versions/${lighting.id}/lighting`)).json()).toEqual(lightingData());
+
+        // 取り込んだあとは、同じ zip との違いがなくなる
+        expect(keysOf(await inspect(target.app, zip))).toEqual([`song:${song.id}:data:lyrics`]);
+        const lyrics = await merge(target.app, zip, [`song:${song.id}:data:lyrics`]);
+        expect(lyrics.status).toBe(200);
+        expect(await (await target.app.request(`${SONGS}/${song.id}`)).json()).toMatchObject({ chorusSections: [{ startMs: 0, endMs: 1000 }], audio: (before as any).audio });
+        expect(readdirSync(((await lyrics.json()) as any).backup)).toContain("songs");
+      });
+
+      test("新しい曲は曲ごと足せて、セットリストの構成は曲を消さずに揃えられる", async () => {
+        const { ctx, song, unlisted, live, target } = await synced();
+        expect((await putLive(ctx, live, [{ id: "b", songId: unlisted.id }, { id: "a", songId: song.id }])).status).toBe(200);
+        const zip = newZip();
+        expect((await packageTo(ctx, await ctx.live(), zip)).status).toBe(200);
+        const diff = await inspect(target.app, zip);
+        expect(keysOf(diff)).toEqual(expect.arrayContaining([`song:${unlisted.id}:new`, "live:structure"]));
+
+        const done = await merge(target.app, zip, [`song:${unlisted.id}:new`, "live:structure"]);
+        expect(done.status).toBe(200);
+        expect(((await (await target.app.request(`/api/lives/${live.id}`)).json()) as any).setlist.map((item: any) => item.songId)).toEqual([unlisted.id, song.id]);
+        expect((await target.app.request(`${SONGS}/${unlisted.id}/audio`)).status).toBe(200);
+
+        // 曲が外れる構成は、外れる曲を知らせ、最初は選ばない。曲そのものは消えない
+        const partial = newZip();
+        expect((await ctx.json("POST", `/api/lives/${live.id}/package`, { file: partial, songs: [{ itemId: "a" }] })).status).toBe(200);
+        const structure = (await inspect(target.app, partial)).live.find((e: any) => e.key === "live:structure");
+        expect(structure).toMatchObject({ suggested: false, detail: expect.stringContaining("セットリスト外の曲") });
+        expect((await merge(target.app, partial, ["live:structure"])).status).toBe(200);
+        expect(((await (await target.app.request(`/api/lives/${live.id}`)).json()) as any).setlist.map((item: any) => item.songId)).toEqual([song.id]);
+        expect((await target.app.request(`${SONGS}/${unlisted.id}/audio`)).status).toBe(200);
+      });
+
+      test("音源は、変わったときだけ差し替わり、古い音源は退避される", async () => {
+        const { ctx, song, live, target } = await synced();
+        const otherWav = path.join(dir, "other.wav");
+        await ffmpeg("-f", "lavfi", "-i", "sine=frequency=880:duration=1.5", otherWav);
+        const zip0 = newZip();
+        expect((await packageTo(ctx, live, zip0)).status).toBe(200);
+        expect(await inspect(target.app, zip0)).toMatchObject({ songs: [], unchangedSongs: 1 });
+
+        await ctx.upload(song.id, otherWav);
+        const zip = newZip();
+        expect((await packageTo(ctx, live, zip)).status).toBe(200);
+        const audioKey = `song:${song.id}:audio`;
+        expect(keysOf(await inspect(target.app, zip))).toContain(audioKey);
+        const done = await merge(target.app, zip, [audioKey]);
+        expect(done.status).toBe(200);
+        expect(Buffer.from(await (await target.app.request(`${SONGS}/${song.id}/audio`)).arrayBuffer()).equals(readFileSync(otherWav))).toBe(true);
+        const backup = ((await done.json()) as any).backup as string;
+        expect(readdirSync(path.join(backup, "songs", song.id, "assets"))).toEqual(expect.arrayContaining(["audio.wav"]));
+      });
+
+      test("zip のほうが新しい要素だけ、最初に選ばれる", async () => {
+        const { ctx, song, live, target } = await synced();
+        expect((await ctx.json("PUT", `${SONGS}/${song.id}`, { ...song, lyrics: { phrases: [] }, chorusSections: [{ startMs: 0, endMs: 1000 }] })).status).toBe(200);
+        const zip = newZip();
+        expect((await packageTo(ctx, live, zip)).status).toBe(200);
+        const projectFile = path.join(target.workspace, "lives", live.id, "songs", song.id, "project.json");
+        const lyricsOf = async () => (await inspect(target.app, zip)).songs[0].elements.find((e: any) => e.key.endsWith("data:lyrics"));
+        const past = new Date("2000-01-01");
+        const future = new Date("2100-01-01");
+        utimesSync(projectFile, past, past);
+        expect(await lyricsOf()).toMatchObject({ state: "different", suggested: true });
+        utimesSync(projectFile, future, future);
+        expect(await lyricsOf()).toMatchObject({ suggested: false });
+      });
+
+      test("同期の取り込みは、zip でないものや別の形の zip を断る", async () => {
+        const { target } = await synced();
+        const bad = path.join(dir, "bad.zip");
+        writeFileSync(bad, "not a zip");
+        expect((await post(target.app, "/api/packages/inspect", { file: bad })).status).toBe(422);
+        expect((await post(target.app, "/api/packages/merge", { file: bad, keys: [] })).status).toBe(422);
+        expect((await post(target.app, "/api/packages/merge", { file: bad, keys: "x" })).status).toBe(422);
+        expect((await post(target.app, "/api/packages/inspect", { file: "relative.zip" })).status).toBe(422);
+      });
     });
 
     test("書き出しの作業ファイルは入らない", async () => {
