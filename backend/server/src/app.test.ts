@@ -341,12 +341,12 @@ describe("素材バージョンとライブ", () => {
       body: readFileSync(file),
     });
 
-  const redStep = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+  const redStep = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 0.25, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
   const movingStep = { ...redStep, motion: "sweep", pan: 0, tilt: 30, range: 20 };
   // レーンは、拍を 2 つに分けたマスごとに演出を持つ
   const perBeat = (steps: unknown[]) => steps.flatMap((step) => [step, step]);
   const lightingData = (extra: Record<string, unknown> = {}, lanes: Record<string, unknown> = {}) => ({
-    schemaVersion: 6,
+    schemaVersion: 7,
     audioSha256: "c".repeat(64),
     bpm: 120,
     beats: [0.5, 1, 1.5],
@@ -478,7 +478,7 @@ describe("素材バージョンとライブ", () => {
     const second = (await (await registerLighting(ctx, song.id)).json()) as any;
     expect(second.id).not.toBe(version.id);
 
-    const step = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], color2: [0, 0, 0], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+    const step = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 1, color: [0, 0, 0], color2: [0, 0, 0], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
     const par = (steps: unknown[]) => lightingData({}, { parLight: perBeat(steps) });
     for (const bad of [
       lightingData({ schemaVersion: 2 }),
@@ -627,6 +627,27 @@ describe("素材バージョンとライブ", () => {
     expect((await ctx.live()).settings.outputs.fadeCorrection).toBe(false);
     expect((await putFade("off")).status).toBe(422);
     expect((await putFade(undefined)).status).toBe(422);
+  });
+
+  test("ライトのオン・オフを保存し、不正な値は受け付けない", async () => {
+    const ctx = setup();
+    const live = await ctx.live();
+    const { outputs } = live.settings;
+    const lightingEnabled = { parLight: false, panelFx: true, starLed: false, movingLed: false };
+    const put = (value: unknown) => ctx.json("PUT", `/api/lives/${live.id}/outputs`, { ...outputs, lightingEnabled: value });
+    expect(outputs.lightingEnabled).toEqual({ parLight: true, panelFx: true, starLed: true, movingLed: true });
+    expect((await put(lightingEnabled)).status).toBe(200);
+    expect((await ctx.live()).settings.outputs.lightingEnabled).toEqual(lightingEnabled);
+    expect((await put({ ...lightingEnabled, panelFx: "off" })).status).toBe(422);
+    expect((await put({ parLight: true })).status).toBe(422);
+  });
+
+  test("ライトのオン・オフがない保存済みライブは全種類オンで読み込む", async () => {
+    const ctx = setup();
+    const live = await ctx.live();
+    const { lightingEnabled, ...outputs } = live.settings.outputs;
+    writeFileSync(path.join(ctx.workspace, "lives", LIVE, "live.json"), JSON.stringify({ ...live, settings: { ...live.settings, outputs } }));
+    expect((await ctx.live()).settings.outputs.lightingEnabled).toEqual(lightingEnabled);
   });
 
   test("切り替え設定は範囲を検査して保存し、画像のファイル名はクライアントから変えられない", async () => {

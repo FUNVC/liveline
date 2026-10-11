@@ -19,7 +19,7 @@ export const sameEffect = (a: Effect | null, b: Effect | null) =>
   (a !== null && b !== null && a.envelope === b.envelope && a.select === b.select &&
     a.direction === b.direction &&
     a.palette === b.palette &&
-    a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]) && a.color2.every((v, i) => v === b.color2[i]) && a.pulseOn === b.pulseOn && a.pulseSpeed === b.pulseSpeed);
+    a.speed === b.speed && a.brightness === b.brightness && a.color.every((v, i) => v === b.color[i]) && a.color2.every((v, i) => v === b.color2[i]) && a.colorRhythm === b.colorRhythm && a.pulseOn === b.pulseOn && a.pulseSpeed === b.pulseSpeed);
 
 export const sameMovingEffect = (a: MovingEffect | null, b: MovingEffect | null) =>
   a === b || (a !== null && b !== null && sameEffect(a, b) && a.motion === b.motion && a.pan === b.pan && a.tilt === b.tilt && a.range === b.range);

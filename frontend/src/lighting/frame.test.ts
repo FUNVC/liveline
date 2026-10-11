@@ -13,9 +13,17 @@ const fixtures = {
   c: { address: 509, delayMs: 0, fadeMs: 0 },
 };
 
-const solid: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [10, 20, 30], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const solid: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [10, 20, 30], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
 
 describe("composeFrame", () => {
+  it("オフなら、演出・単体点灯・同期確認でも全チャンネルを消灯する", () => {
+    const track = compileTrack({ beats: [0, 1, 2], beatsPerBar: 4, steps: splitBeats([solid, solid, solid]) });
+    for (const scene of [{ kind: "effect", effect: solid }, { kind: "single", id: "a" }, { kind: "sync" }, { kind: "track", track }] as const) {
+      expect(composeFrame(fixtures, scene, 1, false).every((v) => v === 0)).toBe(true);
+    }
+    expect(composeFrame(fixtures, { kind: "effect", effect: solid }, 1, true)[1]).toBe(10);
+  });
+
   it("CH1 は 255、CH2〜4 が色で、CH5 以降は 0 のまま", () => {
     const frame = composeFrame(fixtures, { kind: "effect", effect: solid }, 0);
     expect(frame.length).toBe(DMX_SLOTS);
@@ -39,7 +47,7 @@ describe("composeFrame", () => {
   });
 
   it("遅延のある器具は、その分だけ先の時刻の色になる", () => {
-    const flash: Effect = { envelope: "flash", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+    const flash: Effect = { envelope: "flash", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
     const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs: 0 }, b: { address: 5, delayMs: 300, fadeMs: 0 } };
     // t=0.3 は点灯の終わり際。300ms 先の b は消灯の半周期に入っている
     const frame = composeFrame(delayed, { kind: "effect", effect: flash }, 0.3);
@@ -48,7 +56,7 @@ describe("composeFrame", () => {
   });
 
   it("曲の演出データは、器具ごとの遅延の分だけ先の位置を引く", () => {
-    const red: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 0, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+    const red: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 0, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
     const track = compileTrack({ beats: [0, 1, 2], beatsPerBar: 4, steps: splitBeats([null, red, null]) });
     const delayed = { ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs: 0 }, b: { address: 5, delayMs: 500, fadeMs: 0 } };
     // 位置 0.6 は消灯の拍。500ms 先の b は、赤の拍に入っている
@@ -58,7 +66,7 @@ describe("composeFrame", () => {
   });
 
   describe("仮想フェード", () => {
-    const flash: Effect = { envelope: "flash", select: "all", direction: "right", palette: "single", speed: 1, color: [200, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+    const flash: Effect = { envelope: "flash", select: "all", direction: "right", palette: "single", speed: 1, color: [200, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
     const withFade = (fadeMs: number) => ({ ...DEFAULT_FIXTURES, a: { address: 1, delayMs: 0, fadeMs } });
     const red = (fadeMs: number, t: number) => composeFrame(withFade(fadeMs), { kind: "effect", effect: flash }, t)[1];
 

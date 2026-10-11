@@ -38,6 +38,7 @@ export type OutputState = {
   images: Record<LiveImageSlot, string | null>;
   offsetsMs: Record<OutputRole, number>;
   lyricBrightness: number;
+  lightingEnabled: OutputSettings["lightingEnabled"];
   // 同期確認用のテスト再生。あれば他の表示より優先する
   syncTest: Anchor | null;
 };
@@ -79,7 +80,7 @@ export function buildOutputState(
   plan: Plan,
   settings: Pick<LiveSettings, "transition" | "endFadeSec">,
   images: OutputState["images"],
-  outputs: Pick<OutputSettings, "offsetsMs" | "lyricBrightness">,
+  outputs: Pick<OutputSettings, "offsetsMs" | "lyricBrightness" | "lightingEnabled">,
   syncTest: Anchor | null,
 ): OutputState {
   return {
@@ -104,6 +105,7 @@ export function buildOutputState(
     images,
     offsetsMs: outputs.offsetsMs,
     lyricBrightness: outputs.lyricBrightness,
+    lightingEnabled: outputs.lightingEnabled,
     syncTest,
   };
 }

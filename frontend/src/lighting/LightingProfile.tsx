@@ -3,10 +3,11 @@ import { engine as playback, useEngine } from "../playback/engine";
 import { liveHoldsLighting } from "./engine";
 import { CommitNumber } from "../shared/CommitNumber";
 import { EffectControls } from "./EffectControls";
-import { FIXTURE_IDS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@liveline/shared";
+import { FIXTURE_IDS, LIGHT_GROUPS, MAX_ADDRESS, type FixtureId, type FixtureSettings } from "@liveline/shared";
 import { duplicateAddresses, fadedFixtures, fadeTiming } from "./fixtures";
 import { lighting, useLighting } from "./engine";
 import { OutputMonitor } from "./OutputMonitor";
+import { RIG } from "./rig";
 
 const STATUS_LABELS = {
   closed: ["未接続", "gray"],
@@ -51,6 +52,18 @@ export function LightingProfile() {
           照明の出力は、デスクトップアプリ（Electron）で開いたときだけ使えます。
         </Text>
       )}
+      <Stack gap="xs">
+        <Text fw={600}>ライトのオン／オフ</Text>
+        {LIGHT_GROUPS.map((group) => (
+          <Switch
+            key={group}
+            label={RIG[group].label}
+            checked={settings.lightingEnabled[group]}
+            onChange={(e) => playback.setOutputSettings({ ...settings, lightingEnabled: { ...settings.lightingEnabled, [group]: e.currentTarget.checked } })}
+          />
+        ))}
+        <Text size="xs" c="dimmed">オフにしたライトは、プレビュー・出力で消灯します。映像に焼き込まれた照明には反映されません。</Text>
+      </Stack>
       <OutputMonitor />
       <CommitNumber
         width={120}

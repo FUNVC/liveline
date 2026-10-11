@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DIRECTIONS, ENVELOPES, SELECTS, type Effect } from "@liveline/shared";
 import { renderEffect, shortestStep, slotOf } from "./effects";
 
-const base: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [200, 100, 50], color2: [10, 20, 250], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const base: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [200, 100, 50], color2: [10, 20, 250], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
 const at = (effect: Partial<Effect>, t: number, i: number, n = 8) => renderEffect({ ...base, ...effect }, t, i, n);
 // 8 台のうち点いている器具の番号
 const lit = (effect: Partial<Effect>, t: number) => [...Array(8).keys()].filter((i) => at(effect, t, i)[0] > 0);
@@ -21,7 +21,7 @@ describe("slotOf", () => {
 
 describe("renderEffect", () => {
   it("追加パルスは、ほかで決まった明るさに、別の速さのパルスを掛ける", () => {
-    const pulse = (t: number, effect: Partial<Effect> = {}) => at({ pulseOn: true, pulseSpeed: 4, color: [255, 255, 255], speed: 1, ...effect }, t, 0)[0];
+    const pulse = (t: number, effect: Partial<Effect> = {}) => at({ pulseOn: true, pulseSpeed: 4, colorRhythm: 0, color: [255, 255, 255], speed: 1, ...effect }, t, 0)[0];
     // パルスの頭で最も明るく、次のパルスまでに暗くなる
     expect(pulse(0)).toBe(255);
     expect(pulse(0.1)).toBeLessThan(pulse(0.01));
@@ -30,7 +30,7 @@ describe("renderEffect", () => {
     // 点滅の消灯中は、パルスがあっても消灯のまま
     expect(pulse(0.6, { envelope: "flash" })).toBe(0);
     // 切ると、パルスはかからない
-    expect(at({ pulseOn: false, pulseSpeed: 4, color: [255, 255, 255] }, 0.1, 0)[0]).toBe(255);
+    expect(at({ pulseOn: false, pulseSpeed: 4, colorRhythm: 0, color: [255, 255, 255] }, 0.1, 0)[0]).toBe(255);
   });
 
   it("明るさ 0 では、どの組み合わせも消灯する", () => {
@@ -108,6 +108,12 @@ describe("renderEffect", () => {
     expect([0, 1, 2, 3].map((i) => at(alternate, 0, i))).toEqual([base.color, base.color2, base.color, base.color2]);
     const split = { palette: "split" as const };
     expect([0, 3, 4, 7].map((i) => at(split, 0, i))).toEqual([base.color, base.color, base.color2, base.color2]);
+
+    // 色切り替えリズム 2 は、半周期ごとに 2 色の割り当てが入れ替わる。0 のときは入れ替わらない
+    expect([0, 1].map((i) => at({ ...alternate, colorRhythm: 2 }, 0.25, i))).toEqual([base.color, base.color2]);
+    expect([0, 1].map((i) => at({ ...alternate, colorRhythm: 2 }, 0.75, i))).toEqual([base.color2, base.color]);
+    expect([0, 7].map((i) => at({ ...split, colorRhythm: 2 }, 0.75, i))).toEqual([base.color2, base.color]);
+    expect([0, 1].map((i) => at(alternate, 0.75, i))).toEqual([base.color, base.color2]);
   });
 
   it("カラフルは器具ごとに色が違い、時間とともに全体が流れ、時刻が負でも色の値が範囲内に収まる", () => {

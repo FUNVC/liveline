@@ -66,8 +66,9 @@ function fadedColor(scene: Scene, id: FixtureId, t: number, i: number, n: number
  * 器具ごとの遅延の分だけ先の時刻の値を使い、遅れて光る器具を補う。
  * 器具ごとのフェードは、変化をなだらかにして、内蔵のフェードがかかる器具と見た目を揃える
  */
-export function composeFrame(fixtures: Record<FixtureId, FixtureSettings>, scene: Scene, t: number): Uint8Array {
+export function composeFrame(fixtures: Record<FixtureId, FixtureSettings>, scene: Scene, t: number, enabled = true): Uint8Array {
   const frame = new Uint8Array(DMX_SLOTS);
+  if (!enabled) return frame;
   const order = parOrder(fixtures);
   order.forEach((id, i) => {
     const { address, delayMs, fadeMs } = fixtures[id];

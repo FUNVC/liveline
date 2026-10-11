@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { emptyLanes, splitBeats } from "./editing";
 import { beatPosition, compileLanes, compileTrack } from "./track";
 
-const chase: Effect = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
-const flash: Effect = { envelope: "flash", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const chase: Effect = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
+const flash: Effect = { envelope: "flash", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
 
 describe("beatPosition", () => {
   const beats = [1, 2, 4];

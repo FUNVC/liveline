@@ -104,7 +104,7 @@ export function VersionTab({
         </Group>
         {isLyric && (
           <Text size="xs" c="dimmed">
-            外で作ったリリックビデオを取り込めます。大きさは {LYRIC_SIZE.join("×")} にしてください。
+            {LYRIC_SIZE.join("×")} の動画は、左半分を左画面、右半分を右画面へ自動で分割します。各画面の中央に1920×540で表示し、上下は照明用の余白になります。取り込み後に「本番で使うバージョン」で選んでください。
           </Text>
         )}
       </Stack>
@@ -126,8 +126,14 @@ export function VersionTab({
         </Text>
         {isLyric ? (
           <Group grow gap="xs" align="flex-start" wrap="nowrap">
-            <ScreenCanvas draw={(ctx) => drawLyricScreen(ctx, "lyricA", frame())} />
-            <ScreenCanvas draw={(ctx) => drawLyricScreen(ctx, "lyricB", frame())} />
+            <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+              <Text size="xs" c="dimmed">左画面（動画の左半分）</Text>
+              <ScreenCanvas draw={(ctx) => drawLyricScreen(ctx, "lyricA", frame())} />
+            </Stack>
+            <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+              <Text size="xs" c="dimmed">右画面（動画の右半分）</Text>
+              <ScreenCanvas draw={(ctx) => drawLyricScreen(ctx, "lyricB", frame())} />
+            </Stack>
           </Group>
         ) : (
           <div style={{ maxWidth: 640 }}>

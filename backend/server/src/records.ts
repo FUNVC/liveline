@@ -6,6 +6,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   DEFAULT_LYRIC_BRIGHTNESS,
+  DEFAULT_OUTPUT_SETTINGS,
+  LIGHT_GROUPS,
   FIXTURE_IDS,
   LIVE_IMAGE_SLOTS,
   MAX_ADDRESS,
@@ -107,7 +109,7 @@ export function parseTransition(value: unknown): Pick<LiveSettings, "transition"
 }
 
 export function parseOutputs(value: unknown): OutputSettings {
-  const { displayIds, audioDeviceId, offsetsMs, lyricBrightness, fadeCorrection, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
+  const { displayIds, audioDeviceId, offsetsMs, lyricBrightness, fadeCorrection, lightingEnabled, fixtures } = (value ?? {}) as Partial<Record<keyof OutputSettings, any>>;
   return {
     displayIds: pick(OUTPUT_ROLES, (role) => idOrNull(displayIds?.[role], "ディスプレイ")),
     audioDeviceId: idOrNull(audioDeviceId, "音声の出力先"),
@@ -118,6 +120,7 @@ export function parseOutputs(value: unknown): OutputSettings {
     }),
     lyricBrightness: unitInterval(lyricBrightness),
     fadeCorrection: bool(fadeCorrection, "フェード補正"),
+    lightingEnabled: pick(LIGHT_GROUPS, (group) => bool(lightingEnabled?.[group], "照明のオン・オフ")),
     fixtures: pick(FIXTURE_IDS, (id) => {
       const { address, delayMs, fadeMs } = fixtures?.[id] ?? {};
       if (address !== null && !(Number.isInteger(address) && address >= 1 && address <= MAX_ADDRESS)) {
@@ -202,11 +205,12 @@ export function parseLive(raw: unknown, liveId: string): Live {
     settings: {
       ...parseTransition(settings),
       images: pick(LIVE_IMAGE_SLOTS, (slot) => imageName(images[slot] ?? null, slot)),
-      // 明るさの設定・フェード補正・器具の fadeMs を足す前に保存したライブには、これらがない
+      // 保存済みのライブで省略された照明設定には既定値を使う
       outputs: parseOutputs({
         ...outputs,
         lyricBrightness: outputs.lyricBrightness ?? DEFAULT_LYRIC_BRIGHTNESS,
         fadeCorrection: outputs.fadeCorrection ?? true,
+        lightingEnabled: outputs.lightingEnabled ?? DEFAULT_OUTPUT_SETTINGS.lightingEnabled,
         fixtures: isObject(outputs.fixtures) ? pick(FIXTURE_IDS, (f) => ({ fadeMs: 0, ...outputs.fixtures[f] })) : undefined,
       }),
     },

@@ -13,7 +13,7 @@ const base: MovingEffect = {
   color: [255, 100, 0],
   color2: [0, 100, 255],
   pulseOn: false,
-  pulseSpeed: 4,
+  pulseSpeed: 4, colorRhythm: 0,
   brightness: 1,
   motion: "fixed",
   pan: 10,

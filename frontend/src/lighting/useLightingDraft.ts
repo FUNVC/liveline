@@ -16,7 +16,7 @@ import { compileLanes, sameEffectFor } from "./track";
 // グループごとの、新しく置くブロックの動作。最後に編集したブロックの動作を引き継ぐ
 export type Brushes = { parLight: Effect; panelFx: Effect; starLed: Effect; movingLed: MovingEffect };
 
-const RED: Effect = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const RED: Effect = { envelope: "hold", select: "chase", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
 const WHITE: Effect = { ...RED, select: "all", color: [255, 255, 255] };
 
 // クオンタイズ（小節に対する、ブロックの置き場所・動かす幅・端の位置の細かさ）。4/4 なので、1/4 は 1 拍、1/8 は半拍

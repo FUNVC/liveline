@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { sameMovingEffect } from "./track";
 import { barPosition, beatEndSec, beatIndexAt, cellIndexAt, cellSpanSec, emptyLightingData, splitBeats, lightingBlocks, alignBarHead, movableBeats, moveBlock, paintRange, placeBlock, resizeBlock, shiftBeats, upgradeLighting } from "./editing";
 
-const red: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const red: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 1, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
 const moving: MovingEffect = { ...red, motion: "sweep", pan: 0, tilt: 30, range: 20 };
 
 describe("paintRange", () => {
@@ -141,11 +141,11 @@ describe("upgradeLighting", () => {
   const legacy = { pattern: "wave" as const, direction: "outward" as const, palette: "rainbow" as const, speed: 2, color: [1, 2, 3] as Rgb, brightness: 0.5 };
   const header = { audioSha256: "a".repeat(64), bpm: 120, beats: [0.5, 1, 1.5], beatsPerBar: 4, firstBarBeat: 0 };
   const v2 = { ...header, schemaVersion: 2 as const, steps: [null, legacy, null] };
-  const upgraded = { envelope: "smooth", select: "flow", direction: "outward", palette: "rainbow", speed: 2, color: [1, 2, 3], color2: [1, 2, 3], pulseOn: false, pulseSpeed: 4, brightness: 0.5 };
+  const upgraded = { envelope: "smooth", select: "flow", direction: "outward", palette: "rainbow", speed: 2, color: [1, 2, 3], color2: [1, 2, 3], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 0.5 };
 
   it("v2 の steps は LEDパーライトのレーンに入り、ほかのレーンは消灯になる", () => {
     const { lanes, ...rest } = upgradeLighting(v2);
-    expect(rest).toEqual({ ...header, schemaVersion: 6 });
+    expect(rest).toEqual({ ...header, schemaVersion: 7 });
     expect(lanes.parLight).toEqual(splitBeats([null, upgraded, null]));
     expect(lanes.panelFx).toEqual(Array(6).fill(null));
     expect(lanes.starLed).toEqual(Array(6).fill(null));
@@ -160,19 +160,26 @@ describe("upgradeLighting", () => {
   });
 
   it("v4 の拍ごとの演出は、拍を分けたマスの数だけ並べ直され、追加パルスは切った状態で足される", () => {
-    const { pulseOn, pulseSpeed, ...old } = red;
+    const { pulseOn, pulseSpeed, colorRhythm, ...old } = red;
     const lane = [null, old, null];
     const { lanes, schemaVersion } = upgradeLighting({ ...header, schemaVersion: 4, lanes: { parLight: lane, panelFx: lane, starLed: lane, movingLed: [null, { ...old, motion: "sweep" as const, pan: 0, tilt: 30, range: 20 }, null] } });
-    expect(schemaVersion).toBe(6);
+    expect(schemaVersion).toBe(7);
     expect(lanes.parLight).toEqual([null, null, red, red, null, null]);
-    expect(lanes.movingLed[2]).toMatchObject({ ...old, pulseOn: false, pulseSpeed: 4, motion: "sweep" });
+    expect(lanes.movingLed[2]).toMatchObject({ ...old, pulseOn: false, pulseSpeed: 4, colorRhythm: 0, motion: "sweep" });
   });
 
   it("v5 のマスごとの演出には、追加パルスを切った状態で足す", () => {
-    const { pulseOn, pulseSpeed, ...old } = red;
+    const { pulseOn, pulseSpeed, colorRhythm, ...old } = red;
     const lane = [null, old, null, null, null, null];
     const { lanes } = upgradeLighting({ ...header, schemaVersion: 5, lanes: { parLight: lane, panelFx: lane, starLed: lane, movingLed: Array(6).fill(null) } });
     expect(lanes.parLight).toEqual([null, red, null, null, null, null]);
+  });
+
+  it("v6 のマスごとの演出には、色切り替えリズムを 0 で足し、追加パルスはそのまま残す", () => {
+    const { colorRhythm, ...old } = { ...red, pulseOn: true, pulseSpeed: 2 };
+    const lane = [null, old, null];
+    const { lanes } = upgradeLighting({ ...header, schemaVersion: 6, lanes: { parLight: lane, panelFx: lane, starLed: lane, movingLed: [null, null, null] } });
+    expect(lanes.parLight[1]).toEqual({ ...red, pulseOn: true, pulseSpeed: 2, colorRhythm: 0 });
   });
 
   it("いまの形はそのまま返す", () => {

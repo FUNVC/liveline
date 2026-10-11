@@ -4,7 +4,7 @@
 // 毎フレーム描き直すので、React の再描画を通さずに直接スタイル・canvas を書き換える
 
 import { Group, Stack, Text } from "@mantine/core";
-import type { FixtureId, FixtureSettings, Rgb } from "@liveline/shared";
+import type { FixtureId, FixtureSettings, OutputSettings, Rgb } from "@liveline/shared";
 import { Fragment, useRef, type RefObject } from "react";
 import { useAnimationFrame } from "../shared/useAnimationFrame";
 import { beamDirection, type MovingState } from "./moving";
@@ -45,10 +45,12 @@ export function LightingPreview({
   tracks,
   audioRef,
   fixtures,
+  lightingEnabled,
 }: {
   tracks: Tracks;
   audioRef: RefObject<PlayClock | null>;
   fixtures: Record<FixtureId, FixtureSettings>;
+  lightingEnabled: OutputSettings["lightingEnabled"];
 }) {
   const movingRefs = useRef<(HTMLCanvasElement | null)[]>([]);
   const parRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -58,7 +60,7 @@ export function LightingPreview({
   const { status } = useLighting();
 
   useAnimationFrame(() => {
-    const stage = stageAt(tracks, audioRef.current?.currentTime ?? 0, fixtures);
+    const stage = stageAt(tracks, audioRef.current?.currentTime ?? 0, fixtures, lightingEnabled);
     stage.movingLed.forEach((state, i) => {
       const canvas = movingRefs.current[i];
       if (canvas) drawMoving(canvas, state);

@@ -101,13 +101,15 @@ function hsvToRgb(h: number): Rgb {
 const HUE_TURN_T = 8;
 
 function baseColor(effect: Effect, t: number, i: number, n: number, k: number, m: number): Rgb {
+  // 色切り替えリズムの周期ごとに、2 色の割り当てが入れ替わる。0 のときは入れ替えない
+  const swap = Math.floor(t * effect.colorRhythm) % 2;
   switch (effect.palette) {
     case "single":
       return effect.color;
     case "alternate":
-      return i % 2 === 0 ? effect.color : effect.color2;
+      return (i + swap) % 2 === 0 ? effect.color : effect.color2;
     case "split":
-      return i < n / 2 ? effect.color : effect.color2;
+      return (i < n / 2) === (swap === 0) ? effect.color : effect.color2;
     case "rainbow":
       return hsvToRgb(frac(k / m + t / HUE_TURN_T));
   }

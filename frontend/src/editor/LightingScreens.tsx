@@ -33,10 +33,10 @@ type ScreensProps = {
 
 // 映像がない（url が null）ときは、画面に NO VIDEO を出す
 export function LightingScreens({ lyricUrl, motionUrl, lyricOffsetSec, motionOffsetSec, motionLit, tracks, clock, look }: ScreensProps) {
-  const { lyricBrightness, fixtures } = useEngine().settings;
+  const { lyricBrightness, fixtures, lightingEnabled } = useEngine().settings;
   const lyricFrame = useSyncedVideo(lyricUrl, clock, lyricOffsetSec);
   const motionFrame = useSyncedVideo(motionUrl, clock, motionOffsetSec);
-  const stage = () => stageAt(tracks, clock.current?.currentTime ?? 0, fixtures);
+  const stage = () => stageAt(tracks, clock.current?.currentTime ?? 0, fixtures, lightingEnabled);
   const [painter] = useState(() => new LookPainter());
   const paint = (ctx: CanvasRenderingContext2D, screen: string, kind: "lyric" | "motion", drawSong: () => void) =>
     look ? painter.paint(ctx, screen, look(kind), drawSong) : drawSong();
@@ -50,7 +50,7 @@ export function LightingScreens({ lyricUrl, motionUrl, lyricOffsetSec, motionOff
       </SimpleGrid>
       <SimpleGrid cols={2} spacing={4} style={{ alignItems: "start" }}>
         <ScreenCanvas draw={(ctx) => paint(ctx, "motion", "motion", () => drawMotionScreen(ctx, motionFrame(), motionLit ? undefined : stage().movingLed))} />
-        <LightingPreview tracks={tracks} audioRef={clock} fixtures={fixtures} />
+        <LightingPreview tracks={tracks} audioRef={clock} fixtures={fixtures} lightingEnabled={lightingEnabled} />
       </SimpleGrid>
     </Stack>
   );

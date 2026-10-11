@@ -15,17 +15,18 @@ const isInt = (v: unknown, min: number, max: number): v is number => Number.isIn
 const isRgb = (v: unknown): v is Effect["color"] => Array.isArray(v) && v.length === 3 && v.every((c) => isInt(c, 0, 255));
 
 function parseEffect(value: any): Effect {
-  const { envelope, select, direction, palette, speed, color, color2, pulseOn, pulseSpeed, brightness } = value ?? {};
+  const { envelope, select, direction, palette, speed, color, color2, colorRhythm, pulseOn, pulseSpeed, brightness } = value ?? {};
   if (!(ENVELOPES as readonly string[]).includes(envelope)) throw bad("明るさの変わり方が不正です");
   if (!(SELECTS as readonly string[]).includes(select)) throw bad("ライトの選ばれ方が不正です");
   if (!(DIRECTIONS as readonly string[]).includes(direction)) throw bad("向きが不正です");
   if (!(PALETTES as readonly string[]).includes(palette)) throw bad("色の付け方が不正です");
   if (typeof speed !== "number" || !(speed >= 0) || !Number.isFinite(speed)) throw bad("速さが不正です");
   if (!isRgb(color) || !isRgb(color2)) throw bad("色が不正です");
+  if (typeof colorRhythm !== "number" || !(colorRhythm >= 0) || !Number.isFinite(colorRhythm)) throw bad("色切り替えリズムが不正です");
   if (typeof pulseOn !== "boolean") throw bad("追加パルスのオン・オフが不正です");
   if (typeof pulseSpeed !== "number" || !(pulseSpeed >= 0) || !Number.isFinite(pulseSpeed)) throw bad("追加パルスの速さが不正です");
   if (typeof brightness !== "number" || !(brightness >= 0 && brightness <= 1)) throw bad("明るさが不正です");
-  return { envelope, select, direction, palette, speed, color, color2, pulseOn, pulseSpeed, brightness };
+  return { envelope, select, direction, palette, speed, color, color2, colorRhythm, pulseOn, pulseSpeed, brightness };
 }
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

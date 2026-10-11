@@ -19,6 +19,11 @@ const build = (s: SessionState) =>
   buildOutputState(s, plan, DEFAULT_LIVE_SETTINGS, DEFAULT_LIVE_SETTINGS.images, DEFAULT_OUTPUT_SETTINGS, null);
 
 describe("buildOutputState", () => {
+  it("照明のオン・オフを出力ウィンドウへ渡す", () => {
+    const outputs = { ...DEFAULT_OUTPUT_SETTINGS, lightingEnabled: { parLight: false, panelFx: false, starLed: true, movingLed: false } };
+    expect(buildOutputState(session({}), plan, DEFAULT_LIVE_SETTINGS, DEFAULT_LIVE_SETTINGS.images, outputs, null).lightingEnabled).toEqual(outputs.lightingEnabled);
+  });
+
   it("致命的なエラーで止まったときは一時停止と同じ表示にする", () => {
     expect(build(session({ status: "fatal", posSec: 4 }))).toMatchObject({ phase: "paused", posSec: 4 });
   });

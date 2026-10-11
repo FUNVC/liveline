@@ -410,7 +410,7 @@ export class OutputPlayer {
     const song = s.songs[index];
     const frame = !song.lyricUrl ? { kind: "none" as const } : video ? videoFrame(video, this.songLocalAt(s, now, index), song.lyricOffsetSec) : { kind: "outside" as const };
     const tracks = loadedLighting(song.lightingUrl)?.tracks;
-    const stage = tracks && screenLightsAt(tracks, this.posAt(s, now) - song.startSec);
+    const stage = tracks && screenLightsAt(tracks, this.posAt(s, now) - song.startSec, s.lightingEnabled);
     drawLyricScreen(this.screenCtx, this.role as LyricScreen, frame, { stage, brightness: s.lyricBrightness });
   }
 

@@ -118,6 +118,29 @@ export function EffectControls({
           />
         )}
       </Group>
+      {usesSecondColor(effect.palette) && (
+        <Group gap={6} align="center">
+          <Text size="xs" w={70}>
+            色の切り替え
+          </Text>
+          {/* 切りは 0。入れたときは、速さの単位あたり 1 回から始める */}
+          <Switch size="xs" disabled={disabled} checked={effect.colorRhythm > 0} onChange={(e) => pick({ colorRhythm: e.currentTarget.checked ? 1 : 0 })} />
+          <Stack gap={2} w={220}>
+            <Text size="xs">
+              速さ（{speed.unit}）: {effect.colorRhythm}
+            </Text>
+            <Slider
+              disabled={disabled || effect.colorRhythm === 0}
+              min={speed.min}
+              max={speed.max}
+              step={speed.step}
+              value={effect.colorRhythm}
+              onChange={(v) => onChange({ colorRhythm: v })}
+              onChangeEnd={onChangeEnd}
+            />
+          </Stack>
+        </Group>
+      )}
       {extraPulse && (
         <Group gap={6} align="center">
           <Text size="xs" w={70}>

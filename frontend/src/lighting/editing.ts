@@ -33,8 +33,12 @@ export const hasEffects = (data: LightingData) => Object.values(data.lanes).some
 /** group のレーンだけを steps に差し替えた、新しい lanes */
 export const withLane = (lanes: Lanes, group: LightGroup, steps: (Effect | null)[]): Lanes => ({ ...lanes, [group]: steps }) as Lanes;
 
+/** 色切り替えリズムを持つ前の演出（v6 以前） */
+type PreRhythmEffect = Omit<Effect, "colorRhythm">;
+type PreRhythmMovingEffect = PreRhythmEffect & Pick<MovingEffect, "motion" | "pan" | "tilt" | "range">;
+
 /** 追加パルスを持つ前の演出（v5 以前） */
-type PrePulseEffect = Omit<Effect, "pulseOn" | "pulseSpeed">;
+type PrePulseEffect = Omit<PreRhythmEffect, "pulseOn" | "pulseSpeed">;
 type PrePulseMovingEffect = PrePulseEffect & Pick<MovingEffect, "motion" | "pan" | "tilt" | "range">;
 
 type LightingLanes<E, M = E> = { parLight: (E | null)[]; panelFx: (E | null)[]; starLed: (E | null)[]; movingLed: (M | null)[] };
@@ -74,8 +78,11 @@ export type LightingDataV4 = LightingHeader & { schemaVersion: 4; lanes: Lightin
 /** 追加パルスを持つ前の演出データ */
 export type LightingDataV5 = LightingHeader & { schemaVersion: 5; lanes: LightingLanes<PrePulseEffect, PrePulseMovingEffect> };
 
+/** 色切り替えリズムを持つ前の演出データ */
+export type LightingDataV6 = LightingHeader & { schemaVersion: 6; lanes: LightingLanes<PreRhythmEffect, PreRhythmMovingEffect> };
+
 /** 保存されている演出データ。古い形のものもある */
-export type StoredLightingData = LightingData | LightingDataV5 | LightingDataV4 | LightingDataV3 | LightingDataV2;
+export type StoredLightingData = LightingData | LightingDataV6 | LightingDataV5 | LightingDataV4 | LightingDataV3 | LightingDataV2;
 
 const upgradeSteps = <E extends LegacyEffect>(steps: (E | null)[]) => steps.map((step) => step && upgradeEffect(step));
 
@@ -101,8 +108,9 @@ const toV4 = (value: LightingDataV3 | LightingDataV2): LightingDataV4 => {
 // 拍ごとの演出を、拍を分けたマスの数だけ並べ直す
 export const splitBeats = <E>(steps: (E | null)[]) => steps.flatMap((step) => Array<E | null>(CELLS_PER_BEAT).fill(step));
 
-// 追加パルスは、切った状態で足す
+// 追加パルスと色切り替えリズムは、切った状態で足す
 const withPulse = <E extends PrePulseEffect>(steps: (E | null)[]) => steps.map((step) => step && { ...step, pulseOn: false, pulseSpeed: 4 });
+const withRhythm = <E extends PreRhythmEffect>(steps: (E | null)[]) => steps.map((step) => step && { ...step, colorRhythm: 0 });
 
 /** 古い形の演出データを、いまの形にする。いまの形はそのまま返す */
 export function upgradeLighting(value: StoredLightingData): LightingData {
@@ -110,11 +118,14 @@ export function upgradeLighting(value: StoredLightingData): LightingData {
   const old = value.schemaVersion === 2 || value.schemaVersion === 3 ? toV4(value) : value;
   const { lanes, schemaVersion, ...header } = old;
   const cells = schemaVersion === 4 ? { parLight: splitBeats(lanes.parLight), panelFx: splitBeats(lanes.panelFx), starLed: splitBeats(lanes.starLed), movingLed: splitBeats(lanes.movingLed) } : lanes;
+  // v6 は追加パルスを持っているので、足さない
+  const upgradeLane = <E extends PrePulseEffect>(steps: (E | PreRhythmEffect | null)[]) =>
+    withRhythm(schemaVersion === 6 ? (steps as PreRhythmEffect[]) : withPulse(steps as E[]));
   return {
     ...header,
     schemaVersion: LIGHTING_SCHEMA_VERSION,
-    lanes: { parLight: withPulse(cells.parLight), panelFx: withPulse(cells.panelFx), starLed: withPulse(cells.starLed), movingLed: withPulse(cells.movingLed) },
-  };
+    lanes: { parLight: upgradeLane(cells.parLight), panelFx: upgradeLane(cells.panelFx), starLed: upgradeLane(cells.starLed), movingLed: upgradeLane(cells.movingLed) },
+  } as LightingData;
 }
 
 /** from〜to のマス（どちらが先でもよい）を value にした新しい配列。範囲外のマスは無視する */

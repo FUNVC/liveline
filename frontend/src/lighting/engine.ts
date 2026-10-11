@@ -34,7 +34,7 @@ const OFF: Scene = { kind: "off" };
 export const liveHoldsLighting = (status: SessionStatus) => status === "playing" || status === "paused" || status === "fatal";
 const SYNC: Scene = { kind: "sync" };
 
-const DEFAULT_EFFECT: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, brightness: 1 };
+const DEFAULT_EFFECT: Effect = { envelope: "hold", select: "all", direction: "right", palette: "single", speed: 0.5, color: [255, 0, 0], color2: [0, 0, 255], pulseOn: false, pulseSpeed: 4, colorRhythm: 0, brightness: 1 };
 
 class LightingEngine {
   private listeners = new Set<() => void>();
@@ -91,16 +91,16 @@ class LightingEngine {
     const anchor = playback.syncTestAnchor();
     let frame: Uint8Array;
     if (!liveHoldsLighting(session.status)) {
-      if (anchor) frame = composeFrame(fixtures, SYNC, expectedPos(anchor, nowEpochMs()));
-      else if (this.preview) frame = composeFrame(fixtures, { kind: "track", track: this.preview.track }, this.preview.position());
-      else frame = composeFrame(fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000);
+      if (anchor) frame = composeFrame(fixtures, SYNC, expectedPos(anchor, nowEpochMs()), settings.lightingEnabled.parLight);
+      else if (this.preview) frame = composeFrame(fixtures, { kind: "track", track: this.preview.track }, this.preview.position(), settings.lightingEnabled.parLight);
+      else frame = composeFrame(fixtures, this.snapshot.scene, (performance.now() - this.sceneStartedAt) / 1000, settings.lightingEnabled.parLight);
     } else {
       // 再生中・一時停止・致命的エラーは、どれも再生位置から決まる。停止位置の状態が保たれる
       const pos = playback.position();
       const song = plan.songs[songIndexAt(plan.songs, pos)];
       // DMX に出すのは LEDパーライトのレーンだけ
       const track = song && loadedLighting(song.lightingUrl)?.tracks.parLight;
-      frame = track ? composeFrame(fixtures, { kind: "track", track }, pos - song.startSec) : composeFrame(fixtures, OFF, 0);
+      frame = track ? composeFrame(fixtures, { kind: "track", track }, pos - song.startSec, settings.lightingEnabled.parLight) : composeFrame(fixtures, OFF, 0);
     }
     this.lastFrame = frame;
     window.desktop?.dmxFrame(frame);
@@ -143,7 +143,7 @@ class LightingEngine {
       const { settings, session } = playback.getSnapshot();
       const started = previous !== "playing" && session.status === "playing";
       previous = session.status;
-      const used = Object.values(settings.fixtures).some((f) => f.address !== null);
+      const used = settings.lightingEnabled.parLight && Object.values(settings.fixtures).some((f) => f.address !== null);
       if (started && used && this.snapshot.status !== "open") {
         notifications.show({ color: "yellow", title: "照明の出力が開かれていません", message: "ライブの照明設定で出力を開くと、照明が動きます。映像・音声は再生します" });
       }

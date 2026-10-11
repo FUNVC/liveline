@@ -109,6 +109,8 @@ export type Effect = {
   color: Rgb;
   // alternate・split のときの 2 色目
   color2: Rgb;
+  // alternate・split のとき、color と color2 が入れ替わる速さ。speed と同じ単位。0 は入れ替えない
+  colorRhythm: number;
   // 追加パルス。入れると、ほかで決まった明るさに、さらに pulseSpeed の速さのパルス（頭でパッと点き、終わりに向けて暗くなる）を掛ける。
   // 速さは speed と同じ単位。LEDパーライトだけで使う
   pulseOn: boolean;
@@ -134,7 +136,7 @@ export type MovingEffect = Effect & {
   range: number;
 };
 
-export const LIGHTING_SCHEMA_VERSION = 6;
+export const LIGHTING_SCHEMA_VERSION = 7;
 
 // 拍 1 つを分けるマスの数。レーンは、マスごとに演出を持つ（4/4 なら、1 マスが 1 小節の 1/8）
 export const CELLS_PER_BEAT = 2;
@@ -236,6 +238,7 @@ export type OutputSettings = {
   lyricBrightness: number;
   // フェード補正。入れると、器具ごとの fadeMs の分だけ、値の変化に仮想のフェードを足す。切ると、fadeMs は使わない
   fadeCorrection: boolean;
+  lightingEnabled: Record<LightGroup, boolean>;
   fixtures: Record<FixtureId, FixtureSettings>;
 };
 
@@ -247,6 +250,7 @@ export const DEFAULT_OUTPUT_SETTINGS: OutputSettings = {
   offsetsMs: { lyricA: 0, lyricB: 0, motion: 0 },
   lyricBrightness: DEFAULT_LYRIC_BRIGHTNESS,
   fadeCorrection: true,
+  lightingEnabled: { parLight: true, panelFx: true, starLed: true, movingLed: true },
   fixtures: Object.fromEntries(FIXTURE_IDS.map((id) => [id, { address: null, delayMs: 0, fadeMs: 0 }])) as Record<FixtureId, FixtureSettings>,
 };
 
