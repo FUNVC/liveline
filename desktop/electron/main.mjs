@@ -3,6 +3,7 @@
 // 出力ウィンドウの中身（再生）は、フロントエンドの output.html が行う。
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, utilityProcess } from "electron";
+import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -175,6 +176,74 @@ ipcMain.handle("desktop:ai-setup", async () => {
   }
 });
 
+// 楽曲の保存先。利用者が選んだ場所を settings.json に覚え、なければユーザーデータの下を使う
+const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+const defaultWorkspace = () => path.join(app.getPath("userData"), "workspace");
+
+async function readWorkspace() {
+  try {
+    const { workspace } = JSON.parse(await readFile(settingsFile(), "utf-8"));
+    return typeof workspace === "string" && workspace ? workspace : defaultWorkspace();
+  } catch {
+    return defaultWorkspace();
+  }
+}
+
+const isInside = (child, parent) => {
+  const rel = path.relative(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+};
+
+// 保存先を選び直して、アプリを再起動する。ドライブをまたいでもコピーできるよう、移動ではなくコピーする（元のデータは消さない）
+async function changeWorkspace() {
+  const current = process.env.LIVELINE_WORKSPACE;
+  const { canceled, filePaths } = await dialog.showOpenDialog(control, {
+    title: "楽曲の保存先フォルダを選ぶ",
+    defaultPath: current,
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (canceled) return;
+  const target = path.resolve(filePaths[0]);
+  if (target === path.resolve(current)) return;
+  if (isInside(target, current) || isInside(current, target)) {
+    await dialog.showMessageBox(control, { type: "error", message: "いまの保存先と重なるフォルダは選べません", buttons: ["閉じる"] });
+    return;
+  }
+  // 中身があるフォルダは、すでに楽曲が入っているとみなして、そのまま使う
+  await mkdir(target, { recursive: true });
+  const reuse = (await readdir(target)).length > 0;
+  const { response } = await dialog.showMessageBox(control, {
+    type: "question",
+    message: `保存先を ${target} に変更しますか？`,
+    detail: reuse
+      ? "このフォルダにはすでにファイルがあります。いまの楽曲はコピーせず、このフォルダの中身を使います。アプリを再起動します。"
+      : "いまの楽曲をすべてコピーしてから、アプリを再起動します。元のフォルダは消しません。",
+    buttons: ["変更する", "やめる"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) return;
+  // コピー中に書き込まれないよう、server を止める
+  const child = server;
+  server = null;
+  child?.kill();
+  try {
+    if (!reuse) await cp(current, target, { recursive: true });
+    await writeFile(settingsFile(), JSON.stringify({ workspace: target }), "utf-8");
+  } catch (e) {
+    forkServer();
+    await dialog.showMessageBox(control, {
+      type: "error",
+      message: "保存先を変更できませんでした",
+      detail: e instanceof Error ? e.message : String(e),
+      buttons: ["閉じる"],
+    });
+    return;
+  }
+  app.relaunch();
+  app.quit();
+}
+
 // 他のアプリと衝突しないよう、空いているポートを選ぶ
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -215,7 +284,7 @@ async function startServer() {
   process.env.PATH = [...binDirs, process.env.PATH].join(path.delimiter);
   aiPort = await freePort();
   process.env.LIVELINE_AI_URL = `http://127.0.0.1:${aiPort}`;
-  process.env.LIVELINE_WORKSPACE = path.join(app.getPath("userData"), "workspace");
+  process.env.LIVELINE_WORKSPACE = await readWorkspace();
   process.env.LIVELINE_FRONTEND_DIST = path.join(process.resourcesPath, "frontend");
   forkServer();
   if (await ai.isReady()) ai.start(aiPort);
@@ -240,6 +309,9 @@ function setMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(isMac ? [{ role: "appMenu" }] : []),
+      ...(app.isPackaged
+        ? [{ label: "ファイル", submenu: [{ label: "保存先を変更…", click: () => void changeWorkspace() }] }]
+        : []),
       { role: "editMenu" },
       {
         label: "表示",
