@@ -5,7 +5,7 @@ import { LIGHT_GROUPS } from "@liveline/shared";
 import { useMemo, type ReactNode } from "react";
 import { LABEL_H, LaneLabel, ROW_H } from "../editor/SourceLanes";
 import { TimelineFrame, useTimelineView } from "../editor/TimelineFrame";
-import { beatEndSec, lightingBlocks } from "../lighting/editing";
+import { cellSpanSec, lightingBlocks } from "../lighting/editing";
 import { BeatLines, LightingBlockBox, LIGHTING_LANE_H } from "../lighting/LightingLane";
 import { RIG } from "../lighting/rig";
 import { sameEffectFor } from "../lighting/track";
@@ -118,8 +118,8 @@ export function LiveTimeline({
             {lighting &&
               LIGHT_GROUPS.map((group, i) =>
                 lightingBlocks(lighting.lanes[group], sameEffectFor(group)).map((block) => {
-                  const startMs = songStartMs + lighting.beats[block.from] * 1000;
-                  const endMs = songStartMs + beatEndSec(lighting.beats, block.to) * 1000;
+                  const startMs = songStartMs + cellSpanSec(lighting.beats, block.from)[0] * 1000;
+                  const endMs = songStartMs + cellSpanSec(lighting.beats, block.to)[1] * 1000;
                   if (endMs < visibleFrom || startMs > visibleTo) return null;
                   return (
                     <LightingBlockBox
